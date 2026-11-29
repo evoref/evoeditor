@@ -11,9 +11,9 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
-## [0.5.0-rc.1] - TBD
+## [0.5.0] - 2026-11-30
 
-This is the release candidate for v0.5, the first step toward everyday use. **It adds split panes, a finder to find and open files (`Ctrl+O`), search across the workspace, and multiple cursors.** It also adds a tab line, file watching and automatic reloading of settings files, per-OS/environment and per-language settings, workspace settings (`.eve/config.toml`) and `.editorconfig`, your own chords, bracket matching, toggling line comments, block selection, jump history, search history, and more, and startup is as fast as in v0.3.0 again. The downloads are the Windows zip and the Linux tar.gz on GitHub Releases; installation, updates, and known limitations are in the bundled `README.en.md` (Japanese: `README.md`). When you update from v0.4.0, your settings files keep working. Changes in behavior, such as `Ctrl+O` now opening the finder, are listed under "Changed" below.
+This is the first release of v0.5, the first step toward everyday use. **It adds split panes, a finder to find and open files (`Ctrl+O`), search across the workspace, and multiple cursors.** It also adds a tab line, file watching and automatic reloading of settings files, per-OS/environment and per-language settings, workspace settings (`.eve/config.toml`) and `.editorconfig`, your own chords, bracket matching, toggling line comments, block selection, jump history, search history, and more, and startup is as fast as in v0.3.0 again. The downloads are the Windows zip and the Linux tar.gz on GitHub Releases; installation, updates, and known limitations are in the bundled `README.en.md` (Japanese: `README.md`). When you update from v0.4.0, your settings files keep working. Changes in behavior, such as `Ctrl+O` now opening the finder, are listed under "Changed" below. The product code is unchanged from [0.5.0-rc.1].
 
 ### Added
 
@@ -89,6 +89,10 @@ This is the release candidate for v0.5, the first step toward everyday use. **It
 - **A save that had completed could be reported as failed**: when the information of the saved file could not be read again after a successful replace, the save was reported as failed, and the temporary name and the record of the save in progress were left behind. Now the save is treated as successful, and the next save checks for external changes again
 - **With the focus on the "Replace All" button of the search bar, `Down`, `F3` and `Up` (next / previous) also ran Replace All**: now next and previous only move between matches, and Replace All runs only with `Enter` on the button (and `Alt+A`). `Enter` on the button in a read-only document only says that the document is read-only, like `Alt+A`
 - **Handling of actions while saving**: (1) pressing `Esc` while waiting for the save before exiting, closing or reopening cancels the exit, close or reopen and lets the save continue (if the cancel arrives before the save finishes, the save is cancelled too). (2) Cancelling an overwrite confirmation, the name prompt and similar steps now says "Save aborted (the file was not changed)" (some of these used to show nothing). (3) Saving again while a save is running used to say "Saving" and drop the request; now the document is saved again with its latest content after the running save finishes (nothing is written if there were no edits after the save)
+
+## [0.5.0-rc.1] - 2026-11-30
+
+The first release candidate of v0.5.0. Its contents are included in [0.5.0].
 
 ## [0.4.0] - 2026-11-19
 
