@@ -1353,6 +1353,10 @@ text = "{path} はもうありません"
 hint = "入力を変えると絞り込み直します"
 text = "ファイルの絞り込みに失敗しました: {reason}"
 
+[msg.save.new_file_unsupported]
+hint = "別の場所に保存 ({key:file.save_as}) するか、退避先に保存してください"
+text = "{path} を保存できません: このファイルシステムでは新しいファイルを安全に作れません"
+
 [msg.save.permission_narrowed]
 hint = "必要なら OS で権限を設定し直してください"
 text = "{path} を保存しましたが、他の利用者からの権限が元より狭くなりました"

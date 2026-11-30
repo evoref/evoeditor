@@ -1653,12 +1653,13 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `info.save.partial_saved` | 途中まで読んだ標準入力の文書 (`LoadIncomplete`) の名前を付けて保存の成功 (v0.4 の M25、03 §9.2.2 の「`LoadIncomplete` の外し方」。`info.save.done` の代わりに出し、`LoadIncomplete` を外す)。`{size}` は開いた量 | 途中までの内容を {path} に保存しました ({size}) |
 | `info.save.escape_merged` | 開き直すと文字が変わる箇所の確認 (`ui.confirm.save.escape_merge`) で「このまま保存」を選んだ保存の成功 (v0.4 の M23、03 §8.3.1 の「つながったまま保存した後」)。`info.save.done` に代えて出す (文書の本文はエスケープ文字のまま。自動では再読込しない)。`{count}` は承認したつながりの件数。直接上書きで書いたときは `info.save.in_place` の後に出す。要点を先頭に置き、80 桁で見える長さにする | {path} を保存しました。開き直すと {count} 箇所が別の文字になります |
 | `info.save.unchanged` | 手順 0 (無編集。書き込まない) | 変更はありません (ファイルは書き換えていません) |
-| `info.save.in_progress` | 保存の連鎖の途中 (照合・保存ジョブの待ち、確認・名前の入力の表示中) に、同じ文書の保存要求 (`file.save` / `file.save_as` / `file.set_encoding`) を無視した (03 §9.7 の全状態の遷移表の「無視」。単独の保存の `Saving` への `file.save` はキューに積むので出さない)。ステータスバーの保存中の表示 (`status.saving.*`、§8.7) とは別に 1 回示す | 保存中です |
+| `info.save.in_progress` | 保存の連鎖の途中 (照合・保存ジョブの待ち、確認・名前の入力の表示中) に、同じ文書の保存要求 (`file.save` / `file.save_as` / `file.set_encoding`) を無視した (03 §9.7 の全状態の遷移表の「無視」。単独の保存の `Saving` への `file.save` はキューに積むので出さない)。名前を付けて保存の照合 (`CheckTarget`)・表現不能の置換の一覧の作成 (`BuildingReplacement`)・退避先への書込 (`WritingRecovery`) の間の `app.quit` / `app.quit_with_error` と、`CheckTarget` の間の `file.open` / `file.new` を無視したときも出す (同じ遷移表。`{path}` は待っている文書。v0.5.1、Issue #665)。ステータスバーの保存中の表示 (`status.saving.*`、§8.7) とは別に 1 回示す | 保存中です |
 | `info.save.in_place` | 直接上書きで保存した (承認後・一時ファイル規則・`file.save_strategy = "in_place"`。`SaveReport.method == InPlace`)。保存方式の表示はこのメッセージだけで、ステータスバーの項目にはしない。事前バックアップは成功後に消すので (05 §4.4 手順 9) 場所を示さない | {path} を直接上書きで保存しました |
 | `msg.save.failed` | 分類できない失敗 | {path} を保存できませんでした: {reason} / 別名で保存 ({key:file.save_as}) するか、権限を確認してください |
 | `msg.save.permission_denied` | PermissionDenied | {path} に書き込む権限がありません / 別名で保存するか、退避先に保存してください |
 | `msg.save.disk_full` | DiskFull (原子的保存・in-place とも書く前に検出) | ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません / 空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください |
 | `msg.save.read_only_fs` | ReadOnlyFs | {path} は読み取り専用の場所にあります / 別名で保存 ({key:file.save_as}) してください |
+| `msg.save.new_file_unsupported` (v0.5.1、Issue #635) | `Other` (detail = `NewFileUnsupported`。新規ファイルを上書きしない移動で作れない FS、05 §4.1) | {path} を保存できません: このファイルシステムでは新しいファイルを安全に作れません / 別の場所に保存 ({key:file.save_as}) するか、退避先に保存してください |
 | `msg.save.invalid_path` | InvalidPath (循環リンクを含む) | {path} には保存できません: {reason} / 別のファイル名で保存してください |
 | `msg.save.parent_missing` | 保存先のフォルダが無い (`NotFound` + `FsErrorDetail::ParentMissing { dir }`、02 §4.5 / 05 §4.1。存在しないパスを開いた新規ファイル。01 FR-101 AC-2。フォルダは作らず何も書かない) | {dir} が無いため {path} を保存できません / フォルダを作ってから {key:file.save} で再試行するか、別名で保存 ({key:file.save_as}) してください |
 | `msg.save.busy` | Busy (Windows の共有違反。再試行の後) | 他のプログラムが {path} を使用中のため保存できませんでした / そのプログラムを閉じて {key:file.save} で再試行するか、別名で保存してください |
