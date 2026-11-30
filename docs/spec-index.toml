@@ -5018,21 +5018,21 @@ title = "依存関係とクリティカルパス"
 id = "08 §7"
 file = "docs/08-roadmap.md"
 line = 417
-end = 442
+end = 444
 title = "繰り越し記録"
 
 [[section]]
 id = "08 §8"
 file = "docs/08-roadmap.md"
-line = 443
-end = 468
+line = 445
+end = 470
 title = "1.0 の判定"
 
 [[section]]
 id = "08 §8.1"
 file = "docs/08-roadmap.md"
-line = 448
-end = 468
+line = 450
+end = 470
 title = "TUI 完成の定義 (OQ-151)"
 
 [[section]]
@@ -10403,37 +10403,37 @@ section = "08 §3"
 [[id]]
 id = "TC-1"
 file = "docs/08-roadmap.md"
-line = 454
+line = 456
 section = "08 §8.1"
 
 [[id]]
 id = "TC-2"
 file = "docs/08-roadmap.md"
-line = 455
+line = 457
 section = "08 §8.1"
 
 [[id]]
 id = "SB-1"
 file = "docs/08-roadmap.md"
-line = 461
+line = 463
 section = "08 §8.1"
 
 [[id]]
 id = "SB-2"
 file = "docs/08-roadmap.md"
-line = 462
+line = 464
 section = "08 §8.1"
 
 [[id]]
 id = "SB-3"
 file = "docs/08-roadmap.md"
-line = 463
+line = 465
 section = "08 §8.1"
 
 [[id]]
 id = "SB-4"
 file = "docs/08-roadmap.md"
-line = 464
+line = 466
 section = "08 §8.1"
 
 [[id]]
