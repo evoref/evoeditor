@@ -540,3 +540,32 @@ fn 入力欄で単語の移動と削除と全選択が効く() {
         .handle_input(s.window(), InputEvent::Paste("q".into()));
     assert_eq!(prompt_field(&mut s), ("q".into(), 1, None));
 }
+
+// spec: 04 §15.1 (Issue #663)
+#[test]
+fn 検索バーのヒントの_enter_はフォーカスに従う() {
+    let mut s = Harness::new();
+    s.fs.add_file("/w/a.txt", b"abc");
+    open(&mut s, "/w/a.txt");
+    keys(&mut s, "ctrl+r");
+    let enter_word = |s: &mut Harness| -> String {
+        let f = s.frame();
+        assert_eq!(f.hints.context, eve_view::HintContext::Overlay);
+        let item = f
+            .hints
+            .items
+            .iter()
+            .find(|h| {
+                h.keys.len() == 1
+                    && h.keys[0].strokes.len() == 1
+                    && h.keys[0].strokes[0].key == eve_view::KeyCode::Enter
+            })
+            .expect("Enter の項目");
+        cell_text(&item.text)
+    };
+    assert_eq!(enter_word(&mut s), "次へ", "検索欄");
+    keys(&mut s, "tab");
+    assert_eq!(enter_word(&mut s), "置換", "置換欄");
+    keys(&mut s, "tab");
+    assert_eq!(enter_word(&mut s), "全置換", "すべて置換のボタン");
+}

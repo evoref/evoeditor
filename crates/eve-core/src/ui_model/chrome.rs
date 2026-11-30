@@ -549,8 +549,20 @@ pub(crate) fn hint_model(state: &EditorState, chord: &[KeyStroke]) -> HintModel 
             },
         ];
         if state.ui.overlay.is_none() {
-            // 検索バー: Enter は次の一致、Alt+C は大小の切替
-            items[1].text = word(ids::SEARCH_NEXT);
+            // 検索バー: Enter は検索欄で次の一致、置換欄で 1 件置換、すべて置換のボタンで
+            // すべて置換 (フォーカスに従う。条件は editor/state.rs の search.replace_focused /
+            // search.replace_all_focused と同じ)。Alt+C は大小の切替
+            let bar = state.find.search_bar.as_ref();
+            let enter_cmd = match bar {
+                Some(b) if b.replace.is_some() && b.focus == eve_view::BarFocus::Replace => {
+                    ids::SEARCH_REPLACE
+                }
+                Some(b) if b.replace.is_some() && b.focus == eve_view::BarFocus::Button => {
+                    ids::SEARCH_REPLACE_ALL
+                }
+                _ => ids::SEARCH_NEXT,
+            };
+            items[1].text = word(enter_cmd);
             items.push(HintItem {
                 keys: vec![KeyLabel {
                     strokes: vec![KeyStroke {
