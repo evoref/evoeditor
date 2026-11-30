@@ -815,3 +815,52 @@ fn 積んだ後に読み取り専用にした文書の名前を付けて保存�
     assert_eq!(disk(&h, PATH), "xabc");
     assert_eq!(h.overlay(), "prompt", "名前を尋ねる");
 }
+
+// ---------- #665: 終了の連鎖と保存の連鎖の食い違い ----------
+
+// spec: 03 §9.7 の「後続が終了の保存に、ほかの後続を付けるとき」(Issue #665)
+// verifies: FR-107
+#[test]
+fn 終了を待つ保存の間に閉じる確認で保存を選んでも終了を保つ() {
+    let mut h = quit_saving();
+    h.cmd("buffer.close");
+    assert_eq!(h.overlay(), "dialog", "保存が終わるまでは dirty");
+    h.keys("s");
+    h.run_jobs();
+    assert_eq!(disk(&h, PATH), "xabc");
+    assert!(quitted(&h), "閉じるで終了を上書きしない");
+}
+
+// spec: 03 §9.7 の全状態の遷移表 (`WritingRecovery`・`BuildingReplacement` の行の `app.quit` は無視) と、その下の
+// 「ジョブを待つ状態の `app.quit`」(Issue #665)、04 §15.2 の `info.save.in_progress`
+#[test]
+fn 退避先に書く間と置換の一覧を作る間の_app_quit_は無視して知らせる() {
+    // 退避先に書く間
+    let mut h = edited();
+    h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
+    h.cmd("file.save");
+    h.run_jobs();
+    h.keys("r");
+    assert_eq!(h.pending_jobs(), 1, "退避先への保存を待つ");
+    h.clear_log();
+    h.cmd("app.quit");
+    assert_eq!(h.messages(), ["info.save.in_progress"]);
+    assert_eq!(h.overlay(), "", "未保存の確認を出さない");
+    h.run_jobs();
+    assert!(!quitted(&h));
+    assert_eq!(h.fs.recovery_written().len(), 1);
+    assert_eq!(disk(&h, PATH), "abc");
+    // 置換の一覧を作る間
+    let mut h = open_sjis();
+    h.keys("ctrl+end");
+    h.text("\u{1F600}");
+    h.cmd("file.save");
+    h.run_jobs();
+    h.text("r");
+    assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
+    h.clear_log();
+    h.cmd("app.quit");
+    assert_eq!(h.messages(), ["info.save.in_progress"]);
+    assert_eq!(h.overlay(), "");
+    assert!(!quitted(&h));
+}

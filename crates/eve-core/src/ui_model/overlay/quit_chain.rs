@@ -342,6 +342,16 @@ impl EditorState {
         if self.ignore_while_save_as_check() {
             return CommandResult::Done;
         }
+        // 表現不能の置換の一覧を作る間・退避先に書く間も無視する (03 §9.7 の全状態の遷移表の `BuildingReplacement`・
+        // `WritingRecovery` の行。Issue #665)
+        if self.ui.quit_abort.is_none() && self.ignore_quit_while_chain_waits() {
+            return CommandResult::Done;
+        }
+        // 前の終了の連鎖が中止 (確認のキャンセルのほか、連鎖の中の保存の中止) で残っていれば捨てる。破棄の印を次の終了に
+        // 持ち越さない (03 §9.8 の「キャンセル」と、その下の「連鎖の中止の後の印」。Issue #665)
+        if self.ui.quit_abort.is_none() && !self.quit_in_progress() {
+            self.ui.quit_chain = None;
+        }
         // 保存ジョブの実行中は、その完了を待つ (03 §9.7 (f))
         if let Some(r) = self.quit_while_saving(true) {
             return r;
@@ -371,6 +381,24 @@ impl EditorState {
             Continuation::Quit,
             crate::command::ids::APP_SAVE_AND_QUIT,
         )
+    }
+
+    /// 終了が進んでいるか: 後続が終了の保存・照合 (と標準入力の読込) がある、保存中の終了を待っている、または確認・入力が
+    /// 開いている (終了の連鎖の確認・名前の入力・保存の失敗の確認など)。進んでいなければ、残っている終了の連鎖は中止の
+    /// 名残である (03 §9.8)。
+    fn quit_in_progress(&self) -> bool {
+        self.ui.quit_wait.is_some()
+            || self.ui.overlay.is_some()
+            || self
+                .ui
+                .continuations
+                .values()
+                .any(|c| *c == Continuation::Quit)
+            || self
+                .io
+                .stdin_conts
+                .iter()
+                .any(|(_, c)| *c == Continuation::Quit)
     }
 
     /// 保存中の待ちを済ませた後の終了の入口: dirty な全文書の確認 (終了の連鎖) へ進む。
