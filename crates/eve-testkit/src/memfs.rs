@@ -99,7 +99,7 @@ struct State {
     chunk_size: usize,
     /// 読込のチャンクを 1 つ返すたびに進める時計と、進める時間 (遅い読込の再現。先行表示の試験、03 §9.2.1)。
     read_delay: Option<(ManualClock, Millis)>,
-    fail_next: Vec<(FsOp, FsErrorKind)>,
+    fail_next: Vec<(FsOp, FsErrorKind, Option<FsErrorDetail>)>,
     /// 次の保存の成功 (`write_atomic` / `write_in_place`) に付ける警告。
     warn_next: Vec<eve_core::SaveWarning>,
     busy: BTreeMap<FsOp, u32>,
@@ -580,7 +580,12 @@ impl MemFs {
 
     /// `op` の次の 1 回を `kind` で失敗させる (何度も呼べば順に消費する)。
     pub fn fail_next(&self, op: FsOp, kind: FsErrorKind) {
-        self.st().fail_next.push((op, kind));
+        self.st().fail_next.push((op, kind, None));
+    }
+
+    /// `fail_next` の詳細つき版 (`kind` だけでは出し分けられないメッセージを試す。例: `Other` + `NewFileUnsupported`)。
+    pub fn fail_next_with(&self, op: FsOp, kind: FsErrorKind, detail: FsErrorDetail) {
+        self.st().fail_next.push((op, kind, Some(detail)));
     }
 
     /// `op` を `k` 回 `Busy` で失敗させてから成功させる。
@@ -682,8 +687,13 @@ fn injected(s: &mut State, op: FsOp) -> Result<(), FsError> {
         *k -= 1;
         return Err(FsError::new(FsErrorKind::Busy));
     }
-    if let Some(i) = s.fail_next.iter().position(|(o, _)| *o == op) {
-        return Err(FsError::new(s.fail_next.remove(i).1));
+    if let Some(i) = s.fail_next.iter().position(|(o, _, _)| *o == op) {
+        let (_, kind, detail) = s.fail_next.remove(i);
+        return Err(FsError {
+            kind,
+            detail,
+            source: None,
+        });
     }
     Ok(())
 }
