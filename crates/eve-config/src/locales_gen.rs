@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1132 件)。
+/// `locales/en.toml` の文言 (1133 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -270,6 +270,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("hint.search.next"), B("Next")),
     (B("hint.search.open"), B("Find")),
     (B("hint.search.prev"), B("Prev")),
+    (B("hint.search.replace"), B("Replace")),
     (B("hint.search.replace_all"), B("ReplAll")),
     (B("hint.search.toggle_case"), B("Case")),
     (B("hint.ui.cancel"), B("Cancel")),
@@ -1145,7 +1146,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1132 件)。
+/// `locales/ja.toml` の文言 (1133 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1407,6 +1408,7 @@ pub(crate) static JA: &[Entry] = &[
     (B("hint.search.next"), B("次へ")),
     (B("hint.search.open"), B("検索")),
     (B("hint.search.prev"), B("前へ")),
+    (B("hint.search.replace"), B("置換")),
     (B("hint.search.replace_all"), B("全置換")),
     (B("hint.search.toggle_case"), B("大小")),
     (B("hint.ui.cancel"), B("取消")),

@@ -524,6 +524,7 @@ save = "Save"
 next = "Next"
 open = "Find"
 prev = "Prev"
+replace = "Replace"
 replace_all = "ReplAll"
 toggle_case = "Case"
 
