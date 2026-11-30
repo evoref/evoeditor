@@ -1658,6 +1658,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `msg.save.permission_denied` | PermissionDenied | {path} に書き込む権限がありません / 別名で保存するか、退避先に保存してください |
 | `msg.save.disk_full` | DiskFull (原子的保存・in-place とも書く前に検出) | ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません / 空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください |
 | `msg.save.read_only_fs` | ReadOnlyFs | {path} は読み取り専用の場所にあります / 別名で保存 ({key:file.save_as}) してください |
+| `msg.save.new_file_unsupported` (v0.5.1、Issue #635) | `Other` (detail = `NewFileUnsupported`。新規ファイルを上書きしない移動で作れない FS、05 §4.1) | {path} を保存できません: このファイルシステムでは新しいファイルを安全に作れません / 別の場所に保存 ({key:file.save_as}) するか、退避先に保存してください |
 | `msg.save.invalid_path` | InvalidPath (循環リンクを含む) | {path} には保存できません: {reason} / 別のファイル名で保存してください |
 | `msg.save.parent_missing` | 保存先のフォルダが無い (`NotFound` + `FsErrorDetail::ParentMissing { dir }`、02 §4.5 / 05 §4.1。存在しないパスを開いた新規ファイル。01 FR-101 AC-2。フォルダは作らず何も書かない) | {dir} が無いため {path} を保存できません / フォルダを作ってから {key:file.save} で再試行するか、別名で保存 ({key:file.save_as}) してください |
 | `msg.save.busy` | Busy (Windows の共有違反。再試行の後) | 他のプログラムが {path} を使用中のため保存できませんでした / そのプログラムを閉じて {key:file.save} で再試行するか、別名で保存してください |

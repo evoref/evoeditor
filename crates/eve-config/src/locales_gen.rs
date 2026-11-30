@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1132 件)。
+/// `locales/en.toml` の文言 (1134 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -636,6 +636,8 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.save.invalid_path.text"), B("Cannot save to {path}: {reason}")),
     (B("msg.save.moved_to_backup.hint"), B("In the next prompt save under another name, and rename {backup} back to restore the original file")),
     (B("msg.save.moved_to_backup.text"), B("Saving failed partway, and the original file was moved to {backup}")),
+    (B("msg.save.new_file_unsupported.hint"), B("Save it in another location ({key:file.save_as}), or save it to the recovery folder")),
+    (B("msg.save.new_file_unsupported.text"), B("Cannot save {path}: this file system cannot safely create new files")),
     (B("msg.save.parent_missing.hint"), B("Create the folder and retry with {key:file.save}, or save under another name ({key:file.save_as})")),
     (B("msg.save.parent_missing.text"), B("Cannot save {path} because {dir} does not exist")),
     (B("msg.save.permission_denied.hint"), B("Save under another name, or save to the recovery folder")),
@@ -1145,7 +1147,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1132 件)。
+/// `locales/ja.toml` の文言 (1134 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1773,6 +1775,8 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.save.invalid_path.text"), B("{path} には保存できません: {reason}")),
     (B("msg.save.moved_to_backup.hint"), B("続く確認で別名で保存し、元のファイルは {backup} の名前を元に戻してください")),
     (B("msg.save.moved_to_backup.text"), B("保存の途中で失敗し、元のファイルは {backup} に移っています")),
+    (B("msg.save.new_file_unsupported.hint"), B("別の場所に保存 ({key:file.save_as}) するか、退避先に保存してください")),
+    (B("msg.save.new_file_unsupported.text"), B("{path} を保存できません: このファイルシステムでは新しいファイルを安全に作れません")),
     (B("msg.save.parent_missing.hint"), B("フォルダを作ってから {key:file.save} で再試行するか、別名で保存 ({key:file.save_as}) してください")),
     (B("msg.save.parent_missing.text"), B("{dir} が無いため {path} を保存できません")),
     (B("msg.save.permission_denied.hint"), B("別名で保存するか、退避先に保存してください")),

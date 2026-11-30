@@ -64,6 +64,10 @@ pub(crate) fn save_error_key(e: &FsError) -> &'static str {
         (FsErrorKind::NotFound, Some(FsErrorDetail::DanglingLink { .. })) => {
             keys::MSG_SAVE_DANGLING_LINK
         }
+        // 新規ファイルを作れない FS: 権限の不足ではないので、書けない印を付けずに別の場所への保存を案内する (05 §4.1、Issue #635)
+        (FsErrorKind::Other, Some(FsErrorDetail::NewFileUnsupported)) => {
+            keys::MSG_SAVE_NEW_FILE_UNSUPPORTED
+        }
         _ => keys::MSG_SAVE_FAILED,
     }
 }

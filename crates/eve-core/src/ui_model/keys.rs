@@ -149,6 +149,7 @@ pub(crate) const MSG_SAVE_IN_PLACE_FAILED_NO_BACKUP: &str = "msg.save.in_place_f
 pub(crate) const MSG_SAVE_INFLIGHT_FLAG_NOT_WRITTEN: &str = "msg.save.inflight_flag_not_written";
 pub(crate) const MSG_SAVE_INVALID_PATH: &str = "msg.save.invalid_path";
 pub(crate) const MSG_SAVE_MOVED_TO_BACKUP: &str = "msg.save.moved_to_backup";
+pub(crate) const MSG_SAVE_NEW_FILE_UNSUPPORTED: &str = "msg.save.new_file_unsupported";
 pub(crate) const MSG_SAVE_PARENT_MISSING: &str = "msg.save.parent_missing";
 pub(crate) const MSG_SAVE_PERMISSION_DENIED: &str = "msg.save.permission_denied";
 pub(crate) const MSG_SAVE_PERMISSION_NARROWED: &str = "msg.save.permission_narrowed";
@@ -547,6 +548,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_INFLIGHT_FLAG_NOT_WRITTEN,
     MSG_SAVE_INVALID_PATH,
     MSG_SAVE_MOVED_TO_BACKUP,
+    MSG_SAVE_NEW_FILE_UNSUPPORTED,
     MSG_SAVE_PARENT_MISSING,
     MSG_SAVE_PERMISSION_DENIED,
     MSG_SAVE_PERMISSION_NARROWED,

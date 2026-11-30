@@ -241,10 +241,44 @@ fn rename_no_replace(from: &Path, to: &Path) -> io::Result<Option<io::Error>> {
         // 上書きしない移動を使えない FS: ENOSYS (古いカーネル) と EINVAL (FUSE の ntfs-3g など) に加えて、
         // ENOTSUP / EOPNOTSUPP を返す FS もある (docs/review/v0.3-findings.md の REF-07)
         Some(c) if [libc::ENOSYS, libc::EINVAL, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c) => {
-            hooked("link", || fs::hard_link(from, to))?;
+            if let Err(e) = hooked("link", || fs::hard_link(from, to)) {
+                // ハードリンクも持たない FS (WSL の DrvFs (後ろが FAT / exFAT)・ハードリンクの無い FUSE など)。EPERM は
+                // VFS が「FS に link が無い」ときに返す値で、作ったばかりの自分の一時ファイルでは権限の不足から来ない。
+                // 権限の不足 (`PermissionDenied`) に写すと文書に書けない印が付くので、別の印で返す (05 §4.1、Issue #635)
+                if e.raw_os_error().is_some_and(|c| {
+                    [libc::EPERM, libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS].contains(&c)
+                }) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Unsupported,
+                        NewFileUnsupported(e),
+                    ));
+                }
+                return Err(e);
+            }
             Ok(hooked("unlink_after_link", || fs::remove_file(from)).err())
         }
         _ => Err(e),
+    }
+}
+
+/// 新規ファイルを上書きしない移動で作れない FS の印 (`rename_no_replace` の失敗。中身は `link` の元のエラー)。
+/// 呼び側は `Other` (detail = `NewFileUnsupported`) に写す (05 §4.1 の「新規ファイル」、Issue #635)。
+#[derive(Debug)]
+struct NewFileUnsupported(io::Error);
+
+impl std::fmt::Display for NewFileUnsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "上書きしない移動もハードリンクも使えない FS です: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NewFileUnsupported {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
     }
 }
 
@@ -657,6 +691,14 @@ impl FileSystem for UnixFs {
                             .ok()
                             .map(|m| FileStamp::from_meta(&m, None));
                         return Err(conflict(cur));
+                    }
+                    // 新規ファイルを作れない FS: 権限の不足ではない (05 §4.1、Issue #635)
+                    if e.get_ref().is_some_and(|i| i.is::<NewFileUnsupported>()) {
+                        return Err(FsError {
+                            kind: FsErrorKind::Other,
+                            detail: Some(FsErrorDetail::NewFileUnsupported),
+                            source: Some(e),
+                        });
                     }
                     return Err(map_io_error(e, path));
                 }
@@ -1090,20 +1132,45 @@ true
     // エラーの種類は確かめない (EPERM が PermissionDenied に写るのは誤解を招く、SAF-39。REF-07 の扱いと合わせて v0.4 以降に決める)
     #[test]
     fn 退路の_link_も失敗したら何も作らない() {
-        let t = Tmp::new("nolink");
+        // ハードリンクを持たない FS の値 (EPERM / EOPNOTSUPP / ENOSYS) は、権限の不足ではなく「新規ファイルを作れない FS」
+        // として返す (05 §4.1 の「新規ファイル」、Issue #635。WSL の DrvFs (後ろが exFAT) は renameat2 が EINVAL、link が EPERM)
+        for (noreplace, link) in [
+            (libc::ENOSYS, libc::EPERM),
+            (libc::EINVAL, libc::EPERM),
+            (libc::EINVAL, libc::EOPNOTSUPP),
+            (libc::EOPNOTSUPP, libc::ENOSYS),
+        ] {
+            let t = Tmp::new(&format!("nolink{noreplace}-{link}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g1 = hooks::inject_errno("rename_noreplace", noreplace);
+            let _g2 = hooks::inject_errno("link", link);
+            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert_eq!(e.kind, FsErrorKind::Other, "{noreplace}/{link}");
+            assert_eq!(e.detail, Some(FsErrorDetail::NewFileUnsupported));
+            assert!(!a.exists(), "T を作らない");
+            assert!(
+                leftovers_outside_state(&t).is_empty(),
+                "{:?}",
+                leftovers(&t)
+            );
+            let actual = ufs.list_inflight().unwrap();
+            assert!(actual.is_empty(), "{actual:?}");
+        }
+    }
+
+    // 05 §4.1 の「新規ファイル」: 退路の link の本当の権限の不足 (EACCES) は、これまでどおり `PermissionDenied` (Issue #635)
+    #[test]
+    fn 退路の_link_の権限の不足は_permission_denied_のまま() {
+        let t = Tmp::new("nolink-eacces");
         let ufs = with_state(&t);
         let a = t.p("a.txt");
-        let _g1 = hooks::inject_errno("rename_noreplace", libc::ENOSYS);
-        let _g2 = hooks::inject_errno("link", libc::EPERM);
-        assert!(save(&ufs, &a, b"one\n", Expect::Absent).is_err());
+        let _g1 = hooks::inject_errno("rename_noreplace", libc::EINVAL);
+        let _g2 = hooks::inject_errno("link", libc::EACCES);
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert_eq!(e.kind, FsErrorKind::PermissionDenied);
+        assert_eq!(e.detail, None);
         assert!(!a.exists(), "T を作らない");
-        assert!(
-            leftovers_outside_state(&t).is_empty(),
-            "{:?}",
-            leftovers(&t)
-        );
-        let actual = ufs.list_inflight().unwrap();
-        assert!(actual.is_empty(), "{actual:?}");
     }
 
     // 05 §4.1 手順 3: 一時ファイルの fsync を FS が受け付けない (EINVAL / ENOTSUP / EOPNOTSUPP / ENOSYS。ネットワーク FS など) ときは警告にして保存を続ける

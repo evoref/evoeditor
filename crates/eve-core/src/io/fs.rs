@@ -994,6 +994,10 @@ pub enum FsErrorDetail {
     Network,
     /// 保存中フラグを書けなかった。`kind` は `BackupFailed` (`write_in_place` のみ。`write_atomic` は警告で続ける)。
     InflightFlag,
+    /// 新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。WSL の `DrvFs` (後ろが FAT /
+    /// exFAT) など)。`kind` は `Other` (`PermissionDenied` にせず、文書に書けない印を付けない)。何も書いていない
+    /// (05 §4.1 の「新規ファイル」、Issue #635)。
+    NewFileUnsupported,
 }
 
 impl fmt::Display for FsError {

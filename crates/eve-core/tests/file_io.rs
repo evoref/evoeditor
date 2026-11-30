@@ -1618,6 +1618,50 @@ fn 名前を付けて保存の権限エラーでは今の文書を読み取り�
     );
 }
 
+// spec: 05 §4.1 の「新規ファイル」、03 §9.7 (e) のその他の行 (`NewFileUnsupported`。Issue #635)
+#[test]
+fn 新規ファイルを作れない_fs_の失敗は専用の文言で示し_読み取り専用にしない() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"abc");
+    open(&mut s, "/w/a.txt");
+    s.cmd("cursor.doc_end");
+    type_text(&mut s, "d");
+    messages(&mut s);
+    s.fs.fail_next_with(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::Other,
+        eve_core::FsErrorDetail::NewFileUnsupported,
+    );
+    run(
+        &mut s,
+        "file.save_as",
+        Args::new().with_str("path", "/w/new.txt"),
+    );
+    assert_eq!(s.overlay(), "dialog", "保存の失敗の確認");
+    // 保存の失敗の文言は確認の本文に入る (03 §9.7 (e))
+    let f = frame(&mut s);
+    let eve_view::OverlayModel::Confirm { message, .. } = &f.overlays[0] else {
+        panic!("確認が出ていない")
+    };
+    let body = eve_testkit::helpers::cell_text(message);
+    assert!(
+        body.contains("このファイルシステムでは新しいファイルを安全に作れません"),
+        "{body}"
+    );
+    assert!(!body.contains("権限"), "権限の不足と示さない: {body}");
+    keys(&mut s, "esc");
+    s.run_jobs();
+    assert!(s.fs.read("/w/new.txt").is_none(), "何も作らない");
+    assert!(
+        !doc(&s)
+            .1
+            .read_only
+            .contains(eve_core::ReadOnlyReason::NoWritePermission),
+        "権限の不足ではないので書けない印を付けない"
+    );
+    assert_eq!(s.doc_text(), "abcd", "編集した内容は失われない");
+}
+
 // verifies: AC-FR-116-4
 #[test]
 fn 読み取り専用属性のファイルを別名で保存すると編集できる() {
