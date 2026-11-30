@@ -113,6 +113,78 @@ fn 後の文書でキャンセルすると終了せず_すべての文書が元�
     assert!(message(&mut s).starts_with("(1/2) "), "{}", message(&mut s));
 }
 
+// spec: 03 §9.8 (キャンセルで印をすべて無効にする。表の下の「連鎖の中止の後の印」、Issue #665)
+#[test]
+fn 連鎖の中の保存を中止したら_破棄の印を次の終了に持ち越さない() {
+    let (mut s, a, b) = two_dirty();
+    run(&mut s, "app.quit", Args::new());
+    text(&mut s, "d");
+    assert!(message(&mut s).starts_with("(2/2) "), "{}", message(&mut s));
+    // 無題の b を保存 → 名前の入力を `Esc` で閉じる (連鎖の中の保存の中止)
+    text(&mut s, "s");
+    assert_eq!(s.overlay(), "prompt");
+    esc(&mut s);
+    assert!(!quit_requested(&s));
+    assert_eq!(s.overlay(), "");
+
+    // 別の文書の保存中に終了を求める: 保存の完了を待ってから、新しい終了の連鎖で a と b の両方を尋ねる
+    s.fs.add_file("/w/c.txt", b"ccc");
+    run(
+        &mut s,
+        "file.open",
+        Args::new().with_str("path", "/w/c.txt"),
+    );
+    s.text("z");
+    s.cmd("file.save");
+    s.cmd("app.quit");
+    s.run_jobs();
+    assert_eq!(s.fs.read("/w/c.txt").unwrap(), b"zccc");
+    assert_eq!(s.overlay(), "dialog");
+    assert!(
+        message(&mut s).starts_with("(1/2) "),
+        "前の連鎖の残りで続けない: {}",
+        message(&mut s)
+    );
+    text(&mut s, "d");
+    assert!(!quit_requested(&s), "前の連鎖で破棄した文書も尋ね直す");
+    text(&mut s, "d");
+    assert!(quit_requested(&s));
+    assert!(dirty(&s, a) && dirty(&s, b), "破棄は内容を変えない");
+}
+
+// spec: 03 §9.8 の「連鎖の中止の後の印」(開いているオーバーレイでは判定しない。Issue #665 のレビューの指摘)
+#[test]
+fn 終了と関係の無いオーバーレイが開いていても_前の連鎖の破棄の印を使わない() {
+    let (mut s, _a, _b) = two_dirty();
+    run(&mut s, "app.quit", Args::new());
+    text(&mut s, "d");
+    text(&mut s, "s");
+    esc(&mut s);
+    assert_eq!(s.overlay(), "");
+
+    s.fs.add_file("/w/c.txt", b"ccc");
+    run(
+        &mut s,
+        "file.open",
+        Args::new().with_str("path", "/w/c.txt"),
+    );
+    s.text("z");
+    s.cmd("file.save");
+    // `app.quit` はパレットを素通りする
+    s.cmd("ui.palette_open");
+    assert_ne!(s.overlay(), "");
+    s.cmd("app.quit");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog");
+    assert!(
+        message(&mut s).starts_with("(1/2) "),
+        "前の連鎖の残りで続けない: {}",
+        message(&mut s)
+    );
+    text(&mut s, "d");
+    assert!(!quit_requested(&s), "前の連鎖で破棄した文書も尋ね直す");
+}
+
 #[test]
 fn 保存した文書は次へ進み_保存の続きは保存した文書に属する() {
     let (mut s, a, b) = two_dirty();
