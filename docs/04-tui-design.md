@@ -1567,7 +1567,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | ヒントバー (`normal`) | `hint.app.quit` / `hint.ui.palette_open` | 終了 / コマンド | 4、8 |
 | ヒントバー (`normal`) | `hint.file.save` / `hint.search.open` / `hint.file.open` (v0.5 の M31 の段 6 から `hint.workspace.open_file`。Ctrl+O をファインダに移した) / `hint.edit.undo` / `hint.cursor.goto_line` | 保存 / 検索 / 開く / 元に戻す / 行へ移動 | 4、4、4、8、8 |
 | ヒントバー (`overlay`) | `hint.ui.confirm` / `hint.ui.cancel` / `hint.ui.list_next` | 決定 / 取消 / 次へ | 4、4、4 |
-| ヒントバー (`overlay`、検索バー) | `hint.search.next` / `hint.search.prev` / `hint.search.toggle_case` / `hint.search.replace_all` | 次へ / 前へ / 大小 / 全置換 | 4、4、4、6 |
+| ヒントバー (`overlay`、検索バー) | `hint.search.next` / `hint.search.prev` / `hint.search.toggle_case` / `hint.search.replace` / `hint.search.replace_all` | 次へ / 前へ / 大小 / 置換 / 全置換 | 4、4、4、4、6 |
 | ステータスバー | `status.untitled` | 無題-{n} | 6 (n が 1 桁) |
 | ステータスバー | `status.loading.long` / `.short` | [読込中 {percent}%] / {percent}% | 12、3 (2 桁) |
 | ステータスバー (v0.4。先行表示の間、§8.7) | `status.partial.long` / `.short` | [先頭のみ {percent}%] / {percent}% | 16、3 (2 桁) |
@@ -1626,6 +1626,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | キー表記 (割当なし) | `ui.key.via_palette` | コマンドパレットから実行 | — |
 | 小さすぎる端末 (`Frame.texts.too_small`) | `ui.too_small` | 端末が小さすぎます ({cols}x{rows} 以上が必要) | — |
 
+- 検索バーのヒントバーの `Enter` の項目は、検索バーのフォーカスに従う (検索欄は「次へ」(`hint.search.next`)、置換欄は「置換」(`hint.search.replace`)、すべて置換のボタンは「全置換」(`hint.search.replace_all`)。`Enter` が実際に実行するコマンドと同じ語になる) (v0.5.1、Issue #663)。
 - 保存・読込・編集の拒否・退避・起動時の診断・終了時の stderr・パニックの文言は §15.2 の目録。
 - 表に無い文言 (コマンドの名前と説明 `cmd.*` 等) は言語ファイルが正本で、09 §11 の検査 (コードの MessageKey とのキー集合の差分ゼロ・ヒント幅・プレースホルダ名) で揃いを保つ。MessageKey の列挙と `locales/ja.toml` を起こすのは M1 で (08 §2.2)、本表と §15.2 のキーをそのまま使う。
 - 幅の評価: §8.7 / §8.8 の省略・圧縮は 80 桁・40 桁で確かめる (09 §3.5 の L4 のスナップショット)。

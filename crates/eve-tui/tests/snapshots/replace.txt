@@ -14,5 +14,5 @@
 置換: dog                                                         [A] すべて置換
 memo.txt                                                     行 1, 桁 1 UTF-8 LF
 
-Esc 取消  Enter 次へ  Alt+C 大小  Alt+A 全置換
+Esc 取消  Enter 置換  Alt+C 大小  Alt+A 全置換
 cursor: Some(CellPos { col: 9, row: 13 })

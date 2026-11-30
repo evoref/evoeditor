@@ -522,6 +522,7 @@ save = "保存"
 next = "次へ"
 open = "検索"
 prev = "前へ"
+replace = "置換"
 replace_all = "全置換"
 toggle_case = "大小"
 
