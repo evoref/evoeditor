@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Changed
+
+- **The known limitations in the bundled `README.md` / `README.en.md` now include the Smart App Control result**: in our check of v0.5.0, it started on Windows 11 with Smart App Control turned on. The decision can change with Microsoft's reputation data, so the limitation that it may be refused stays
+
 ## [0.5.0] - 2026-11-30
 
 This is the first release of v0.5, the first step toward everyday use. **It adds split panes, a finder to find and open files (`Ctrl+O`), search across the workspace, and multiple cursors.** It also adds a tab line, file watching and automatic reloading of settings files, per-OS/environment and per-language settings, workspace settings (`.eve/config.toml`) and `.editorconfig`, your own chords, bracket matching, toggling line comments, block selection, jump history, search history, and more, and startup is as fast as in v0.3.0 again. The downloads are the Windows zip and the Linux tar.gz on GitHub Releases; installation, updates, and known limitations are in the bundled `README.en.md` (Japanese: `README.md`). When you update from v0.4.0, your settings files keep working. Changes in behavior, such as `Ctrl+O` now opening the finder, are listed under "Changed" below. The product code is unchanged from [0.5.0-rc.1].
