@@ -22,7 +22,7 @@ use crate::theme::Theme;
 
 // 行の割り当ての計算は `chrome::layout` に集めた (04 §3.1 / §3.5)。以前の場所の名前を残す (試験・診断が使う)。
 pub use crate::chrome::layout::{
-    CHROME_ROWS, bar_rows, chrome_rows, chrome_rows_for_surface, surface_rows_for_window,
+    CHROME_ROWS, bar_rows, chrome_rows, chrome_rows_for_surface, surface_rows_for_window, tab_rows,
 };
 
 /// 変換の結果。
@@ -79,9 +79,12 @@ impl Writer<'_> {
         to_ratatui(s)
     }
 
+    /// (x, y) のセルを書く。前景・背景と同じく属性も `style` で置き換え、下に描いたセルの属性を引き継がない (04 §4.2)。
+    /// ratatui の `Cell::set_style` は属性を足し引きするだけなので、先に空にする。
     pub(crate) fn set(&mut self, x: u16, y: u16, symbol: &str, style: RStyle, skip: bool) {
         self.break_wide(x, y);
         if let Some(cell) = self.buf.cell_mut((x, y)) {
+            cell.modifier = Modifier::empty();
             cell.set_symbol(symbol).set_style(style);
             cell.set_diff_option(if skip {
                 CellDiffOption::Skip
@@ -201,16 +204,17 @@ impl Writer<'_> {
     }
 }
 
+/// ペインの `i` 行目を書く。`top` は編集面を置いた画面の行 (タブラインを出すときは 1、03 §9.9 の PANE-12)。
 fn render_row(
     w: &mut Writer<'_>,
     pane: &PaneFrame,
-    i: u16,
+    (top, i): (u16, u16),
     row: &RenderRow,
     glyphs: &Glyphs,
     theme: &Theme,
 ) {
     let r = pane.rect;
-    let y = r.row + i;
+    let y = top + r.row + i;
     let limit = r.col + r.cols;
     let mut x = r.col;
     if matches!(row.source, RowSource::Virtual) {
@@ -258,6 +262,48 @@ fn render_row(
     }
 }
 
+/// ペイン `pane` のカーソルのセル (`PaneFrame.cursors`、`rect` の左上が原点) の反転を切り替える (選択の反転の上でも見える)。
+/// `top` は編集面を置いた画面の行。
+fn mark_cursors(w: &mut Writer<'_>, pane: &PaneFrame, top: u16) {
+    let r = pane.rect;
+    for c in &pane.cursors {
+        if c.col >= r.cols || c.row >= r.rows {
+            continue;
+        }
+        if let Some(cell) = w.buf.cell_mut((r.col + c.col, top + r.row + c.row)) {
+            cell.modifier.toggle(Modifier::REVERSED);
+        }
+    }
+}
+
+/// フォーカスのペイン `pane` の主でないカーソル (03 §4.5.5、04 §9) のセルの反転を切り替え、下線を足す。`primary` は
+/// `Frame.primary_cursor` の位置 (編集面の座標)。それに当たるセルは主のカーソル (ハードウェアカーソル) なので描かない。
+/// 下線は、前向きの選択の `head` (選択の直後のセル) の反転が、無色の段で選択の続きに見えないようにするため。
+fn mark_secondary_cursors(
+    w: &mut Writer<'_>,
+    pane: &PaneFrame,
+    primary: Option<CellPos>,
+    top: u16,
+) {
+    let r = pane.rect;
+    for c in &pane.cursors {
+        if c.col >= r.cols || c.row >= r.rows {
+            continue;
+        }
+        let at = CellPos {
+            col: r.col + c.col,
+            row: r.row + c.row,
+        };
+        if Some(at) == primary {
+            continue;
+        }
+        if let Some(cell) = w.buf.cell_mut((at.col, top + at.row)) {
+            cell.modifier.toggle(Modifier::REVERSED);
+            cell.modifier.insert(Modifier::UNDERLINED);
+        }
+    }
+}
+
 /// Frame の編集面を Buffer に書く (端末の大きさが分からないとき。行の割り当ては `ScreenLayout::for_frame` で推す)。
 pub fn render_panes(frame: &Frame, depth: ColorDepth, glyphs: &Glyphs) -> PaneRender {
     render_panes_in(frame, ScreenLayout::for_frame(frame), depth, glyphs)
@@ -271,8 +317,10 @@ pub fn render_panes_in(
     glyphs: &Glyphs,
 ) -> PaneRender {
     let theme = Theme::from_roles(&frame.roles);
-    // 検索バーは編集面の下に 1 行取る (編集面の行数 `size.rows` はその分を引いてある)
+    // 検索バーは編集面の下に 1 行取る (編集面の行数 `size.rows` はその分を引いてある)。タブラインを出すときは、編集面を
+    // 1 行下げて置く (Frame の座標は編集面の左上が原点のまま、02 §8.2 の `primary_cursor`)
     let (cols, rows) = (layout.cols, layout.rows());
+    let top = layout.surface_top();
     let mut buffer = Buffer::empty(Rect::new(0, 0, cols, rows));
     // 背景を塗るテーマ (07 §8.6) は、画面全体を本文の色で塗ってから描く (行末より右・文書末尾より下も同じ色にする)
     let text = frame.roles.get("ui.text");
@@ -296,17 +344,32 @@ pub fn render_panes_in(
                     break;
                 }
                 if row.width_risky {
-                    risky_rows.push(pane.rect.row + i);
+                    risky_rows.push(top + pane.rect.row + i);
                 }
-                render_row(&mut w, pane, i, row, glyphs, &theme);
+                render_row(&mut w, pane, (top, i), row, glyphs, &theme);
             }
+            if !pane.active {
+                // フォーカスの無いペインのカーソルは反転のセルで示す (ハードウェアカーソルはフォーカスのペインだけ、04 §9)
+                mark_cursors(&mut w, pane, top);
+            } else if pane.focused {
+                // フォーカスのペインの主でないカーソルは反転と下線 (オーバーレイ・検索バーの間は描かない、04 §9)
+                mark_secondary_cursors(&mut w, pane, frame.primary_cursor.map(|c| c.pos), top);
+            }
+            // 見出し (ペインが 2 つ以上のとき、04 §3.4 (f))
+            crate::chrome::pane_bar::render_pane_bar(&mut w, pane, top, &theme, glyphs);
+        }
+        for d in &frame.dividers {
+            crate::chrome::pane_bar::render_divider(&mut w, d, top, &theme, glyphs);
         }
         clamped_cells = w.clamped;
         sanitized = w.sanitized;
     }
     PaneRender {
         buffer,
-        cursor: frame.primary_cursor.map(|c| c.pos),
+        cursor: frame.primary_cursor.map(|c| CellPos {
+            col: c.pos.col,
+            row: c.pos.row.saturating_add(top),
+        }),
         risky_rows,
         clamped_cells,
         sanitized,

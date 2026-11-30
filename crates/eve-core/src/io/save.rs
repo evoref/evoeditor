@@ -10,6 +10,7 @@ use crate::io::fspath::FsPath;
 use crate::jobs::{JobError, JobKind, JobResult, SaveStrategy};
 use crate::ui_model::keys;
 
+use super::error_keys::{fs_reason, reason_label, save_error_key, save_failure};
 use super::file::*;
 use super::open::*;
 use super::pending::*;
@@ -41,6 +42,18 @@ pub(crate) struct FallbackAsk {
     pub fmt: Option<NewFormat>,
     /// 競合 (`Conflict`) の確認のとき、照合で見つけた今の保存先の状態 (`None` = ファイルが無い)。「上書き」はこれを新しい期待値にする。
     pub conflict_current: Option<crate::FileStamp>,
+}
+
+/// 保存中 (`Saving`、後続なし) に届いた同じ文書の保存要求。前の保存が `Saved` で終わった後に、新しい要求として再実行する
+/// (03 §9.3 手順 4・§9.7 の全状態の遷移表の `file.save` の列。`file.save` は `file.save_as` / `file.set_encoding` を含む)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum QueuedSave {
+    /// `file.save`。
+    Save,
+    /// `file.save_as` (入力した名前と、`file.set_encoding` の名前の入力から来たときの新しい書式)。
+    SaveAs { raw: String, fmt: Option<NewFormat> },
+    /// `file.set_encoding` (新しい書式。パスが無い・読み取り専用の文書は、再実行で名前を尋ねる)。
+    SetEncoding(NewFormat),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +114,26 @@ impl EditorState {
         doc_id: DocumentId,
         cont: Continuation,
     ) -> CommandResult {
+        let command = match cont {
+            // `app.quit_with_error` は終了コードで見分ける (07 §18.4)
+            Continuation::Quit if self.ui.quit_code != 0 => {
+                crate::command::ids::APP_QUIT_WITH_ERROR
+            }
+            Continuation::Quit => crate::command::ids::APP_QUIT,
+            Continuation::Close(_) => crate::command::ids::BUFFER_CLOSE,
+            Continuation::Reopen(..) => crate::command::ids::FILE_REOPEN_WITH_ENCODING,
+        };
+        self.save_doc_then_from(doc_id, cont, command)
+    }
+
+    /// `save_doc_then` の、保存を始めたコマンド (保存時の変換の Transaction の `Origin::Command`、03 §9.3.1 の SVT-5) を
+    /// 指定する版 (`app.save_and_quit`)。
+    pub(crate) fn save_doc_then_from(
+        &mut self,
+        doc_id: DocumentId,
+        cont: Continuation,
+        command: &'static str,
+    ) -> CommandResult {
         if self.document(doc_id).is_none() {
             return CommandResult::Rejected(RejectReason::NoTarget);
         }
@@ -110,9 +143,16 @@ impl EditorState {
             _ => None,
         });
         if let Some(job) = in_flight {
+            // 後続を付け直したので、`Esc` で後続を取り消した印 (`cancel_origin = User`) は外す (03 §9.7 の
+            // `cancel_origin = User` の行の `app.quit` と同じ。取消しが間に合っていれば中止になり、後続は行わない)
+            self.ui.save_cancelled_by_user.remove(&job);
             self.ui.continuations.insert(job, cont);
+            // 後続を付けた保存は単独の保存でなくなるので、積んだ保存要求も捨てる (03 §9.3 手順 4)
+            self.io.save_queue.remove(&doc_id);
             return CommandResult::Pending(job);
         }
+        // `AskUnsaved` の「保存」は新しい連鎖 (保存の完了の後に出し直したものも。03 §9.3.1 の SVT-4 (c))
+        self.begin_save_chain(doc_id, command);
         // 名前の入力 (無題・読み取り専用) より先に拒否する。後続 (終了・閉じる・開き直し) も行わない (03 §9.7)
         if self.reject_stateful_invalid(doc_id, None) {
             return CommandResult::Rejected(RejectReason::NotAvailable);
@@ -192,32 +232,41 @@ impl EditorState {
         if doc.load_state != crate::document::LoadState::Ready {
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
-        if self.save_in_progress(doc_id) {
-            self.message(
-                MessageLevel::Info,
-                keys::INFO_SAVE_IN_PROGRESS,
-                &path.display(),
-            );
-            return CommandResult::Done;
-        }
-        let same = doc.path.as_ref() == Some(&path);
-        // 読み取り専用の文書を同じファイルへ書くと、元のバイト列を損なうことがある (03 §9.7 (a) の 1)
-        if same && !doc.is_editable() {
-            self.message(
-                MessageLevel::Warn,
-                keys::MSG_SAVE_AS_SAME_FILE_READ_ONLY,
-                &path.display(),
-            );
-            return CommandResult::Rejected(RejectReason::ReadOnly);
-        }
-        // 同じファイルなら読んだときの Stamp で照合する。別のファイルへは存在しないことを期待する
-        // (既存なら Conflict。上書きの確認は確認ダイアログの仕事)。パスと Stamp は成功してから更新する
-        let expected = if same {
-            doc.disk_stamp.map_or(Expect::Absent, Expect::Stamp)
-        } else {
-            Expect::Absent
+        // 保存の連鎖の途中: 単独の保存を待っていれば積み、ほかは無視する (03 §9.7 の全状態の遷移表の `file.save` の列)。
+        // 後続のある名前の入力 (`AskUnsaved` の「保存」から) の確定は積まない (後続は保存中の連鎖に付く)
+        let shown = path.display();
+        let deferred = match &cont {
+            None => self.queue_or_ignore_save_request(
+                doc_id,
+                QueuedSave::SaveAs {
+                    raw: raw_path.to_owned(),
+                    fmt,
+                },
+                &shown,
+            ),
+            Some(_) => self.ignore_save_request(doc_id, &shown),
         };
-        self.start_save_fmt(doc_id, path, expected, cont, fmt)
+        if let Some(r) = deferred {
+            return r;
+        }
+        let Some(doc) = self.docs.documents.get(&doc_id) else {
+            return CommandResult::Rejected(RejectReason::NoTarget);
+        };
+        // 03 §9.7 (a) の 1 (構文的に同じパス、I/O なし): 通常の上書き保存。読み取り専用の文書は同じファイルへ書かない
+        if doc.path.as_ref() == Some(&path) {
+            return self.save_as_same_file(doc_id, raw_path, cont, fmt);
+        }
+        // 別のパス: 保存先の照合のジョブ (`CheckTarget`) を投入する。別名・リンクで今の文書・ほかの文書と同じファイルか、
+        // 既存か、読み取り専用かは結果で決める (io/save_as.rs)。v0.4 までは照合せず `Expect::Absent` で書いていた
+        self.start_save_as_check(super::save_as::SaveAsAsk {
+            doc: doc_id,
+            path,
+            raw: raw_path.to_owned(),
+            cont,
+            fmt,
+            stamp: None,
+            target: Default::default(),
+        })
     }
 
     pub(crate) fn start_save(
@@ -312,6 +361,12 @@ impl EditorState {
             self.open_lossy(ask, kind);
             return CommandResult::Done;
         }
+        // 保存時の変換 (03 §9.3.1): すべての確認の後、書出しのジョブを投入する直前 (Snapshot を取る前) に同期で 1 回だけ
+        // 当てる。この連鎖で判定済み (確認の後の投入し直し) なら当てない。変換で進んだ Revision に承認を引き継ぐ
+        self.apply_save_transform(doc_id, &path);
+        let Some(doc) = self.docs.documents.get_mut(&doc_id) else {
+            return CommandResult::Rejected(RejectReason::NoTarget);
+        };
         let (encoding, bom, escape) = (
             out_encoding,
             fmt.map_or(doc.format.has_bom, |f| f.bom),
@@ -391,6 +446,7 @@ impl EditorState {
         self.io.pending.insert(
             job,
             Pending::WriteRecovery {
+                doc,
                 path: path.clone(),
                 release: Some(doc),
             },
@@ -408,7 +464,7 @@ impl EditorState {
     ) -> Option<SaveFailedAsk> {
         // 閉じた文書には確認を出さない (保存の結果の処理が退避先に書く)
         self.document(doc)?;
-        let snapshot = self.rescue_snapshot(doc, false)?;
+        let snapshot = self.rescue_snapshot(doc, crate::io::snapshot::SnapshotScope::Any)?;
         Some(SaveFailedAsk {
             doc,
             path: path.clone(),
@@ -433,7 +489,11 @@ impl EditorState {
             self.show_message(MessageLevel::Error, key, args);
             return;
         };
-        let detail = self.message_text(key, args);
+        // 保存時の変換を当てた連鎖なら、変換が本文に残っていることを本文の後ろに付ける (03 §9.3.1 の SVT-8)
+        let detail = match self.save_transform_kept_suffix(ask.doc) {
+            Some(suffix) => format!("{} {suffix}", self.message_text(key, args)),
+            None => self.message_text(key, args),
+        };
         let choice = |id: &'static str, accel: char| ChoiceDef {
             id,
             accel: Some(accel),
@@ -480,6 +540,7 @@ impl EditorState {
                 self.io.pending.insert(
                     job,
                     Pending::WriteRecovery {
+                        doc,
                         path,
                         release: None,
                     },
@@ -494,20 +555,23 @@ impl EditorState {
         }
     }
 
-    /// 「退避先に保存」の結果。文書の状態 (dirty・保存点) は変えない。
-    pub(crate) fn finish_write_recovery(&mut self, path: &FsPath, r: JobResult) {
+    /// 「退避先に保存」の結果。文書の状態 (dirty・保存点) は変えない。保存時の変換が本文に残っていれば付記する (SVT-8)。
+    pub(crate) fn finish_write_recovery(&mut self, doc: DocumentId, path: &FsPath, r: JobResult) {
+        let kept = self.save_transform_kept_suffix(doc);
         match r {
-            JobResult::RecoveryWritten { path: target, .. } => self.show_message(
+            JobResult::RecoveryWritten { path: target, .. } => self.show_message_with_suffix(
                 MessageLevel::Info,
                 keys::INFO_SAVE_TO_RECOVERY,
                 &[("target", &target.display()), ("path", &path.display())],
+                kept.as_deref(),
             ),
             JobResult::Failed { err, .. } => {
                 let reason = reason_label(&err);
-                self.show_message(
+                self.show_message_with_suffix(
                     MessageLevel::Error,
                     keys::MSG_SAVE_RECOVERY_FAILED,
                     &[("reason", &reason), ("path", &path.display())],
+                    kept.as_deref(),
                 );
             }
             _ => {}
@@ -657,6 +721,257 @@ impl EditorState {
         }
     }
 
+    /// 文書 `doc` の保存の連鎖がジョブを待っていれば (`CheckingUnchanged`・`CheckTarget`・`Saving`・`BuildingReplacement`・
+    /// `WritingRecovery`。判定は `save_chain_busy`)、同じ文書の保存要求を無視して
+    /// `info.save.in_progress` (`{path}` は `shown`) を示し、`Some` を返す (03 §9.7 の全状態の遷移表の「無視」)。
+    /// 待っていなければ `None` (呼び側が続ける)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn ignore_save_request(
+        &mut self,
+        doc: DocumentId,
+        shown: &str,
+    ) -> Option<CommandResult> {
+        if !self.save_chain_busy(doc) {
+            return None;
+        }
+        self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, shown);
+        Some(CommandResult::Done)
+    }
+
+    /// 同じ文書の保存要求 `req` が保存の連鎖の途中に届いた (03 §9.7 の全状態の遷移表の `file.save` の列)。単独の保存
+    /// (`Saving`。後続が無く、`Esc` で取り消しておらず、「保存を中止して終了」の最中でない) を待っていれば、深さ 1 の
+    /// 待ち行列に積む (後に届いた要求で置き換える。知らせない、04 §15.2 の `info.save.in_progress`)。ほかの待ち (未編集の
+    /// 照合・名前を付けて保存の照合・後続のある保存・取り消した保存・置換の一覧の作成・退避先への保存) では `ignore_save_request` のとおり
+    /// 無視する。連鎖の途中でなければ `None` (呼び側が続ける)。
+    ///
+    /// spec: 03 §9.3, 03 §9.7
+    pub(crate) fn queue_or_ignore_save_request(
+        &mut self,
+        doc: DocumentId,
+        req: QueuedSave,
+        shown: &str,
+    ) -> Option<CommandResult> {
+        let single = self.ui.quit_abort.is_none()
+            && self.io.pending.iter().any(|(job, p)| {
+                matches!(p, Pending::Save { doc: d, .. } if *d == doc)
+                    && !self.ui.continuations.contains_key(job)
+                    && !self.ui.save_cancelled_by_user.contains(job)
+            });
+        if !single {
+            return self.ignore_save_request(doc, shown);
+        }
+        self.io.save_queue.insert(doc, req);
+        Some(CommandResult::Done)
+    }
+
+    /// 前の保存が `Saved` で終わった後、待ち行列に積んだ保存要求を再実行する。オーバーレイ・検索バーが出ていれば保留し、
+    /// 閉じた後に `flush_held_queued_saves` が流す (利用者が開いた入力・確認を黙って置き換えない)。
+    ///
+    /// spec: 03 §9.3, 03 §9.7
+    pub(crate) fn rerun_queued_save(&mut self, doc: DocumentId, req: QueuedSave) {
+        if self.auto_switch_blocked() || !self.io.held_queued_saves.is_empty() {
+            self.io.held_queued_saves.push((doc, req));
+            return;
+        }
+        self.run_queued_save(doc, req);
+    }
+
+    /// 保留した保存の再実行を、オーバーレイ・検索バーが閉じている間、届いた順に流す (`flush_open_switches` から呼ぶ)。
+    pub(crate) fn flush_held_queued_saves(&mut self) {
+        while !self.auto_switch_blocked() && !self.io.held_queued_saves.is_empty() {
+            let (doc, req) = self.io.held_queued_saves.remove(0);
+            self.run_queued_save(doc, req);
+        }
+    }
+
+    /// 積んだ保存要求を新しい要求として再実行する (03 §9.3 手順 4。保存時の変換も新しい連鎖として判定する、§9.3.1 の
+    /// SVT-4 (c))。コマンドの経路と同じ判定を通す: `file.save` は読込済みで読み取り専用でない文書だけ (`when` の
+    /// `!doc.read_only` と §9.3 手順 1。積んだ後に読み取り専用にした文書は書かない)、かつ dirty のときだけ (保存の間に編集が
+    /// 無ければ、前の保存が最新の本文を書いている)。`file.save_as` / `file.set_encoding` は入口の関数を通す (同じファイルで
+    /// 読み取り専用なら拒む・名前を尋ねるなど、その時点の文書の状態で決まる)。照合の期待値は、前の保存の結果で更新した
+    /// `disk_stamp`。表示中のメッセージが警告・エラー (前の保存の警告など) なら、再実行の完了のメッセージは背景の知らせに
+    /// する。文書が閉じられていれば何もしない。
+    ///
+    /// spec: 03 §9.3, 03 §9.3.1, 03 §9.7
+    fn run_queued_save(&mut self, doc: DocumentId, req: QueuedSave) {
+        let Some(d) = self.document(doc) else {
+            return;
+        };
+        let runnable = match &req {
+            QueuedSave::Save => {
+                d.is_dirty()
+                    && d.read_only.is_empty()
+                    && d.load_state == crate::document::LoadState::Ready
+            }
+            QueuedSave::SaveAs { .. } | QueuedSave::SetEncoding(_) => true,
+        };
+        if !runnable {
+            return;
+        }
+        if self.message_is_alert() {
+            self.io.quiet_save_done.insert(doc);
+        }
+        match req {
+            QueuedSave::Save => {
+                self.request_save_for(doc);
+            }
+            QueuedSave::SaveAs { raw, fmt } => {
+                // 書式付き (`file.set_encoding` の名前の入力から) なら、変換の発行コマンドは `file.set_encoding` (SVT-5)
+                let command = if fmt.is_some() {
+                    crate::command::ids::FILE_SET_ENCODING
+                } else {
+                    crate::command::ids::FILE_SAVE_AS
+                };
+                self.begin_save_chain(doc, command);
+                self.request_save_as_fmt(doc, &raw, None, fmt);
+            }
+            QueuedSave::SetEncoding(fmt) => {
+                self.set_encoding_for(doc, Some(fmt.encoding), Some(fmt.bom));
+            }
+        }
+        // 保存ジョブを投入しなかった (照合・名前の入力・確認・拒否) なら、背景の知らせの印は使わない
+        let saving = self
+            .io
+            .pending
+            .values()
+            .any(|p| matches!(p, Pending::Save { doc: d, .. } if *d == doc));
+        if !saving {
+            self.io.quiet_save_done.remove(&doc);
+        }
+    }
+
+    /// `Esc` の段 (04 §7.5): 後続 (終了・閉じる・開き直し) を持つ保存 (`Saving`、`cont` が Some) を待っていれば、保存ジョブに
+    /// 取消しを常に送り (ジョブの段は見ない)、後続を捨てて `cancel_origin = User` にする (03 §9.7 の全状態の遷移表)。
+    /// 結果は単独の保存として扱う: `Saved` は採用して後続を行わず、`Cancelled` は中止 (`info.save.aborted`)、ほかの失敗は
+    /// (e) の表。後続の無い保存・取り消し済みの保存・「保存を中止して終了」の最中は取り消さない (`false` を返して次の段へ
+    /// 通す)。今の文書の保存を、無ければ最後に投入した保存を取り消す。後続が終了なら、終了そのものを取り消す (ほかの文書の
+    /// 保存に付けた終了も外し、終了の連鎖と保存中の終了の待ちを止める。外した保存は単独の保存として続ける)。
+    ///
+    /// spec: 03 §9.7, 04 §7.5
+    pub(crate) fn cancel_save_continuation(&mut self) -> bool {
+        if self.ui.quit_abort.is_some() {
+            return false;
+        }
+        let active = self.active_document();
+        let saves: Vec<(eve_view::JobId, DocumentId)> = self
+            .io
+            .pending
+            .iter()
+            .filter_map(|(job, p)| match p {
+                Pending::Save { doc, .. }
+                    if self.ui.continuations.contains_key(job)
+                        && !self.ui.save_cancelled_by_user.contains(job) =>
+                {
+                    Some((*job, *doc))
+                }
+                _ => None,
+            })
+            .collect();
+        let Some((job, _)) = active_or_latest(&saves, active) else {
+            return false;
+        };
+        self.jobs.cancel(job);
+        self.ui.save_cancelled_by_user.insert(job);
+        if self.ui.continuations.remove(&job) == Some(Continuation::Quit) {
+            let pending = &self.io.pending;
+            self.ui.continuations.retain(|j, c| {
+                *c != Continuation::Quit || !matches!(pending.get(j), Some(Pending::Save { .. }))
+            });
+            self.ui.quit_chain = None;
+            self.ui.quit_wait = None;
+        }
+        self.mark_dirty_render();
+        true
+    }
+
+    /// 中止のメッセージの `{path}`: 文書のパス、無題なら文書の名前 (`無題-1` など)。文書が無ければ `None`。
+    pub(crate) fn save_abort_path(&self, doc: DocumentId) -> Option<String> {
+        let d = self.document(doc)?;
+        Some(match d.path.as_ref() {
+            Some(p) => p.display(),
+            None => self.untitled_label(d),
+        })
+    }
+
+    /// 保存の連鎖の中止を `info.save.aborted` で示す (03 §9.7 の「中止」、04 §15.2)。`{path}` は `path` (無ければ
+    /// `save_abort_path`)。保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)。文書が閉じられていて `path` も
+    /// 無ければ何も出さない。
+    ///
+    /// spec: 03 §9.7, 03 §9.3.1
+    pub(crate) fn notify_save_aborted(&mut self, doc: DocumentId, path: Option<&FsPath>) {
+        let Some(shown) = path
+            .map(FsPath::display)
+            .or_else(|| self.save_abort_path(doc))
+        else {
+            return;
+        };
+        let kept = self.save_transform_kept_suffix(doc);
+        self.show_message_with_suffix(
+            MessageLevel::Info,
+            keys::INFO_SAVE_ABORTED,
+            &[("path", &shown)],
+            kept.as_deref(),
+        );
+    }
+
+    /// `Esc` の段 (04 §7.5): 未編集の上書き保存の照合 (`CheckingUnchanged`) を待っていれば、照合の結果を捨てて後続も捨てる
+    /// (03 §9.7 の全状態の遷移表。何も書いていない)。今の文書の照合を、無ければ最後に投入した照合を中止する。中止したら `true`。
+    pub(crate) fn cancel_unchanged_check(&mut self) -> bool {
+        let active = self.active_document();
+        let checks: Vec<(eve_view::JobId, DocumentId)> = self
+            .io
+            .pending
+            .iter()
+            .filter_map(|(job, p)| match p {
+                Pending::CheckUnchanged { doc } => Some((*job, *doc)),
+                _ => None,
+            })
+            .collect();
+        let Some((job, doc)) = active_or_latest(&checks, active) else {
+            return false;
+        };
+        self.jobs.cancel(job);
+        self.io.pending.remove(&job);
+        self.ui.continuations.remove(&job);
+        let shown = self
+            .docs
+            .documents
+            .get(&doc)
+            .and_then(|d| d.path.as_ref())
+            .map(FsPath::display)
+            .unwrap_or_default();
+        self.message(MessageLevel::Info, keys::INFO_SAVE_ABORTED, &shown);
+        self.mark_dirty_render();
+        true
+    }
+
+    /// `Esc` の段 (04 §7.5): 表現不能の置換の一覧を作っている (`BuildingReplacement`) なら、ジョブに取消しを送り、E3 の
+    /// 選択肢 3 (キャンセル) と同じ扱いで保存を中止する (保存しない。後続も捨てる。最初の該当位置へ移る、03 §8.6)。
+    /// 今の文書の置換を、無ければ最後に投入した置換を中止する。中止したら `true`。
+    pub(crate) fn cancel_building_replacement(&mut self) -> bool {
+        let active = self.active_document();
+        let jobs: Vec<(eve_view::JobId, DocumentId)> = self
+            .io
+            .pending
+            .iter()
+            .filter_map(|(job, p)| match p {
+                Pending::ReplaceUnmappable { ask, .. } => Some((*job, ask.doc)),
+                _ => None,
+            })
+            .collect();
+        let Some((job, _)) = active_or_latest(&jobs, active) else {
+            return false;
+        };
+        self.jobs.cancel(job);
+        self.ui.continuations.remove(&job);
+        if let Some(Pending::ReplaceUnmappable { ask, .. }) = self.io.pending.remove(&job) {
+            self.unmappable_cancelled(&ask);
+        }
+        self.mark_dirty_render();
+        true
+    }
+
     pub(crate) fn finish_check(&mut self, doc_id: DocumentId, r: JobResult) {
         let Some(doc) = self.docs.documents.get(&doc_id) else {
             return;
@@ -722,6 +1037,12 @@ impl EditorState {
                 // ファイルの全体と一致し、読まなかった後半を失う誤解が無い。03 §9.2.2 の「`LoadIncomplete` の外し方」)。
                 // 完了の文言は `info.save.partial_saved` (`{size}` は開いた量)
                 let partial = self.partial_size(doc_id);
+                // 名前を付けて保存で別のパスへ書いた (同じファイルの判定の識別を直す、03 §12.7.6 の 2)
+                let path_changed = self
+                    .docs
+                    .documents
+                    .get(&doc_id)
+                    .is_some_and(|d| d.path.as_ref() != Some(path));
                 if let Some(doc) = self.docs.documents.get_mut(&doc_id) {
                     if partial.is_some() {
                         doc.read_only
@@ -755,42 +1076,70 @@ impl EditorState {
                     // 名前を付けて保存のパスは、書けてから文書のパスにする (03 §9.3 手順 7)
                     doc.path = Some(path.clone());
                     doc.finish_save(at, Some(report.new_stamp));
+                    // 保存した: もう新しいファイルの文書ではない (設定が届いても形を決め直さない、07 §3.6 の LAYER-4)
+                    doc.new_file = false;
                 }
                 self.push_event(EditorEvent::DocumentSaved {
                     doc: doc_id,
                     revision,
                     path: path.display(),
                 });
+                // 名前を付けて保存でパスが変わった: 明示の指定が無ければ言語を判定し直し、文書ごとの値を決め直す
+                // (07 §9.6 の LANG-7、§3.6 の LAYER-3)
+                if path_changed {
+                    self.redetect_language(doc_id);
+                    // `.editorconfig` も新しいパスで読み直す (07 §10.3 の EC-1。名前が変わると当たるセクションも変わる)
+                    self.editorconfig_on_path_changed(doc_id);
+                }
                 // 直接上書きで書いたことは 1 回示す (03 §9.3 手順 7)。つながりを承認した保存の完了は、`info.save.done` に
                 // 代えて `info.save.escape_merged` にする (03 §8.3.1 の「つながったまま保存した後」)。直接上書きでは
                 // `info.save.in_place` の後に出す (完了の要点を最後に残す)
+                let shown = path.display();
+                let count = job.merged.map(|c| c.to_string()).unwrap_or_default();
+                let mut done: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
                 if report_method == SaveMethod::InPlace {
-                    self.message(
-                        MessageLevel::Info,
-                        keys::INFO_SAVE_IN_PLACE,
-                        &path.display(),
-                    );
+                    done.push((keys::INFO_SAVE_IN_PLACE, vec![("path", &shown)]));
                 }
                 match job.merged {
-                    Some(count) => self.show_message(
-                        MessageLevel::Info,
+                    Some(_) => done.push((
                         keys::INFO_SAVE_ESCAPE_MERGED,
-                        &[("path", &path.display()), ("count", &count.to_string())],
-                    ),
+                        vec![("path", &shown), ("count", &count)],
+                    )),
                     None if report_method != SaveMethod::InPlace && partial.is_none() => {
-                        self.message(MessageLevel::Info, keys::INFO_SAVE_DONE, &path.display());
+                        done.push((keys::INFO_SAVE_DONE, vec![("path", &shown)]));
                     }
                     None => {}
                 }
                 // 途中までの文書は、つながりの知らせ (`info.save.escape_merged`) を出した後でも、印を外したことを最後に示す
                 if let Some(size) = partial.as_deref() {
-                    self.show_message(
-                        MessageLevel::Info,
+                    done.push((
                         keys::INFO_SAVE_PARTIAL_SAVED,
-                        &[("path", &path.display()), ("size", size)],
-                    );
+                        vec![("path", &shown), ("size", size)],
+                    ));
+                }
+                // 保存時の変換の知らせは、最後に出す完了のメッセージの後ろに 1 つだけ付ける (04 §8.16、03 §9.3.1 の SVT-5 /
+                // SVT-6)。連鎖はここで終わるので印を外す
+                let suffix = self.take_save_transform_suffix(doc_id);
+                let last = done.len().saturating_sub(1);
+                // 積んだ要求の再実行で、前の保存の警告・エラーが表示中なら、完了は背景の知らせにして置き換えない
+                // (03 §9.7 の「深さ 1 の待ち行列の細目」)
+                let quiet = self.io.quiet_save_done.remove(&doc_id);
+                for (i, (key, args)) in done.iter().enumerate() {
+                    let s = if i == last { suffix.as_deref() } else { None };
+                    if quiet {
+                        self.show_background_message_with_suffix(MessageLevel::Info, key, args, s);
+                    } else {
+                        self.show_message_with_suffix(MessageLevel::Info, key, args, s);
+                    }
                 }
                 self.show_save_warning(path, &report.warnings);
+                if path_changed {
+                    self.after_save_as(doc_id, path);
+                    self.watch_forget_fs(doc_id);
+                }
+                // 保存した: 監視があることを確かめる (パスが変われば古いディレクトリの数を減らす。失効していれば張り直す。
+                // 03 §9.5.1 の WATCH-1)
+                self.watch_after_save(doc_id);
                 self.mark_snapshot_update(doc_id);
                 // 保存の後に続ける操作 (開く・新規作成・終了)。保存が失敗したときは続けない
                 // 保存の間に編集されていたら、続きの操作の前にもう一度尋ねる (03 §9.7。編集を捨てない)
@@ -939,6 +1288,7 @@ impl EditorState {
                     }),
                 ..
             } if self.docs.documents.contains_key(&doc_id) => {
+                let current = current.map(|c| *c);
                 let kind = match (expected, current) {
                     (Expect::Absent, _) => FallbackKind::ConflictCreated,
                     (_, None) => FallbackKind::ConflictDeleted,
@@ -960,20 +1310,18 @@ impl EditorState {
             }
             JobResult::Failed {
                 err:
-                    JobError::Fs(FsError {
-                        kind: FsErrorKind::InPlaceFailed { backup },
-                        ..
-                    }),
+                    JobError::Fs(
+                        ref e @ FsError {
+                            kind: FsErrorKind::InPlaceFailed { ref backup },
+                            ..
+                        },
+                    ),
                 ..
             } => {
                 let ask = self.save_failed_ask(doc_id, path, expected, fmt, cont);
                 // 直接上書きの途中の失敗: 元のファイルは壊れている可能性がある。バックアップの場所を必ず示す (05 §4.4 手順 8)
                 let b = backup.as_ref().map(FsPath::display).unwrap_or_default();
-                let key = if backup.is_some() {
-                    keys::MSG_SAVE_IN_PLACE_FAILED
-                } else {
-                    keys::MSG_SAVE_IN_PLACE_FAILED_NO_BACKUP
-                };
+                let key = save_error_key(e);
                 self.report_save_failure(
                     ask,
                     key,
@@ -985,11 +1333,18 @@ impl EditorState {
                 // 上書き保存が権限エラーで失敗したら、文書を読み取り専用 (書込権限なし) に切り替える。編集した内容は失われず、
                 // 名前を付けて保存で書ける (FR-116 AC-3、03 §9.6)。名前を付けて保存の失敗では付けない (失敗したのは別のパス)
                 if matches!(&err, JobError::Fs(e) if e.kind == FsErrorKind::PermissionDenied)
-                    && let Some(doc) = self.docs.documents.get_mut(&doc_id)
-                    && doc.path.as_ref() == Some(path)
+                    && self
+                        .docs
+                        .documents
+                        .get(&doc_id)
+                        .is_some_and(|d| d.path.as_ref() == Some(path))
                 {
-                    doc.read_only
-                        .insert(crate::document::ReadOnlyReason::NoWritePermission);
+                    // 読み取り専用にすると変換を Undo で戻せなくなるので、先に戻す (03 §9.3.1 の SVT-8 の例外)
+                    self.revert_save_transform_before_read_only(doc_id);
+                    if let Some(doc) = self.docs.documents.get_mut(&doc_id) {
+                        doc.read_only
+                            .insert(crate::document::ReadOnlyReason::NoWritePermission);
+                    }
                     self.mark_dirty_render();
                 }
                 let ask = self.save_failed_ask(doc_id, path, expected, fmt, cont);
@@ -1028,13 +1383,7 @@ impl EditorState {
                     }) => target.display(),
                     _ => String::new(),
                 };
-                let (level, key) = match err {
-                    JobError::Cancelled => (MessageLevel::Info, keys::INFO_SAVE_ABORTED),
-                    JobError::Fs(e) => (MessageLevel::Error, save_error_key(&e)),
-                    // 確認 (ii) の不一致 (03 §8.6 E2): 何も書いていない。別名で保存・退避先に保存を選べる
-                    JobError::VerifyFailed => (MessageLevel::Error, keys::MSG_SAVE_VERIFY_FAILED),
-                    _ => (MessageLevel::Error, keys::MSG_SAVE_FAILED),
-                };
+                let (level, key) = save_failure(&err);
                 let backup = match &err_backup {
                     Some(b) => b.display(),
                     None => String::new(),
@@ -1053,12 +1402,28 @@ impl EditorState {
                         self.open_dangling_link(ask, link_target)
                     }
                     Some(ask) => self.report_save_failure(Some(ask), key, &args, retry),
-                    None => self.show_message(level, key, &args),
+                    // 取消し (`info.save.aborted`) など確認を出さない失敗も、変換が本文に残っていれば付記する (SVT-8)
+                    None => {
+                        let kept = self.save_transform_kept_suffix(doc_id);
+                        self.show_message_with_suffix(level, key, &args, kept.as_deref());
+                    }
                 }
             }
             _ => {}
         }
     }
+}
+
+/// `Esc` で取り消すジョブの選び方 (04 §7.5 の保存の連鎖の段で共通): 表示中の文書 `active` のジョブを先に、無ければ最後に
+/// 投入したもの (`JobId` の大きいもの)。
+fn active_or_latest(
+    jobs: &[(eve_view::JobId, DocumentId)],
+    active: Option<DocumentId>,
+) -> Option<(eve_view::JobId, DocumentId)> {
+    jobs.iter()
+        .find(|(_, d)| Some(*d) == active)
+        .or_else(|| jobs.iter().max_by_key(|(j, _)| j.0))
+        .copied()
 }
 
 pub(crate) fn fallback_kind(
@@ -1149,43 +1514,4 @@ impl EditorState {
     }
 }
 
-/// 保存失敗の `MessageKey` (04 §15.2)。失敗の後の選択肢 (確認ダイアログ) は別に出す。
-pub(crate) fn save_error_key(e: &FsError) -> &'static str {
-    match (&e.kind, &e.detail) {
-        (FsErrorKind::PermissionDenied, _) => keys::MSG_SAVE_PERMISSION_DENIED,
-        (FsErrorKind::DiskFull, _) => keys::MSG_SAVE_DISK_FULL,
-        (FsErrorKind::ReadOnlyFs, _) => keys::MSG_SAVE_READ_ONLY_FS,
-        (FsErrorKind::InvalidPath, _) => keys::MSG_SAVE_INVALID_PATH,
-        (FsErrorKind::Busy, _) => keys::MSG_SAVE_BUSY,
-        // 置換の途中で失敗し、元のファイルは退避名に残っている (NFR-301 AC-2)。そのパスを必ず示す
-        (FsErrorKind::ReplacedMovedToBackup { .. }, _) => keys::MSG_SAVE_MOVED_TO_BACKUP,
-        (FsErrorKind::NotFound, Some(FsErrorDetail::ParentMissing { .. })) => {
-            keys::MSG_SAVE_PARENT_MISSING
-        }
-        // リンク先が無いシンボリックリンク: 書かずに、リンク先を示して知らせる (FR-106 AC-2)
-        (FsErrorKind::NotFound, Some(FsErrorDetail::DanglingLink { .. })) => {
-            keys::MSG_SAVE_DANGLING_LINK
-        }
-        _ => keys::MSG_SAVE_FAILED,
-    }
-}
-
 // ---------- コマンド ----------
-
-#[cfg(test)]
-mod save_error_tests {
-    use super::*;
-
-    // verifies: AC-FR-106-2
-    #[test]
-    fn ダングリングリンクは専用のメッセージになる() {
-        let e = FsError {
-            kind: FsErrorKind::NotFound,
-            detail: Some(FsErrorDetail::DanglingLink {
-                target: crate::FsPath::from(r"C:\gone\a.txt"),
-            }),
-            source: None,
-        };
-        assert_eq!(save_error_key(&e), "msg.save.dangling_link");
-    }
-}

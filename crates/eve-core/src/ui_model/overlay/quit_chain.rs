@@ -2,7 +2,7 @@
 //!
 //! 確認ダイアログの選択肢と、選んだ後に続ける操作 (`Continuation`)、終了するときに未保存の文書を順に確認する連鎖。
 
-use eve_view::{DocumentId, Effect, MessageLevel, QuitRescue, Revision};
+use eve_view::{DocumentId, Effect, QuitRescue, Revision};
 
 use crate::command::{CommandResult, RejectReason};
 use crate::ui_model::keys;
@@ -110,6 +110,8 @@ pub(crate) enum ConfirmAction {
         changes: eve_text::ChangeSet,
         revision: eve_view::Revision,
     },
+    /// 名前を付けて保存の保存先が既にある (上書き / 別の名前を入力 (既定)、03 §9.7 (a) の 6)。キャンセルも名前の入力に戻る。
+    SaveAsOverwrite(Box<crate::io::save_as::SaveAsAsk>),
 }
 
 /// 確認ダイアログ。選択肢は `choices` (+ 最後にキャンセル)。
@@ -225,11 +227,22 @@ impl EditorState {
         // キャンセル (最後の選択肢): データを変えない
         if choice >= c.cancel_index() {
             match &c.action {
-                ConfirmAction::SaveFailed(_) | ConfirmAction::Lossy(_) => {
-                    self.show_message(MessageLevel::Info, keys::INFO_SAVE_ABORTED, &[]);
+                // 保存の連鎖の確認のキャンセルは中止 (03 §9.7 の「中止」): 保存の失敗 (`AfterFailure`)・保存の前の確認
+                // (`PreConfirm`)・外部変更・原子的置換不可・ハードリンク・バックアップなし・ダングリングのリンク・読み取り専用を
+                // 解除して保存。`info.save.aborted` を出し、保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
+                ConfirmAction::SaveFailed(crate::io::save::SaveFailedAsk { doc, path, .. })
+                | ConfirmAction::DanglingLink(crate::io::save::SaveFailedAsk {
+                    doc, path, ..
+                })
+                | ConfirmAction::Lossy(crate::io::open::LossyAsk { doc, path, .. })
+                | ConfirmAction::ClearReadOnly(crate::io::open::LossyAsk { doc, path, .. })
+                | ConfirmAction::Fallback(crate::io::save::FallbackAsk { doc, path, .. }) => {
+                    self.notify_save_aborted(*doc, Some(path));
                 }
                 ConfirmAction::Open(ask) => self.open_aborted(ask),
-                // 終了の連鎖のキャンセル: 連鎖全体を中止し、破棄の印をすべて無効にする (文書は元のまま)
+                // 未保存の確認 (`AskUnsaved`) のキャンセルは `info.save.aborted` を出さない (取り消したのは終了・閉じる・
+                // 開き直しで、保存は始めていない。03 §9.7 の「中止」の行の例外)。終了の連鎖のキャンセルは連鎖全体を中止し、
+                // 破棄の印をすべて無効にする (文書は元のまま)
                 ConfirmAction::Unsaved(Continuation::Quit)
                 | ConfirmAction::StdinLoading {
                     cont: Continuation::Quit,
@@ -239,6 +252,10 @@ impl EditorState {
                     self.unmappable_cancelled(ask)
                 }
                 ConfirmAction::EscapeMerge(ask) => self.escape_merge_cancelled(ask),
+                // 上書きの確認の `Esc` は確認だけを閉じて名前の入力に戻る (04 §7.5)
+                ConfirmAction::SaveAsOverwrite(ask) => {
+                    return self.choose_save_as_overwrite((**ask).clone(), None);
+                }
                 _ => {}
             }
             return CommandResult::Done;
@@ -285,6 +302,7 @@ impl EditorState {
                 changes,
                 revision,
             } => self.apply_replacement_and_save(ask, changes, revision),
+            ConfirmAction::SaveAsOverwrite(ask) => self.choose_save_as_overwrite(*ask, Some(id)),
         }
     }
 
@@ -320,6 +338,10 @@ impl EditorState {
         if self.ui.quit_abort.is_none() {
             self.ui.quit_code = code;
         }
+        // 名前を付けて保存の照合の間は無視する (03 §9.7 の全状態の遷移表の `CheckTarget` の行。終了の連鎖を始めない)
+        if self.ignore_while_save_as_check() {
+            return CommandResult::Done;
+        }
         // 保存ジョブの実行中は、その完了を待つ (03 §9.7 (f))
         if let Some(r) = self.quit_while_saving(true) {
             return r;
@@ -344,7 +366,11 @@ impl EditorState {
         self.ui.quit_code = 0;
         // 連鎖の途中の (前の終了の) 状態は持ち越さない。保存の成功後に、連鎖を作り直して残りを確かめる
         self.ui.quit_chain = None;
-        self.save_doc_then(doc, Continuation::Quit)
+        self.save_doc_then_from(
+            doc,
+            Continuation::Quit,
+            crate::command::ids::APP_SAVE_AND_QUIT,
+        )
     }
 
     /// 保存中の待ちを済ませた後の終了の入口: dirty な全文書の確認 (終了の連鎖) へ進む。

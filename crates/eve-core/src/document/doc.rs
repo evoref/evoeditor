@@ -50,6 +50,8 @@ pub struct Applied {
     /// 発行 View に設定する Selection。通常の編集は `selection_after` (なければ `None` = 写像)、
     /// Undo は `selection_before`、Redo は `selection_after`。
     pub selection: Option<Selection>,
+    /// 発行 View。通常の編集は `tx.view`、Undo / Redo はノードを記録した Transaction の View (03 §7.6)。
+    pub view: Option<eve_view::ViewId>,
     /// 履歴への記録の結果 (Undo / Redo では `None`)。`pruned` が真なら通知を 1 回出す。
     pub record: Option<RecordOutcome>,
 }
@@ -70,7 +72,8 @@ pub enum ApplyError {
     Text(ChangeSetError),
 }
 
-/// 表示の設定 (`editor.tab_width`・`view.ambiguous_width`、07 §5.0)。Editor が文書を持つときに設定から写す。
+/// 表示の設定 (`editor.tab_width`・`view.ambiguous_width`・`view.show_whitespace`・`view.line_numbers`、07 §5.0)。
+/// Editor が文書を持つときに設定から写す。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplaySettings {
     /// タブの幅 (表示列。`editor.tab_width`)。
@@ -79,6 +82,8 @@ pub struct DisplaySettings {
     pub ambiguous_wide: bool,
     /// 全角スペースとタブを記号で示す (`view.show_whitespace = "minimal"`、03 §13.2)。
     pub show_whitespace: bool,
+    /// ガターの行番号 (`view.line_numbers`、03 §14.7)。`Off` ならガターの幅は 0。
+    pub line_numbers: eve_config::LineNumberMode,
 }
 
 impl Default for DisplaySettings {
@@ -87,8 +92,37 @@ impl Default for DisplaySettings {
             tab_width: 4,
             ambiguous_wide: false,
             show_whitespace: true,
+            line_numbers: eve_config::LineNumberMode::Absolute,
         }
     }
+}
+
+/// 字下げの設定 (`editor.indent_unit`・`editor.indent_width`。文書ごとに決まる値、07 §3.6)。Editor が文書の言語と設定から
+/// 決めて写す。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IndentSettings {
+    /// Tab とインデントの操作で入れる単位。
+    pub unit: eve_config::IndentUnit,
+    /// スペースの字下げの幅 (表示列)。
+    pub width: u8,
+}
+
+impl Default for IndentSettings {
+    fn default() -> IndentSettings {
+        IndentSettings {
+            unit: eve_config::IndentUnit::Space,
+            width: 4,
+        }
+    }
+}
+
+/// 文書の言語 (07 §9.6 の LANG-7 / LANG-8)。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DocLanguage {
+    /// 言語 ID (`plain` を含む)。決めていない (読込中) なら `None` (`doc.language` は `""`)。
+    pub id: Option<String>,
+    /// `lang.set` で明示した (文書を閉じるまで保つ。判定し直さない)。
+    pub explicit: bool,
 }
 
 /// 1 つの文書 (02 §5.1、03 §6)。本文・Revision・Undo 履歴と、ファイルの形式・読み取り専用の理由・読込状態を持つ。
@@ -115,6 +149,9 @@ pub struct Document {
     /// 外部変更の確認で「無視」を選んだときのファイルの状態 (03 §9.5)。フォーカス復帰で同じ状態を見つけても、もう尋ねない。
     /// 保存の成功・再読込で忘れる。
     pub external_seen: Option<FileStamp>,
+    /// ファイル監視で分かった外部の変更・削除 (03 §9.5.1 の WATCH-6。v0.5 の M33)。ステータスバーとバッファ一覧に印を出す。
+    /// 保存の成功・再読込・開き直し・「無視」・削除の「新規として保持」で外す (WATCH-8)。
+    pub external_pending: Option<ExternalPending>,
     /// 読込の状態。
     pub load_state: LoadState,
     /// 読込中の進捗 (百分率)。ステータスバーの `[読込中 n%]` に出す。
@@ -124,6 +161,10 @@ pub struct Document {
     pub load_total: u64,
     /// 表示の設定 (設定から写す)。
     pub display: DisplaySettings,
+    /// 字下げの設定 (文書の言語と設定から写す、07 §3.6)。
+    pub indent: IndentSettings,
+    /// 文書の言語 (07 §9.6)。読込の完了・`lang.set`・名前を付けて保存で決める。
+    pub language: DocLanguage,
     /// レイアウトの覚え (長い行の表示単位・長大行の列の索引)。読み書きするのは `layout/` だけ。
     pub(crate) layout_cache: std::cell::RefCell<crate::layout::LayoutCache>,
     /// 無題の通し番号 (`無題-{n}` の n、03 §9.8)。`EditorState::add_document` が振る。名前を付けて保存した後も戻さない。
@@ -136,6 +177,36 @@ pub struct Document {
     preserved_anomalies: u32,
     /// 標準入力の文書だけ `Some` (`evoeditor -`、03 §9.2.2。v0.4 の M25)。書くのは core だけ。
     pub stdin: Option<StdinDoc>,
+    /// 利用者が改行・文字コードを明示的に選んだ (`file.set_line_ending` など)。新しいファイルの形を設定から決め直さない
+    /// (07 §3.6 の LAYER-4)。
+    pub(crate) format_chosen: bool,
+    /// 無題で作った文書か、存在しないパスで開いた文書 (まだ保存していない新しいファイル。07 §3.6 の LAYER-4)。設定が届いたら
+    /// 改行と文字コードを決め直してよい文書の印。保存の成功で外す。外部で消えたファイルを「新規として保持」した文書・再読込・
+    /// 開き直しでは立てない。
+    pub(crate) new_file: bool,
+    /// 文書に当たった `.editorconfig` の値 (07 §3.6 の LAYER-1 の (5)、§10.3 の EC-1)。届く前・パスの無い文書・読まない起動は
+    /// `None`。
+    pub(crate) editorconfig: Option<crate::io::editorconfig::EditorConfigApplied>,
+    /// 今のパスで `.editorconfig` の読込を 1 回終えた (値が無くても立つ。03 §9.3.1 の SVT-1 (b1))。読込の完了で立て、パスの
+    /// 変更で倒す。
+    pub(crate) editorconfig_resolved: bool,
+    /// canonical のパス (同じファイルの判定に使う。03 §12.7.6 の 0、境界の型ではない)。開くジョブの `Identity` と、名前を
+    /// 付けて保存の成功で直す。canonicalize できなかったときは正規化したパス。無題・`Identity` が届く前は `None`。
+    pub(crate) canonical: Option<FsPath>,
+    /// ファイルの識別を同じファイルの判定に使ってよい (`FileMeta.file_id_unique`)。`canonical` と同じ時機に直す。
+    pub(crate) file_id_unique: bool,
+    /// 読込の完了の前 (`disk_stamp` が無い間) の識別。`Identity` で受け取る。`disk_stamp` があればそちらを使う
+    /// (保存・再読込で識別が変わる、05 §5.4)。
+    pub(crate) loading_file_id: Option<crate::io::fs::FileId>,
+}
+
+/// ファイル監視で分かった外部の状態 (03 §9.5.1 の WATCH-6 の `Document.external_pending`)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExternalPending {
+    /// 外部で変更された (照合で得たファイルの Stamp。同じ Stamp では印もメッセージも出し直さない、WATCH-7)。
+    Modified(FileStamp),
+    /// 外部で削除された。
+    Deleted,
 }
 
 /// 標準入力の文書の欄 (02 §5.1 の `Document.stdin`、03 §9.2.2。v0.4 の M25)。
@@ -147,6 +218,9 @@ pub struct StdinDoc {
     /// 標準入力から読み込んだだけ (`StdinDone` の適用で立て、本文を変える Transaction の適用で外す。`Origin` を問わない。
     /// Undo で取り消しても戻さない)。スワップの対象の判定に使う (03 §10.2)。
     pub pristine: bool,
+    /// 標準入力がふつうのファイルだった (`InitialTarget::Stdin(StdinKind::File)`。起動し直せば同じ内容を読める)。
+    /// 書く手段の無い内容のメッセージで、`--encoding` を付けて起動し直す案内を出すかに使う (03 §9.2.2)。
+    pub replayable: bool,
 }
 
 /// 書式の変更が、保持方式の記録の表を丸ごと入れ替えるか (再読込・復旧)。
@@ -241,15 +315,44 @@ impl Document {
             attribute_released: false,
             invalid_bytes_released: false,
             external_seen: None,
+            external_pending: None,
             load_state: LoadState::Ready,
             load_percent: 0,
             load_total: 0,
             display: DisplaySettings::default(),
+            indent: IndentSettings::default(),
+            language: DocLanguage::default(),
             layout_cache: std::cell::RefCell::default(),
             untitled_no: None,
             preserved,
             preserved_anomalies: 0,
             stdin: None,
+            format_chosen: false,
+            new_file: false,
+            editorconfig: None,
+            editorconfig_resolved: false,
+            canonical: None,
+            file_id_unique: false,
+            loading_file_id: None,
+        }
+    }
+
+    /// 同じファイルの判定に使う識別 (03 §12.7.6 の 0)。識別は `disk_stamp` から取り (保存・再読込・外部変更の受け入れで
+    /// 直る)、読込の完了の前は `Identity` で受け取ったもの。canonical のパスは借りる (文書の集合を比べて回るとき複製しない)。
+    pub(crate) fn identity_ref(&self) -> crate::io::same_file::IdentityRef<'_> {
+        crate::io::same_file::IdentityRef {
+            file_id: self.disk_stamp.map_or(self.loading_file_id, |s| s.file_id),
+            file_id_unique: self.file_id_unique,
+            canonical: self.canonical.as_ref(),
+        }
+    }
+
+    /// 同じファイルの判定に使う識別を、前の文書 `old` から引き継ぐ (読込の完了・開き直しで文書を作り直すとき)。
+    pub(crate) fn inherit_identity(&mut self, old: &Document) {
+        if self.canonical.is_none() {
+            self.canonical.clone_from(&old.canonical);
+            self.file_id_unique = old.file_id_unique;
+            self.loading_file_id = old.loading_file_id;
         }
     }
 
@@ -377,6 +480,16 @@ impl Document {
         &self.history
     }
 
+    /// Redo のノードを捨てる (Undo として戻した保存時の変換を Redo に残さない、03 §9.3.1 の SVT-8 の例外)。
+    pub(crate) fn discard_redo(&mut self) {
+        self.history.discard_redo();
+    }
+
+    /// 今の Undo のノードが `node` なら、その適用の後の選択を `sel` にする (Redo で戻す選択。03 §15.8 の TXT-5)。
+    pub(crate) fn replace_selection_after(&mut self, node: NodeId, sel: Selection) {
+        self.history.replace_selection_after(node, sel);
+    }
+
     /// 保存点から変わっている (未保存の変更がある)。
     pub fn is_dirty(&self) -> bool {
         self.history.is_dirty()
@@ -392,6 +505,13 @@ impl Document {
     pub fn stdin_read_any(&self) -> bool {
         self.stdin.is_some_and(|s| s.bytes_read > 0)
             || (self.stdin.is_some() && self.read_only.contains(ReadOnlyReason::LoadIncomplete))
+    }
+
+    /// まだ保存していない (パスの無い) 標準入力の文書で、1 バイト以上読んだもの。内容はほかに残っておらず、パイプは
+    /// 読み直せないので、dirty でなくても (`--readonly` で開いた) 緊急退避の対象にする (03 §9.2.2 の「スワップと
+    /// 緊急退避」・§10.1 の「対象」)。名前を付けて保存した後は、保存したファイルに残るので外れる。
+    pub fn stdin_unsaved(&self) -> bool {
+        self.path.is_none() && self.stdin_read_any()
     }
 
     /// 編集できるか (`read_only` が空かつ `load_state == Ready`)。
@@ -531,6 +651,7 @@ impl Document {
             origin: tx.origin.clone(),
             is_undo: tx.is_undo,
             selection: tx.selection_after.clone(),
+            view: tx.view,
             record,
         }))
     }
@@ -548,14 +669,16 @@ impl Document {
         let Some(step) = self.history.undo_step() else {
             return Ok(None);
         };
-        Ok(Some(self.apply_step(
+        let mut a = self.apply_step(
             step.changes,
             step.origin,
             step.selection,
             step.format,
             &step.preserved,
             false,
-        )?))
+        )?;
+        a.view = step.view;
+        Ok(Some(a))
     }
 
     /// Redo。やり直すものがなければ `None`。
@@ -570,14 +693,16 @@ impl Document {
         let Some(step) = self.history.redo_step() else {
             return Ok(None);
         };
-        Ok(Some(self.apply_step(
+        let mut a = self.apply_step(
             step.changes,
             step.origin,
             step.selection,
             step.format,
             &step.preserved,
             true,
-        )?))
+        )?;
+        a.view = step.view;
+        Ok(Some(a))
     }
 
     /// Undo (`redo == false`) / Redo の適用。本文・書式と一緒に、保持方式の記録を戻す・外す (03 §8.7.1 の「Undo / Redo」)。
@@ -638,6 +763,7 @@ impl Document {
             origin,
             is_undo: true,
             selection,
+            view: None,
             record: None,
         })
     }
@@ -693,7 +819,11 @@ impl Document {
         self.history.seal();
         self.history.mark_saved();
         self.disk_stamp = Some(stamp);
+        self.external_pending = None;
         self.load_state = LoadState::Ready;
+        // ディスクの本文に替えた: もう新しいファイルの文書ではない (後で「新規として保持」しても、読んだ本文の形を設定で
+        // 変えない、07 §3.6 の LAYER-4)
+        self.new_file = false;
     }
 
     /// 保存の開始 (03 §9.3 手順 3): 履歴を封印し、保存に使う Snapshot とその時点の履歴上の位置を返す。
@@ -708,6 +838,7 @@ impl Document {
         if stamp.is_some() {
             self.disk_stamp = stamp;
             self.external_seen = None;
+            self.external_pending = None;
         }
     }
 
@@ -719,6 +850,12 @@ impl Document {
     /// 履歴の封印 (カーソル移動など)。
     pub fn seal_history(&mut self) {
         self.history.seal();
+    }
+
+    /// 文書を変えない自動閉じの入力 (閉じ字の飛び越え) を、連続入力の結合の判定に数える (03 §15.7 の APR-7。
+    /// `UndoHistory::absorb_identity`)。文書の予算で古いノードを捨てたら `true`。
+    pub(crate) fn absorb_identity_input(&mut self, tx: &crate::document::Transaction) -> bool {
+        self.history.absorb_identity(tx)
     }
 
     /// 手順 4 の `eol_stats` と `long_lines` の更新 (INV-D5): 窓ごとに、旧文書と新文書の改行を数え直して差し替える。

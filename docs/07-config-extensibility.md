@@ -131,7 +131,7 @@ evoeditor (bin) ───────┤
 | L4 | **コマンドライン** | v0.1: 個別オプション (`--readonly`、`--encoding`、§18.3) だけ。v0.2: `--config <file>` / `--no-config` / `--set <key>=<value>`。v0.5: `--theme` 等の短縮形 | 一時的な上書き、テスト、スクリプト | 呼び出し元 | v0.1 (個別オプション) / v0.2 (`--config`・`--set`) |
 | L5 | セッション (実行時) | メモリ上のみ (`config.set --session`) | 「今だけ折り返しを切る」等。保存しない | ユーザー操作 | v0.5 |
 
-**v0.1 の層は L0 + L2 (`config.toml` 1 ファイル) + L4 (個別オプション) だけ** (ADR-0028)。マージ規則 (§3.3)・検証 (§4) は v0.1 から実装するが、対象は §5.0 の公開キー (7 個) に限る。条件付きセクション (§3.4) は v0.2 (書式は v0.1 で予約)。v0.1 は `[keys]` を読まず、`[keys]` / `[keys.*]` (ユーザーのキー割当) は「このバージョンでは未対応」の情報診断にする (ADR-0039、§7.1)。`keys.preset`・`keymap.toml` と `[keys.*]` の読込・`themes/` の読込は v0.2 (書式は v0.1 で確定)、ワークスペース層・言語別は v0.5。テストで設定ファイルを読ませないときは `EVE_CONFIG_DIR` を空のディレクトリに向ける (`--no-config` は v0.2)。
+**v0.1 の層は L0 + L2 (`config.toml` 1 ファイル) + L4 (個別オプション) だけ** (ADR-0028)。マージ規則 (§3.3)・検証 (§4) は v0.1 から実装するが、対象は §5.0 の公開キー (7 個) に限る。条件付きセクション (§3.4) は v0.5 (NFR-405。書式は v0.1 で予約。§3.4)。v0.1 は `[keys]` を読まず、`[keys]` / `[keys.*]` (ユーザーのキー割当) は「このバージョンでは未対応」の情報診断にする (ADR-0039、§7.1)。`keys.preset`・`keymap.toml` と `[keys.*]` の読込・`themes/` の読込は v0.2 (書式は v0.1 で確定)、ワークスペース層・言語別は v0.5。テストで設定ファイルを読ませないときは `EVE_CONFIG_DIR` を空のディレクトリに向ける (`--no-config` は v0.2)。
 
 `<config_dir>` は `Paths` Port が解決する。OS 別の実パスの正本は [05 §7.1](05-platform.md#71-決定-xdg-準拠-macos-含む--windows-は-known-folders)。環境変数 `EVE_CONFIG_DIR` が設定されていればそれを最優先する (ポータブル運用・テスト用)。
 
@@ -141,10 +141,10 @@ evoeditor (bin) ───────┤
 
 | ファイル | 内容 | 読込タイミング |
 |---|---|---|
-| `config.toml` | 本体。`[keys]` / `[theme]` / `[[language]]` を含んでもよい | 起動時 (同期、NFR-101 の予算 2 ms 以内)。1 MiB を超えるファイルは読まずに診断を 1 件出して無視する案と、`io` ワーカーで読んでメインは 200 ms だけ待つ案がある (提案、02 §9.5 手順 2、OQ-190) |
-| `keymap.toml` | `[keys.*]` のみ。`config.toml` の `[keys]` より後に併合 (v0.2) | 起動時 |
+| `config.toml` | 本体。`[theme]` / `[[language]]` を含んでもよい。`[keys]` / `[keys.*]` は書式としては書けるが、v0.5 まで読まず「このバージョンでは未対応」の情報診断にする (キー割当の入口は `keymap.toml`。PO の決定 2026-11-21、docs/review/v0.5-plan.md §1.3 の後の追加の決定) | 起動時 (同期、NFR-101 の予算 2 ms 以内)。1 MiB を超えるファイルは読まずに診断を 1 件出して無視する案と、`io` ワーカーで読んでメインは 200 ms だけ待つ案がある (提案、02 §9.5 手順 2、OQ-190) |
+| `keymap.toml` | `[keys.*]` のみ。ユーザーのキー割当を読む唯一の入口 (v0.2。`config.toml` の `[keys]` とは併合しない。同上の決定) | 起動時 |
 | `themes/<name>.toml` | テーマ 1 つ/ファイル。`theme.name` で選ばれたものだけ読む | 起動時 (選択中のみ)、切替時 |
-| `languages/<name>.toml` | 言語定義 1 つ/ファイル (組込み定義への上書き・追加) | 起動時は索引 (拡張子表) のみ、本体は該当言語の文書を開いたとき (遅延) |
+| `languages/<name>.toml` | 言語定義 (組込み定義への上書き・追加。v0.5 の M33 から、1 つのファイルに `[[language]]` を幾つ書いてもよい。§9.6 の LANG-2) | 起動時に `io` のジョブで全部を読む (起動時のパスを開くジョブより前。v0.4 までの「起動時は索引のみ、本体は遅延」は M33 で改めた、§9.6 の LANG-2) |
 | `locales/<lang>.toml` | UI 文言の上書き・追加言語 (v0.4。確定 (ユーザー回答、2026-11-11)、OQ-21。同梱の `ja` / `en` はバイナリ内にあり、このディレクトリは要らない) | 起動時 (選択した言語のみ。`config.reload` では読み直さない。`--no-config` では読まない。§17.4) |
 
 ### 3.3 マージ規則
@@ -156,7 +156,7 @@ evoeditor (bin) ───────┤
 | スカラー (文字列・数値・真偽・日付) | 上位層が置換 | `editor.tab_width = 4` → `2` |
 | テーブル | キーごとに再帰的にマージ (下位層のキーは残る) | `[editor]` の一部キーだけ上書き |
 | 配列 (一般) | **上位層が丸ごと置換** (結合しない) | `workspace.exclude = [...]` |
-| 配列に `+` 接尾辞キー | 下位層の配列に **追加** | `workspace.exclude+ = ["*.log"]` |
+| 配列に `+` 接尾辞キー | 下位層の配列に **追加** (TOML では `+` を含むキーを引用符で囲む。`--set` でも同じで、シェルの引用と合わせて `--set 'workspace."exclude+"=["*.log"]'` と書く。v0.5 の M33 の段 5 で、配列の公開キー (`workspace.*` の 3 つ) に入れた) | `workspace."exclude+" = ["*.log"]` |
 | キーマップ (`[keys.<context>]`) | キーごとに併合。同じキーは上位層が置換。`"none"` で解除。ただし **ワークスペース層は追加のみ** で、下位層に割当のあるキーを置換・解除できない (信頼後も。02 §7.2 K5) | §7.4 |
 | 言語定義 (`[[language]]`) | `name` をキーとして併合。同名の定義はフィールド単位で深いマージ。`file_types` 等の配列は置換 (`+` で追加) | §9 |
 | テーマ | `inherits` チェーン → `[palette]` → スコープの順で解決 (§8.3)。層間のマージは「選択されたテーマ名」の置換のみ | — |
@@ -166,30 +166,47 @@ evoeditor (bin) ───────┤
 
 ### 3.4 条件付きセクション (NFR-405)
 
-OS 間で 1 つの設定ファイルを共有するため、固定の条件キーを持つセクションを定義する。条件付きセクションは、同じ層内で無条件セクションの **後** にマージされる。**解決は v0.2 から** (v0.1 は Windows だけを出荷するので要らない)。v0.1 は書式と名前を予約し、`[os.*]` / `[env.*]` / `[frontend.*]` / `[host.*]` を書くと「このバージョンでは未対応」の情報診断を出してそのセクションを無視する。
+OS 間で 1 つの設定ファイルを共有するため、固定の条件キーを持つセクションを定義する。条件付きセクションは、同じ層内で無条件セクションの **後** にマージされる。**解決は v0.5 から** (NFR-405。08 §2.6 の M33。細目は下の COND-1〜COND-8 で、M33 の仕様の PR (2026-11-22) で決めた。実装は §12.6.2 の段 1 で入れた (eve-config の `load_str_for` と `Conditions`))。v0.4 まで (M33 の段 1 の前) は書式と名前の予約だけで、`[os.*]` / `[env.*]` / `[frontend.*]` / `[host.*]` を書くと「このバージョンでは未対応」の情報診断を出してそのセクションを無視していた (診断は条件の名前ごとに 1 件、位置はそれを最初に書いた見出しかキー)。v0.5 でも `[host.*]` と `[env.ci]` はこの扱いのまま (COND-5 (e))。
+
+**版の記述の訂正** (v0.5-plan WS-20): v0.4 までの本節は「解決は v0.2 から」と書いていたが、実装していない。さらに、`os` / `env` / `frontend` / `host` が予約のセクションに無いので、書くと「未知のキー」の警告になり、上の「未対応」の情報診断とも違う。予約のセクションに足して情報診断に揃える修正は v0.5 の M29 で入れた (eve-config の `reserved.rs` の `CONDITIONAL_SECTIONS`。本節の表の `条件キー` 列との一致は eve-core の試験 `config_reserved` が確かめる)。解決は M33 の段 1 で入れた。`host.*` (Could) は v0.5 では解決しない (予約のまま)。条件付きセクションは `keymap.toml` には効かせない (M33 の仕様の PR で決めた。下の COND-6。OS ごとの割当は `when` の `os` で書く)。
 
 ```toml
 [editor]
 tab_width = 4
 
-[os.windows.editor]           # Windows のみ
-line_ending = "crlf"
+[os.windows.file]             # Windows のみ
+default_line_ending = "crlf"
 
-[os.macos.keys.editor]        # macOS では super (cmd) 系も追加
-"super+s" = "file.save"
+[os.linux.view]               # Linux のみ (端末のフォントに合わせる)
+ambiguous_width = 2
 
-[env.ssh.clipboard]           # SSH セッション (SSH_TTY あり) では OSC 52 を優先 ([clipboard] の公開は v0.2)
-provider = "osc52"
+[env.ssh.clipboard]           # SSH セッション (SSH_TTY あり) では OSC 52 を常に使う
+osc52 = "always"
 ```
+
+v0.4 までの本節の例は `[os.windows.editor]` の `line_ending` (キーの名前の誤り。正しくは `file.default_line_ending`) と、`config.toml` の `[os.macos.keys.editor]` (v0.5 も `config.toml` の `[keys]` を読まない、§3.2) と、`[env.ssh.clipboard]` の `provider` (公開していないキー) を書いていた。M33 の仕様の PR で、読めるキーの例に直した。
 
 | 条件キー | 値 | 判定主体 |
 |---|---|---|
-| `os.<name>` | `windows` / `macos` / `linux` / `unix` (macos + linux + その他 Unix) | bin (コンパイル時定数) |
+| `os.<name>` | `windows` / `macos` / `linux` / `unix` (macos + linux。v0.5 の対象の Unix はこの 2 つ。ほかの Unix を対象にする版で足す) | bin (コンパイル時定数) |
 | `frontend.<name>` | `tui` | 起動した frontend。値は `tui` のみ |
-| `env.<name>` | `ssh` (SSH_TTY / SSH_CONNECTION あり) / `tmux` / `wsl` / `ci` | bin が環境変数等から判定 (詳細は 05)。v0.2 で解決するのは `ssh` / `tmux` / `wsl`。`ci` は名前の予約のみで、解決は最初の利用者の版 |
-| `host.<hostname>` | ホスト名完全一致 (小文字) | bin。マシン別の調整用 (Could, v0.5)。それまでは書式・名前の予約のみ |
+| `env.<name>` | `ssh` (SSH_TTY / SSH_CONNECTION あり) / `tmux` / `wsl` / `ci` | bin が環境変数等から判定 (詳細は 05)。v0.5 で解決するのは `ssh` / `tmux` / `wsl`。`ci` は名前の予約のみで、解決は最初の利用者の版 |
+| `host.<hostname>` | ホスト名完全一致 (小文字) | bin。マシン別の調整用 (Could。v0.5 では解決せず送る、v0.5-plan WS-20)。それまでは書式・名前の予約のみ |
 
 条件は **入れ子にしない** (`[os.windows.env.ssh]` は不可)。複数条件が必要なら `[env.ssh]` の内側に `[env.ssh.os.windows]` ではなく、それぞれ別に書いて重ねる。評価順は `os` → `frontend` → `env` → `host` (後勝ち)。設定全体に汎用の `when` 式は導入しない (条件は固定キーに限り、`--dump-config` で値を一意に出せるようにする)。
+
+**v0.5 の M33 で決めた細目** (NFR-405 の AC は 01 §5.5):
+
+| ID | 規則 |
+|---|---|
+| COND-1 | **書ける所**: ユーザー層の `config.toml` (と `--config` のファイル)、ワークスペース層の `.eve/config.toml` (§12.5)、`--set` のキー (`--set os.windows.editor.tab_width=2` は、条件が真のときだけ効く)。`keymap.toml`・`.eve/keymap.toml` (COND-6)・言語定義のファイル (`languages/*.toml`、§9.6)・テーマファイル・言語ファイル (`locales/`) には効かせない (それらのファイルに書いた `[os.*]` などは、今までどおりそのファイルの未知のキーの警告。`keymap.toml` だけは COND-6 の専用の警告) |
+| COND-2 | **条件の値**: 起動時に bin が 1 回だけ決めて eve-config に渡す (`Conditions { os, frontend, env }`)。`config.reload` と自動の再読込 (§6) も同じ値を使う (起動の後に SSH の接続や tmux の中かどうかが変わっても変えない)。`os` は実行ファイルの対象 OS (コンパイル時の定数) で、`os.unix` は `macos` と `linux` で真。`env.ssh` は環境変数 `SSH_TTY` か `SSH_CONNECTION` が空でないとき、`env.tmux` は `TMUX` が空でないとき、`env.wsl` は Linux で `WSL_DISTRO_NAME` か `WSL_INTEROP` が空でないとき (どれもクリップボードの判定 (05 §8.2 / §15) と同じ環境変数。M33 の段 1 で、eve-platform の 1 つの関数 (空の値は無いものとする) にまとめ、`eve-host` の SSH の判定 (今は変数があるかだけを見る) もそれを使う)。`frontend.tui` は v0.5 では常に真。値は eve-core の `ConfigSources.conditions` で core に渡し、`when` の `os` / `frontend` (§7.3) も同じ値を返す。bin が値を渡さないとき (試験) の既定は、この実行ファイルの OS・TUI・`env` はどれも偽 (環境変数を読まない)。対象の 3 つの OS でない実行ファイルでは、`os.*` はどれも偽で `when` の `os` は `""`。**既知の限界**: 環境変数だけで判定するので、`sudo` (環境を消す)・WSL の中の sshd から入ったとき・systemd のサービスから起動したときは `env.wsl` が偽になり、SSH の中で作った tmux のセッションに手元から入り直すと `env.ssh` が真のまま。`/proc/sys/kernel/osrelease` などを読む判定は、起動時の I/O が増えるので v0.5 では採らない (01 §4.6) |
+| COND-3 | **重ね方**: 1 つのファイル (`--set` は 1 つの値) の中で、(1) 条件の無い表、(2) `os` の真のもの (`unix` → `windows` / `macos` / `linux`。同じ OS では具体的な名前が `unix` に勝つ)、(3) `frontend`、(4) `env` の真のもの (`ssh` → `tmux` → `wsl` の順) を、この順にキーごとに重ねる (後が勝つ。値の種類ごとの規則は §3.3 の表のまま: スカラーは置換、表はキーごと、配列は置換、`+` 接尾辞は追加)。重ねた結果がそのファイルの層の値になり、層の間の順 (§3.1 の L0 → L5) は変えない (ユーザー層の `[os.windows.editor]` は、ワークスペース層や `--set` に負ける) |
+| COND-4 | **検証**: 偽の条件のセクションにも、条件の無い表と同じ検証 (未知のキー・型・範囲) を掛けて診断を出し、値は使わない (Windows で `--check-config` を走らせても、`[os.linux.*]` の綴りの誤りが分かる)。パスの形の検証 (絶対パスか、など。`workspace.safe_directories`) は、セクションの条件の OS の規則で行い (`os.unix` は Unix の規則)、条件の無い表と、OS の決まらないセクション (`env.*`・`frontend.*`) のうち今の環境で真のものは、実行している OS の規則で検証する (そのセクションの値を使うのは今の OS)。今の環境で偽の `env.*`・`frontend.*` は、別の環境 (WSL の中など。同じファイルを Windows と WSL で共有する) で使う値なので、パスの形を検証しない (Windows で `[env.wsl.workspace]` の `/home/me/src` を「相対パス」にしない。`[os.linux.workspace]` の `/mnt/c/src` も Windows の規則では確かめない。M33 の段 5 のレビューと再レビューで決めた)。診断の場所は書いた行で、`config.show_diagnostics` の一覧の本文にセクションの条件 (`[os.linux]`) を添える。**M33 の段 1 で決めた細目**: 条件は本文の後ろに `{本文} [os.linux]` の形 (`ui.config_origin.condition`) で添え、メッセージ行の要約と `--check-config` も同じ本文にする。ログの行には `condition=os.linux` を足す。条件付きセクションで選んだ値の後の診断 (`theme.name` のテーマが無い `msg.config.theme_not_found`・`ui.locale` の言語が無い `msg.config.locale_not_found`) も、その値を書いた行で条件を添える。真の条件のセクションも検証は 1 回で、同じ診断を 2 回出さない。診断の並びは条件の無い表と同じ (表の中の名前の順)。段 1 の時点でパスの形を持つ公開キーは無い (最初は段 5 の `workspace.safe_directories`) ので、パスの形の規則はその段で入れる |
+| COND-5 | **誤りの扱い** (警告。そのセクション (と、その下のキー) を使わない): (a) 未知の条件の名前 (`[os.win]`。書いた名前が接頭辞になる名前か、編集距離 2 以内の名前を候補として対処に出す (テーマの候補 (§8.7、04 §15.2 の `msg.config.theme_not_found`) と同じ規則)。`msg.config.condition_unknown`) (b) 入れ子 (`[os.windows.env.ssh]`。`msg.config.condition_nested`) (c) 条件の直下のキー (`[os.windows]` の中の `tab_width = 2`、点のキー `os.windows.tab_width`。セクションをはさんで `[os.windows.editor]` と書く。`msg.config.condition_bare_key`) (d) 条件付きセクションの中の言語定義 (`[[os.windows.language]]`) と `[keys]` (`msg.config.condition_unsupported_table`。言語定義は OS で分けない。キーは `keymap.toml` の `when` で分ける)。(e) `[host.*]` と `[env.ci]` は警告ではなく、v0.4 までと同じ「このバージョンでは未対応」の情報診断 (条件の名前ごとに 1 件。`host` は中の名前に依らず `host` の 1 件)。**M33 の段 1 で決めた細目**: (a) の候補は v0.5 で解決する 8 つの名前 (`os.unix`・`os.windows`・`os.macos`・`os.linux`・`frontend.tui`・`env.ssh`・`env.tmux`・`env.wsl`) から、大文字小文字を区別せずに探す (`[os.win]` は接頭辞で `os.windows`、`[os.LINUX]` は `os.linux`)。当たる名前が 2 つ以上なら編集距離の小さいもの、同じなら重ねる順の先のものを 1 つ、対処の 〔 〕 の文に出す。(b) は入れ子の条件の名前ごとに 1 件 (`[os.windows.env.ssh]` と `[os.windows.env.tmux]` で 2 件)。`{item}` は入れ子の条件の名前まで (`os.windows.env.ssh`)、位置はその名前を書いた見出しかキー。(c) は条件の名前の直下の、表でない値のすべて (`os.windows = 1` も)。条件の種類の名前そのものが表でないとき (`os = "windows"`) は型の違い (`msg.config.type_mismatch_no_default`、期待する型は表)。(a)〜(d) の `{item}` は条件を含むので、本文に `[os.windows]` を添えない。条件の中の公開前のセクション (`[os.windows.ai]`) は、条件の外と同じ「このバージョンでは未対応」の情報診断 (条件を添える) |
+| COND-6 | **キーマップ**: `keymap.toml` (と `.eve/keymap.toml`) は条件付きセクションを読まない。OS ごとに割当を変えるときは、割当の `when` で §7.3 の `os` 変数を使う (`"super+s" = { command = "file.save", when = "os == \"macos\"" }`)。`os` と `frontend` の変数は M33 の段 1 で実装する (v0.4 までは表にあるだけで、`when` に書くと知らない変数の警告だった)。`keymap.toml` に `[os.*]`・`[frontend.*]`・`[env.*]`・`[host.*]` を書いたときは、未知のキーの警告ではなく `msg.config.condition_in_keymap` (警告。`when` の書き方を対処に示す) を条件の種類 (`os` / `frontend` / `env` / `host`) ごとに 1 件出す (`[os.macos.keys.editor]` と `[os.windows.keys.editor]` を書いても `os` の 1 件。位置はその種類を最初に書いた見出しかキー) |
+| COND-7 | **表示**: `--dump-config` は今の環境で解決した値を出す (出力の形は v0.4 と同じで、由来は出さない)。値の由来 (層・ファイル・行・条件) は `config.show` (§3.5) で示す (`editor.tab_width = 2  ユーザー: config.toml:12 [os.windows]`) |
+| COND-8 | **費用**: 解決は TOML を読んだ後の表の操作だけで、新しい I/O は無い (環境変数は bin が起動時に 1 回読む)。起動の予算 (§3.2 の 2 ms、NFR-101) に入る |
 
 **`[os.*]` 等の条件付きセクションと `when` 句 (§7.3) の使い分け**: 条件付きセクションは **設定値の切替** (起動時に 1 回評価され、`--dump-config` で一意に出せる)。`when` はキーマップ・コマンドの **実行時条件** (フォーカス・選択状態・モード等、刻々と変わるもの)。`when` にも `os` / `frontend` 変数があるが、これは「同じキーを OS で別コマンドにしたい」場合のためで、設定値の切替には条件付きセクションを使う。
 
@@ -197,13 +214,33 @@ provider = "osc52"
 
 `ResolvedConfig` は各項目について **どの層・どのファイル・何行目から来たか** を保持する (`config.show` コマンドで `editor.tab_width = 2  (workspace: .eve/config.toml:3)` のように表示)。初心者が「なぜこの挙動か」を辿るため (P7) と、ワークスペース設定の信頼判定 (§12.3) のため。
 
+**`config.show` (v0.5 の M33 の段 1 で入れる。ID は §11.6 の M33 の表)**: 一覧のオーバーレイ (意味的モデル `List`。`config.show_diagnostics` と同じ部品、04 §8.5a) に、公開キーを宣言の表 (§4.1) の順に 1 行ずつ `キー = 値` で出し、右の列に由来を出す。由来の書き方は `既定`・`ユーザー: <ファイル>:<行>`・`ワークスペース: .eve/config.toml:<行>`・`--set` で、条件付きセクション (§3.4) の値は後ろに `[os.windows]` のように条件を足す。文書ごとに決まるキー (§3.6) は、フォーカスのペインの文書の値と、勝った所 (`言語 rust (組込み)`・`言語 rust: languages/rust.toml:3`・`.editorconfig:5 [*.py]`) を出し、見出しの行に文書の名前と言語を出す。入力欄でキー・値・由来を部分一致で絞り込め、`Enter` は由来にファイルと行があればそのファイルのその行を開く (`config.show_diagnostics` の `Enter` と同じ)。ワークスペース層で使わなかった項目 (保留・効かない・無視、§12.3) は、この一覧には出さず `config.show_diagnostics` に出す。値と由来はファイル由来の文字列なので、診断と同じ無害化 (§4.3 の `sanitize_untrusted`) を通す。`--dump-config` は由来を出さない (COND-7)。
+
+**M33 の段 1 で決めた細目**: (1) 由来の行と桁は、値を使ったキーを書いた所 (`[editor]` の `tab_width`、点のキーでは最後の名前)。書いた値が誤り (型・範囲) で使わなかったときは、下の層の由来のまま。(2) 由来のファイル名 (`config.toml`・`--config` のパス) は場所を示すので 64 文字で切らず、制御文字などだけを直す (`escape_untrusted`)。値は `sanitize_untrusted` を通す。(3) `Enter` は、由来にファイルが無い行 (既定・`--set`) では何もしない (一覧を開いたまま)。(4) 段 1 では文書ごとに決まるキーがまだ無い (§3.6 は段 2 から) ので、どの行も層だけで決まった値で、見出しの `{language}` は `plain` (言語定義を入れる段 2 で、文書の言語にする)。(5) 一覧の名前 (`overlay.active`、§7.3) は `config_show` で、キーのフォーカスは一覧 (`list`、§7.1。`config.show_diagnostics` と同じ)。入力欄が空のときの案内は `ui.config_show.placeholder`、絞り込みに一致しないときは `ui.config_show.no_match` (04 §8.15)。
+
+**M33 の段 6 で決めた細目**: (1) 文書ごとのキーの行に `file.default_line_ending`・`file.default_encoding` も足した (段 2 の (2) の続き。新しいファイルの改行と文字コードは、ワークスペース層 (段 5) と `.editorconfig` (段 6) で文書ごとに決まる、§3.6 の LAYER-4)。既存のファイルの文書でも、その文書の値 (新しいファイルなら使う値) を出す。(2) `.editorconfig` で決まった行の由来は `ui.config_origin.editorconfig` (`.editorconfig:5 [*.py]`。どの `.editorconfig` かは `Enter` で開くファイルで分かる)。セクションの glob はファイル由来なので `sanitize_untrusted` を通す。`Enter` は `.editorconfig` の絶対パスのそのファイルの、値を書いた行を開く。
+
+**M33 の段 2 で決めた細目**: (1) 見出しの `{language}` はフォーカスの文書の言語 ID (`doc.language` と同じ値。言語を決めていない読込中の文書と、文書が無いときは `plain`)。(2) 文書ごとのキーのうち段 2 で値が文書で変わるのは、言語定義が持つ `editor.tab_width`・`editor.indent_unit`・`editor.indent_width` の 3 つで、`file.default_line_ending`・`file.default_encoding` は言語定義が持たない (§9.6 の LANG-3) ので、段 5 / 段 6 までは層の値と由来のまま。(3) 言語定義で決まった行の由来は `ui.config_origin.language_builtin` (`言語 go (組込み)`) か `ui.config_origin.language_file` (`言語 rust: languages/rust.toml:3`。`config.toml` の `[[language]]` なら `config.toml:3`)。行は値を書いたキー (`indent` の中の `width` など) の行。`Enter` はファイルのある由来 (ユーザー層の言語定義を含む) でそのファイルのその行を開く。(4) `--set` で決めた行は、言語定義があっても `--set` の由来 (LAYER-1 の (8))。
+
+### 3.6 文書ごとに決まる値 (v0.5 の M33。FR-704 / FR-705)
+
+言語定義 (§9) と `.editorconfig` (§10) は、値を文書ごとに変える。v0.5 で文書ごとに決まるキーは `editor.tab_width`・`editor.indent_unit`・`editor.indent_width` と、新しいファイルだけに効く `file.default_line_ending`・`file.default_encoding` の 5 つ (文書ごとのキー)。**v0.5 の M34 で、保存時の変換 (FR-216) の `editor.trim_trailing_whitespace_on_save`・`editor.insert_final_newline_on_save` を足して 7 つにする** (言語定義の同じ名前の項目 (§9.6 の LANG-3) が (3)(4)(7) の段、`.editorconfig` の `trim_trailing_whitespace`・`insert_final_newline` (§10.1) が (5) の段に入る。保存の時点の値を使う、03 §9.3.1 の SVT-1。M34 の仕様の PR、2026-11-24)。ほかのキー (`editor.auto_pairs` を含む。自動閉じの組は言語定義の `auto_pairs` で文書ごとに替わる、03 §15.7 の APR-1) は、文書に依らず層 (§3.1) だけで決まる。
+
+| ID | 規則 |
+|---|---|
+| LAYER-1 | **順** (下ほど強い。システム層 (L1、Could) は v0.5 では入れないので含めない。入れる版で (1) と (2) の間に置く): (1) 既定値 (L0) (2) ユーザー層の一般の値 (`config.toml` と `--config` の `[editor]` / `[file]`。条件付きセクションを含む) (3) 組込みの言語定義 (§9.3) (4) ユーザー層の言語定義 (`config.toml` の `[[language]]` と `languages/*.toml`、§9.6) (5) `.editorconfig` の当たるセクションの値 (§10) (6) ワークスペース層の一般の値 (`.eve/config.toml` の `[editor]` / `[file]` の安全な項目、§12.3) (7) ワークスペース層の言語定義 (`.eve/config.toml` の `[[language]]`)。(6)(7) は **ワークスペースのルートの下の文書だけ** に効かせる (同じプロセスで開いた `~/notes.md` に、プロジェクトの字下げを効かせない。`.editorconfig` が置き場所の下だけに効くのと揃える) (8) コマンドライン層 (`--set editor.tab_width=2`) (9) セッション層 (v0.5 では無い)。各段は、その段がキーを持つときだけ下の段の値を置き換える (言語定義の `indent` の `unit` だけを書けば、`width` は下の段の値のまま) |
+| LAYER-2 | **順の理由**: 利用者の範囲 ((1)〜(4)) の中では、言語の値が一般の値に勝つ (Makefile のタブや Go の gofmt の形を、利用者の `editor.indent_unit = "space"` で壊さない。組込みの定義は、形式が字下げを決めている言語にだけ `indent` を持つ、§9.6 の LANG-3)。プロジェクトの範囲 ((5)〜(7)) は利用者の範囲より強い (プロジェクトの規約が個人の既定に勝つ。v0.4 までの §10.2 の順を保つ)。プロジェクトの中では evoeditor 専用の設定が `.editorconfig` に勝ち、その中で言語の値が一般の値に勝つ。`--set` は明示の指定なので最も強い |
+| LAYER-3 | **決める時期**: 文書を開いたとき (読込の完了)・言語を替えたとき (`lang.set`)・名前を付けて保存でパスが変わったとき・設定を読み直したとき (`config.reload` と自動の再読込、§6)・ワークスペース層が届いたとき (起動の後のジョブ、§12.5) に、その文書の値を決め直す。`.editorconfig` はジョブで読む (§10.3 の EC-1) ので、届くまでは (5) を除いた値で表示・編集し、届いたら決め直す。決め直しは文書の本文を変えない (Tab で入れる字下げと、タブの表示の幅が替わる。タブの表示の幅が替わったら、その文書の表示の単位と折り返しを作り直す) |
+| LAYER-4 | **新しいファイルだけのキー**: `file.default_line_ending`・`file.default_encoding` は、ディスクに無いファイルの文書 (存在しないパスで開いた文書) を作るときに、その文書の改行コードと文字コードを決めるのに使う (§10.1 の `end_of_line` / `charset` の「新規ファイルのみ」)。作った後で `.editorconfig` やワークスペース層が届いたとき・`config.reload` の後は、その文書がまだ編集も保存もされていなければ (変更が無く、Undo の履歴も無く、その文書の保存を待っていない。保存の待ちには、未編集の保存の照合と名前を付けて保存の保存先の照合を含む。保存を頼んだときに見ていた形と、書く形・文書の形が食い違わないように。M33 の段 6 のレビューで足した)、改行コードと文字コードを決め直す。**決め直す「新しいファイルの文書」は、作ったときの経路で決める** (M33 の段 6 のレビューで足した): 存在しないパスで開いた文書 (開く読込が「新しいファイル」で終えた) と無題で作った文書だけで、印を文書に持つ。保存 (名前を付けて保存を含む) に成功したら印を外す。外部で消えたファイルを「新規として保持」した文書 (03 §9.5) は、ディスクとの照合の Stamp を捨てるが印を立てない (読んだ本文の改行・BOM を、後から届いた `.editorconfig` やワークスペース層の値で黙って変えない)。再読込・文字コードを指定して開き直す・監視からの読み直しも印を立てず、ディスクの本文に替えた (再読込・監視からの読み直しに成功した) 文書は印を外す (M33 の段 6 の再レビューで足した)。標準入力でない無題の文書も同じ ((6) の段が効く)。`file.set_line_ending` などで利用者が改行・文字コードを明示的に選んだ文書は決め直さない (改行だけを選んだ文書も、ワークスペース層の `default_encoding` で文字コードを決め直さない) (選んだ形を設定で上書きしない。`file.set_encoding` は保存を伴うので、選んだ後はディスクにある文書になる。M33 の段 5 の再レビューで足した) (起動時に `evoeditor new.py` で開いた文書が、プロジェクトの規約の形で作られる)。編集した後は決め直さない (利用者が見て打った改行の形を黙って変えない)。無題の文書はパスが無いので (1)(2)(6)(8) だけで決まる。**既存のファイルの文字コードの判定** (03 §8.2 の手順 7 の、判定できないときの `file.default_encoding`) には、文書ごとの値ではなく、利用者の範囲とコマンドライン層の値 ((1)(2)(8)) だけを使う (`.editorconfig` の `charset` とワークスペース層の `file.default_encoding` は、既存のファイルの読み方を変えない。起動時に開いた文書と後で開いた文書で判定が変わらない) |
+| LAYER-5 | **見せ方**: `config.show` (§3.5) は、フォーカスの文書の値と勝った段を示す。`--dump-config` は文書に依らない値 ((1)(2)(8)) だけを出す (v0.4 と同じ出力)。言語定義は `--dump-languages` (§18.3) で出す |
+
 ---
 
 ## 4. スキーマ・検証・エラー表示
 
 ### 4.1 スキーマの正の情報源
 
-スキーマは **eve-config の宣言の表** (メタ表。`crates/eve-config/src/config.rs` の `config_keys!` と、列挙値の `config_enum!`) を正とする。`macro_rules!` だけで書き、proc-macro・serde derive・build.rs は使わない (依存と起動経路を増やさない。v0.3 の M17、STR-E2)。表は公開キー 1 つを 1 行に、フィールド・型・既定値・フルキー・読み方 (範囲つきの整数 `int(min, max)`・真偽値 `boolean`・列挙値 `choice`・別名や後の版の値を扱う個別の関数 `custom(f)`) で書き、列挙値は変種と設定ファイルの値 (許容値。診断に出す順) の対で書く。この表から、設定値の型 (`Config`) とその既定値、公開キーの一覧、読込と検証、`config.reload` の変わった項目 (`changed_keys`)、`--dump-config` の値の表記と、診断に出す既定値の表記を生成する。手書きの二重管理をしない。表の外にある正本とは試験で突合する: §5 の表 (公開前のキーの一覧 `reserved.rs` が §5 の表のキーから公開キーを除いたものと一致すること。eve-core の試験 `config_reserved`) と、同梱の `config.example.toml` (宣言の表の全公開キーを既定値で書いていること。eve-config の試験)。範囲外の値を丸める項目 (§4.2) を足すときは、読み方を表に足す。以下を同じ表から生成する。
+スキーマは **eve-config の宣言の表** (メタ表。`crates/eve-config/src/config.rs` の `config_keys!` と、列挙値の `config_enum!`) を正とする。`macro_rules!` だけで書き、proc-macro・serde derive・build.rs は使わない (依存と起動経路を増やさない。v0.3 の M17、STR-E2)。ビルドの前に作っておきたい表 (同梱の言語の表、§17.1) も build.rs にせず、`xtask` で生成した .rs をコミットし、CI で原文との一致を確かめる (v0.5 の M29)。表は公開キー 1 つを 1 行に、フィールド・型・既定値・フルキー・読み方 (範囲つきの整数 `int(min, max)`・真偽値 `boolean`・列挙値 `choice`・別名や後の版の値を扱う個別の関数 `custom(f)`) で書き、列挙値は変種と設定ファイルの値 (許容値。診断に出す順) の対で書く。この表から、設定値の型 (`Config`) とその既定値、公開キーの一覧、読込と検証、`config.reload` の変わった項目 (`changed_keys`)、`--dump-config` の値の表記と、診断に出す既定値の表記を生成する。手書きの二重管理をしない。表の外にある正本とは試験で突合する: §5 の表 (公開前のキーの一覧 `reserved.rs` が §5 の表のキーから公開キーを除いたものと一致すること。eve-core の試験 `config_reserved`) と、同梱の `config.example.toml` (宣言の表の全公開キーを既定値で書いていること。eve-config の試験)。範囲外の値を丸める項目 (§4.2) を足すときは、読み方を表に足す。以下を同じ表から生成する。
 
 | 生成物 | 用途 | 手段 (案) | 版 |
 |---|---|---|---|
@@ -224,6 +261,7 @@ provider = "osc52"
 | 未知のコマンド ID (キーマップ) | 警告。該当割当のみ無効 | `"ctrl+k" = "file.svae"` |
 | キー表記の構文エラー | 警告。該当割当のみ無効 | `"ctl+s"` |
 | キーの衝突 (FR-608) | 情報。同じコンテキスト・同じキーを **別の定義行で重複** 定義した場合は後勝ちで解決した上で通知 (配列値 `[ {…}, {…} ]` は先頭から `when` が真の最初を採用する正規の書き方で、衝突ではない。02 §7.2 K4)。プレフィックス衝突 (`ctrl+k` 単体と `ctrl+k ctrl+c` の両方) は警告し、単体側を無効化 (02 §7.2 K3) | §7.6 |
+| 公開しない、常に有効の機能のキー (`editor.multi_cursor`、§5.1) | 情報 (`msg.config.multi_cursor_always`。本文と対処の 2 文)。値は使わない。「このバージョンでは未対応」とは別の文言 (後の版で対応すると読めないように)。画面には出さず件数にも数えないのは未対応の情報診断と同じ (一覧と `--check-config` には出る)。v0.5 の M32 の段 3 | `editor.multi_cursor = false` |
 | 廃止キー (リネーム済み) | 情報。新名称へ自動変換して適用。`--fix-config` で書き換え提案 (Could) | `editor.tabsize` → `editor.tab_width` |
 | 存在しないテーマ | エラー (`msg.config.theme_not_found`)。組込みの `default` で描く。場所は `theme.name` を書いた設定ファイルの行 (`--set` なら `--set`)。組込みの名前に近い名前なら候補を対処に入れる (§8.7) | `theme.name = "solarized"` |
 | 存在しない言語 / ロケール名 | 警告。既定にフォールバック | `ui.locale = "xx"` |
@@ -240,8 +278,9 @@ provider = "osc52"
 
 ### 4.3 エラー表示
 
-- 起動時 (v0.1): 診断は Message キュー (FR-505) に `warn` レベルで積み、**最初の Frame 描画後** に表示する (起動を妨げない、FR-703)。1 件ならその内容 (`msg.config.problem`)、2 件以上なら「設定に N 件の問題があります。最初の 1 件: …」と要約する (`msg.config.problems`。文言は 04 §15.2)。全件は `warn` でログ (05 §7.3) にも書く。診断は host が `Editor::report(HostReport)` で core に渡し、Message キューへの積みは core が行う (02 §5.4)。「このバージョンでは未対応」の情報診断 (公開前のキー・予約のセクション) は件数に数えず、ログにだけ書く (将来の設定を先に書いた利用者を毎回の起動で煩わせない)。
-- `config.show_diagnostics` コマンド (**v0.3 で実装**。v0.2 の予定から送った、PO の決定 2026-11-07): 一覧パネル (意味的モデル `List`) で表示し、Enter で該当ファイルの該当行を開く。一覧に出すのは、ファイル (`config.toml` 等のユーザー層のファイル・`keymap.toml`・テーマファイル `themes/<name>.toml`・v0.4 の M26 から言語ファイル `locales/<lang>.toml`) と `--set` ごと (v0.4 の M26 から、言語の選択の `--locale` / `EVE_LANG` と、名前の規則に合わない言語ファイルの一覧 `locales/` も。言語ファイル・言語の選択の診断は `config.reload` でも残す、§17.4) に **最後に読んだときの診断** (起動時、または `config.reload` で読み直したとき) で、「このバージョンでは未対応」の情報診断も含める (件数の要約とは違い、画面で確かめる手段にする)。各行は `重さ: 本文 / 対処` (`ui.config_diagnostics.item`。対処の無い情報診断は `ui.config_diagnostics.item_no_hint`) と、右の列に `ファイル:行` (行の分からない診断はファイル名だけ)。並びは読んだ順 (ファイルごと、その中は診断の順) で、入力欄で本文と `ファイル:行` を部分一致で絞り込める。Enter はそのファイルを開き (開いていればそのバッファへ切り替え)、該当の行・桁へ移る (行の分からない診断は 1 行目)。ファイルの無い診断 (`--set`・`--locale`・`EVE_LANG`・`locales/`) は開かずに `info.config.diagnostic_no_file` を示す。診断が 1 件も無ければ一覧を開かず、メッセージ行に `info.config.no_diagnostics` (「設定の診断はありません」) を出す。一覧の UI は 04 §8.5a。
+- 起動時 (v0.1): 診断は Message キュー (FR-505) に `warn` レベルで積み、**最初の Frame 描画後** に表示する (起動を妨げない、FR-703)。1 件ならその内容 (`msg.config.problem`)、2 件以上なら「設定に N 件の問題があります。最初の 1 件: …」と要約する (`msg.config.problems`。文言は 04 §15.2)。全件は `warn` でログ (05 §7.3) にも書く。診断は host が `Editor::report(HostReport)` で core に渡し、Message キューへの積みは core が行う (02 §5.4)。「このバージョンでは未対応」の情報診断 (公開前のキー・予約のセクション・条件付きセクションの `[host.*]` と `[env.ci]` (§3.4 の COND-5 (e)。v0.4 までは条件付きセクションのすべて)) は件数に数えず、ログにだけ書く (将来の設定を先に書いた利用者を毎回の起動で煩わせない)。
+- **1 つのファイルの診断の上限** (v0.5 の M33 の段 5 のレビューで足した): 設定ファイル (ユーザー層・`--config`・ワークスペース層)・`keymap.toml`・`.eve/keymap.toml` の診断は 1 つのファイルで 100 件まで。超えた分は残さず (位置も引かない)、`msg.config.more` (警告。「ほか N 件」) の 1 件にまとめる。ワークスペース層のファイルは、読込の診断に分類・キーの割当の検証・言語定義の診断を足した後の、ファイルごとの合計に掛ける。残すのは、エラー → ワークスペース層の知らせ (保留・無視・効かない・読まなかった理由・使わない割当) → ほか (未知のキーなど) の順で選び (先頭に未知のキーを並べて保留の知らせを隠せない)、残した診断は元の並び (書いた所の順) で出す。要約と `--check-config` の件数は N 件と数える (言語ファイルの `msg.config.locale_more` と同じ形)。他人のリポジトリの 256 KiB の誤りだらけのファイルで `io` のジョブを止めない。
+- `config.show_diagnostics` コマンド (**v0.3 で実装**。v0.2 の予定から送った、PO の決定 2026-11-07): 一覧パネル (意味的モデル `List`) で表示し、Enter で該当ファイルの該当行を開く。一覧に出すのは、ファイル (`config.toml` 等のユーザー層のファイル・`keymap.toml`・テーマファイル `themes/<name>.toml`・v0.4 の M26 から言語ファイル `locales/<lang>.toml`・v0.5 の M33 から言語定義のファイル `languages/*.toml` とワークスペース層の `.eve/config.toml` / `.eve/keymap.toml` と `.editorconfig` (§9.6・§12.5・§10.3。所有者の検査で読まなかったファイルを含む)) と `--set` ごと (v0.4 の M26 から、言語の選択の `--locale` / `EVE_LANG` と、名前の規則に合わない言語ファイルの一覧 `locales/` も。言語ファイル・言語の選択の診断は `config.reload` でも残す、§17.4) に **最後に読んだときの診断** (起動時、または `config.reload` で読み直したとき) で、「このバージョンでは未対応」の情報診断も含める (件数の要約とは違い、画面で確かめる手段にする)。各行は `重さ: 本文 / 対処` (`ui.config_diagnostics.item`。対処の無い情報診断は `ui.config_diagnostics.item_no_hint`) と、右の列に `ファイル:行` (行の分からない診断はファイル名だけ)。並びは読んだ順 (ファイルごと、その中は診断の順) で、入力欄で本文と `ファイル:行` を部分一致で絞り込める。Enter はそのファイルを開き (開いていればそのバッファへ切り替え)、該当の行・桁へ移る (行の分からない診断は 1 行目)。ファイルの無い診断 (`--set`・`--locale`・`EVE_LANG`・`locales/`) は開かずに `info.config.diagnostic_no_file` を示す。診断が 1 件も無ければ一覧を開かず、メッセージ行に `info.config.no_diagnostics` (「設定の診断はありません」) を出す。一覧の UI は 04 §8.5a。
 - 各診断は NFR-602 に従い「何が起きたか」+「どうすればよいか」を含む: `tab_width は 1〜16 の整数です。"4" は文字列なので既定値 4 を使います。引用符を外してください (config.toml:7)`。v0.1 の公開キーは 7 個なので、未知のキーの綴りの候補 (編集距離 ≤ 2) は公開キーと公開前のキー (§5.13) の両方から探す。
 - CLI (v0.2): `evoeditor --check-config` は診断を標準出力に出して終了する (終了コード §18.4)。CI やドットファイル管理に使う。
 - **ファイル由来の文字列の無害化** (v0.4 の M26 から。NFR-503): 診断に埋める `{item}` (キーの名前)・`{value}` (書かれた値)・`{reason}` (パーサの説明) は、利用者の設定ファイル・キーマップ・テーマファイル・言語ファイルから来た文字列なので、制御文字・双方向の書式文字・方向の印 (§17.4 の検査 4 の範囲) を `<U+XXXX>` の表記に直し、64 文字で切る (直した後の長さで数え、超えたら末尾の `…` を含めて 64 文字に収める。書記素 (eve-text の境界、03 §13.1) の途中と `<U+XXXX>` の途中では切らない)。画面 (Frame) に載せる前・ログに書く前・`--check-config` で標準出力へ出す前のどれも同じ関数 (eve-config の `sanitize_untrusted`) で行い、`--check-config` は行の全体を `<U+XXXX>` への置き換えだけの関数 (`escape_untrusted`。行は 64 文字で切らない) に通す (Frame の無害化 (04 §4.9) を通らないため)。
@@ -270,26 +309,26 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `[view]` | `ambiguous_width` | NFR-605 |
 | `[theme]` | `color_mode` | FR-513、04 §5.2a |
 
-件数の内訳: `[editor]` 3、`[file]` 2、`[view]` 1、`[theme]` 1 (計 7)。**v0.2 の M9a で `editor.undo.total_max_bytes` を公開した (計 14)**。**v0.2 の M9b で `editor.backspace_unit` (`"grapheme"` / `"codepoint"`) を公開した (計 15)**。**続けて M9b で `view.wrap` / `view.wrap_indent` / `view.wrap_kinsoku` を公開した (計 18)**。**マウスの `ui.mouse` / `ui.mouse_wheel_lines` も M9b で公開した (計 20)**。**`[clipboard]` は `osc52` / `osc52_max_bytes` の 2 個だけ M9b で公開した (計 22)**。**`ui.which_key_delay_ms` も M9b で公開した (計 23)**。**M9c で `view.show_whitespace` を公開した (計 24)**。**`theme.name` / `theme.background` も M9c で公開した (計 26)**。**M9d で `file.huge_file_warn_bytes` / `file.long_line_threshold` を公開した (計 28)**。**`file.reload_on_external_change` も M9d で公開した (計 29)**。**M10 で `ui.hint_bar` を公開した (計 30)**。**v0.4 の M24 の (4) で `search.newline_sugar` を公開した (計 31。`[search]` は公開キーを持つセクションになり、予約のままの `search.*` はキーごとに情報診断を出す)**。**M24 の (5) で `search.cp932_compat_fold` を公開した (計 32)**。**M24 とは別の fix で `search.case` / `search.regex_default` / `search.max_matches` / `search.count_limit` を公開した (計 36。`[search]` の予約のままのキーは残りの `regex_size_limit` と `replace_all_select_result` と `workspace.*`)**。v0.2 の M6 で `file.swap.*` の 5 個 (`enabled` / `interval_ms` / `min_interval_ms` / `max_bytes` / `exclude_secret_files`、§5.2) を公開した (計 12)**。範囲は `interval_ms` 100..=600000、`min_interval_ms` 100..=3600000、`max_bytes` 1048576..=1099511627776 (範囲外は警告して既定値)。`[file.swap]` の表でも `[file]` の中の `swap.enabled = ...` でも書ける。v0.1 で公開しないキー (定数で実装し、公開は v0.2): `editor.auto_indent` (既定 true)、`editor.undo.total_max_bytes`、`file.encoding_detection`、`file.write_bom`、`file.huge_file_warn_bytes`、`file.long_line_threshold`、`file.fsync`、`view.line_numbers`、`view.cursor_line_highlight`、`view.show_whitespace` (全角スペースとタブの可視化。v0.1 は `"minimal"` の定数で常に表示、FR-508)、`ui.hint_bar`、`ui.message_timeout_ms`、`ui.synchronized_output`、`theme.name` (v0.1 はテーマが 1 つ)、`search.case`、`keys.preset`、`log.level` (`EVE_LOG` で代える、§5.11)。**v0.2 の M8 で `ui.locale` を公開した (計 13)**: 値は `"auto"` (既定) か言語タグ (`ja` / `en`。`ja-JP`・`en_US` のように地域を付けても、地域を落として当てる。大文字小文字は区別しない)。同梱していない言語名は警告 (`InvalidValue`、許容値 `auto` / `ja` / `en`) して `auto` として扱い、選択順の次の段へ進む (§17.1)。節は `[ui]`。`[keys.*]` (ユーザーのキー割当) は v0.2 (§7.1)。`[os.*]` / `[env.*]` の条件付きセクションは v0.2 (§3.4)。ここに無いキーの公開時期は各表の P 列と §5.13。公開前のキーを書いても「このバージョンでは未対応」の情報診断で、値は使わない (§5 冒頭)。
+件数の内訳: `[editor]` 3、`[file]` 2、`[view]` 1、`[theme]` 1 (計 7)。**v0.2 の M9a で `editor.undo.total_max_bytes` を公開した (計 14)**。**v0.2 の M9b で `editor.backspace_unit` (`"grapheme"` / `"codepoint"`) を公開した (計 15)**。**続けて M9b で `view.wrap` / `view.wrap_indent` / `view.wrap_kinsoku` を公開した (計 18)**。**マウスの `ui.mouse` / `ui.mouse_wheel_lines` も M9b で公開した (計 20)**。**`[clipboard]` は `osc52` / `osc52_max_bytes` の 2 個だけ M9b で公開した (計 22)**。**`ui.which_key_delay_ms` も M9b で公開した (計 23)**。**M9c で `view.show_whitespace` を公開した (計 24)**。**`theme.name` / `theme.background` も M9c で公開した (計 26)**。**M9d で `file.huge_file_warn_bytes` / `file.long_line_threshold` を公開した (計 28)**。**`file.reload_on_external_change` も M9d で公開した (計 29)**。**M10 で `ui.hint_bar` を公開した (計 30)**。**v0.4 の M24 の (4) で `search.newline_sugar` を公開した (計 31。`[search]` は公開キーを持つセクションになり、予約のままの `search.*` はキーごとに情報診断を出す)**。**M24 の (5) で `search.cp932_compat_fold` を公開した (計 32)**。**M24 とは別の fix で `search.case` / `search.regex_default` / `search.max_matches` / `search.count_limit` を公開した (計 36。`[search]` の予約のままのキーは残りの `regex_size_limit` と `replace_all_select_result` と `workspace.*`)**。**v0.5 の M32 の段 1 (FR-510) で `ui.tab_line` を公開した (計 37)**。**v0.5 の M33 の段 5 (FR-705) で `search.workspace.respect_gitignore` / `search.workspace.follow_symlinks` / `search.workspace.max_file_size` / `workspace.root_markers` / `workspace.exclude` を公開し、`workspace.safe_directories` を足した (計 43。`[workspace]` は公開キーを持つセクションになり、予約のままの `workspace.trust.*` はキーごとに情報診断を出す)**。**v0.5 の M33 の段 8 (FR-117) で `file.watch.enabled` を公開した (計 44)**。**v0.5 の M34 の段 1 (FR-502) で `view.line_numbers` を公開した (計 45)**。**M34 の段 3 (FR-216) で `editor.trim_trailing_whitespace_on_save` / `editor.insert_final_newline_on_save` を公開した (計 47)**。**M34 の段 4 (FR-210) で `editor.auto_pairs` を公開した (計 48)**。v0.2 の M6 で `file.swap.*` の 5 個 (`enabled` / `interval_ms` / `min_interval_ms` / `max_bytes` / `exclude_secret_files`、§5.2) を公開した (計 12)**。範囲は `interval_ms` 100..=600000、`min_interval_ms` 100..=3600000、`max_bytes` 1048576..=1099511627776 (範囲外は警告して既定値)。`[file.swap]` の表でも `[file]` の中の `swap.enabled = ...` でも書ける。v0.1 で公開しないキー (定数で実装し、公開は v0.2): `editor.auto_indent` (既定 true)、`editor.undo.total_max_bytes`、`file.encoding_detection`、`file.write_bom`、`file.huge_file_warn_bytes`、`file.long_line_threshold`、`file.fsync`、`view.line_numbers`、`view.cursor_line_highlight`、`view.show_whitespace` (全角スペースとタブの可視化。v0.1 は `"minimal"` の定数で常に表示、FR-508)、`ui.hint_bar`、`ui.message_timeout_ms`、`ui.synchronized_output`、`theme.name` (v0.1 はテーマが 1 つ)、`search.case`、`keys.preset`、`log.level` (`EVE_LOG` で代える、§5.11)。**v0.2 の M8 で `ui.locale` を公開した (計 13)**: 値は `"auto"` (既定) か言語タグ (`ja` / `en`。`ja-JP`・`en_US` のように地域を付けても、地域を落として当てる。大文字小文字は区別しない)。同梱していない言語名は警告 (`InvalidValue`、許容値 `auto` / `ja` / `en`) して `auto` として扱い、選択順の次の段へ進む (§17.1)。節は `[ui]`。`[keys.*]` (ユーザーのキー割当) は v0.2 (§7.1)。`[os.*]` / `[env.*]` の条件付きセクションは v0.2 (§3.4)。ここに無いキーの公開時期は各表の P 列と §5.13。公開前のキーを書いても「このバージョンでは未対応」の情報診断で、値は使わない (§5 冒頭)。
 
 ### 5.1 `[editor]` — 編集動作
 
 | キー | 型 / 値 | 既定 | 説明 | 関連 | P |
 |---|---|---|---|---|---|
-| `tab_width` | int 1..16 | `4` | タブ文字の表示幅 | FR-208 | v0.1 |
-| `indent_unit` | `"tab" \| "space"` | `"space"` | インデント操作で挿入する単位 | FR-208 | v0.1 |
-| `indent_width` | int 1..16 | `4` | スペースインデントの幅 | FR-208 | v0.1 |
+| `tab_width` | int 1..16 | `4` | タブ文字の表示幅。v0.5 の M33 から文書ごとに決まる (言語定義・`.editorconfig`・ワークスペース層を重ねる、§3.6) | FR-208 | v0.1 |
+| `indent_unit` | `"tab" \| "space"` | `"space"` | インデント操作で挿入する単位。v0.5 の M33 から文書ごとに決まる (§3.6)。**v0.5 で変わる点**: 組込みの言語定義の `go` と `make` の文書では、この値に依らずタブになる (§9.6 の LANG-3。ユーザー層の `[[language]]` で替えられる) | FR-208 | v0.1 |
+| `indent_width` | int 1..16 | `4` | スペースインデントの幅。v0.5 の M33 から文書ごとに決まる (§3.6) | FR-208 | v0.1 |
 | `auto_indent` | bool | `true` | 改行時に直前行のインデントを継承 | FR-202 | v0.1 (定数、公開 v0.2) |
-| `auto_pairs` | bool | `false` | 括弧・引用符の自動閉じ | FR-210 | v0.5 |
+| `auto_pairs` | bool | `false` | 括弧・引用符の自動閉じ (03 §15.7。組は文書の言語の `auto_pairs` (§9.6 の LANG-3)、無ければ既定の 5 組)。文書ごとのキーではない (§3.6)。`config.reload` で即時に効く。**M34 の段 4 (03 §15.9.2) で公開・実装した** | FR-210 | v0.5 |
 | `word_separators` | string | ASCII の空白・タブ・括弧・句読点・演算子記号 (`( ) [ ] { } < > , ; : . ! ? / = + - * & ^ % $ # @ ~`) と、引用符・バッククォート・バックスラッシュ・縦棒 | 単語境界の追加区切り。v0.1 の単語移動は **文字種の遷移規則** (03 §13.3、OQ-117) だけで、本キーは v0.2 で公開 | FR-302 | v0.1 (定数、公開 v0.2) |
 | `undo.max_steps` | int | `10000` | 文書あたり Undo 上限 (いずれか一方に達したら古い側から破棄。03 §7.5) | NFR-203 | v0.1 (定数、公開 v0.2) |
 | `undo.max_bytes` | int (bytes) | `67108864` (64 MiB) | 同上 (メモリ) | NFR-203 | v0.1 (定数、公開 v0.2) |
 | `undo.total_max_bytes` | int (bytes) | `268435456` (256 MiB) | **プロセス全体** の Undo 履歴上限 (02 §14.1 MR2、03 §7.5)。超えたら履歴の最も大きい文書から古い順に破棄 (直前の 1 操作は残す。破棄しても dirty 表示は変わらない)。範囲 1048576..=1099511627776 (範囲外は警告して既定値)。**v0.2 の M9a で公開・実装した** (`[editor.undo]` の表でも `[editor]` の `undo.total_max_bytes` でも書ける) | NFR-203 | v0.2 |
 | `undo.group_timeout_ms` | int | `1000` | 連続入力を 1 Undo にまとめる無入力時間 (03 §7.3、OQ-49) | FR-203 | v0.1 (定数、公開 v0.2) |
 | `pending_changes_max_bytes` | int (bytes) | `16777216` (16 MiB) | 未決ジョブ・AI 提案の写像用に保持する ChangeSet の合計上限 (02 §5.3 / 03 §17.1)。**v1.L より前には `pending_changes` 自体が無い** (ジョブは Revision 照合で破棄)。写像は v1.L (Proposal の生成と同時、01 §4.3) | NFR-306 | v1.L |
-| `trim_trailing_whitespace_on_save` | bool | `false` | 保存時に末尾空白除去 | FR-216 | v0.5 |
-| `insert_final_newline_on_save` | bool | `false` | 保存時に末尾改行付与 | FR-216 | v0.5 |
-| `multi_cursor` | bool | `true` | 複数カーソルを有効化 | FR-211 | v0.5 |
+| `trim_trailing_whitespace_on_save` | bool | `false` | 保存時に各行の末尾の ASCII の空白とタブを除く (03 §9.3.1 の SVT-2。カーソルの行も除く。未編集の保存には効かせない)。**文書ごとのキー** (§3.6。言語定義の同じ名前の項目と `.editorconfig` の `trim_trailing_whitespace` で替わる。組込みの `markdown` と `diff` は `false`、§9.6.1)。**M34 の段 3 で公開・実装した** (`config.reload` で即時に効く。保存の時点の文書の値を使う) | FR-216 | v0.5 |
+| `insert_final_newline_on_save` | bool | `false` | 保存時に、空でなく区切りで終わらない文書の末尾に `default_eol` を 1 つ足す (03 §9.3.1 の SVT-3。`false` は足さないだけで、末尾の改行を取り除かない)。**文書ごとのキー** (§3.6。言語定義の同じ名前の項目と `.editorconfig` の `insert_final_newline` で替わる)。**M34 の段 3 で公開・実装した** | FR-216 | v0.5 |
+| `multi_cursor` | bool | `true` | 複数カーソルを有効化。**公開しない** (v0.5 の M32 の仕様の PR で決めた。PO の決定 2026-11-22。複数カーソルは常に使え、使わない利用者はキーマップの `"none"` で足す操作の割当を外す。03 §4.7.3)。書いたときは、公開前のキーの「このバージョンでは未対応」ではなく、専用の情報診断 `msg.config.multi_cursor_always` (04 §8.14) を出して値を使わない (M32 の段 3 で `crates/eve-config/src/reserved.rs` の扱いを替えた: 公開前のキーの一覧 `RESERVED_KEYS` から外し、常に有効の機能のキーの一覧 `ALWAYS_ON_KEYS` に置く。診断の種類は `DiagKind::MultiCursorAlways`) | FR-211 | — (公開しない) |
 
 ### 5.2 `[file]` — ファイル I/O
 
@@ -297,10 +336,10 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 
 | キー | 型 / 値 | 既定 | 説明 | 関連 | P |
 |---|---|---|---|---|---|
-| `default_encoding` | `"utf-8" \| "utf-8-bom" \| "utf-16le" \| "utf-16be" \| "shift_jis" \| "euc-jp" \| "iso-2022-jp" \| "system"` (WHATWG の別名ラベル (`sjis`、`windows-31j` 等) は上の名前に正規化して受理) | `"utf-8"` | 新規ファイル・判定不能時の文字コード。`"system"` は 05 §6 の OS ロケール由来ヒント。**許容値は v0.1 の対応範囲 (01 の「文字コードの対応範囲」、OQ-03) の 7 種と `"system"` に限る**。これ以外 (例 `"windows-1252"`) は列挙値不正として警告 (§4.2) し、既定値 `"utf-8"` を使う (「ラベルとしては有効だが対応外」でも同じ)。許容値を FR-110 (encoding_rs が扱うもの) へ広げるのは v0.5 以降 (v0.4 から送った、08 §7) | FR-108 | v0.1 |
+| `default_encoding` | `"utf-8" \| "utf-8-bom" \| "utf-16le" \| "utf-16be" \| "shift_jis" \| "euc-jp" \| "iso-2022-jp" \| "system"` (WHATWG の別名ラベル (`sjis`、`windows-31j` 等) は上の名前に正規化して受理) | `"utf-8"` | 新規ファイル・判定不能時の文字コード。`"system"` は 05 §6 の OS ロケール由来ヒント。**許容値は v0.1 の対応範囲 (01 の「文字コードの対応範囲」、OQ-03) の 7 種と `"system"` に限る**。これ以外 (例 `"windows-1252"`) は列挙値不正として警告 (§4.2) し、既定値 `"utf-8"` を使う (「ラベルとしては有効だが対応外」でも同じ)。許容値を FR-110 (encoding_rs が扱うもの) へ広げるのは v0.6 以降 (v0.4 から送り、v0.5 の計画で再び送った、08 §7) | FR-108 | v0.1 |
 | `encoding_detection` | `"auto" \| "utf8-only" \| "off"` | `"auto"` | chardetng 推定の使用 | FR-109 | v0.1 (定数、公開 v0.2) |
 | `detection_candidates` | array of string | ロケール由来 (05 §6 `system` ヒントが `ja` なら `["utf-8", "shift_jis", "euc-jp", "iso-2022-jp"]`、それ以外は `["utf-8"]`) | **推定結果の事後フィルタ**: chardetng 1.0 には候補リストを与える API が無いため、推定結果が候補外なら信頼度を下げ `default_encoding` と比較して採否を決める (03 §8.2 手順 7)。既定値は 05 §6 の `system` ヒントから決める | FR-109 | v0.1 (定数、公開 v0.2) |
-| `default_line_ending` | `"lf" \| "crlf" \| "cr" \| "native"` | **`"lf"`** (全 OS。P6 / NFR-405、05 §6、OQ-04) | 新規ファイルの改行コード。`native` は選択肢として残す | FR-113 | v0.1 |
+| `default_line_ending` | `"lf" \| "crlf" \| "cr" \| "native"` | **`"lf"`** (全 OS。P6 / NFR-405、05 §6、OQ-04) | 新規ファイルの改行コード。`native` は選択肢として残す。v0.5 の M33 から、新しいファイルの文書の値は文書ごとに決まる (`.editorconfig` の `end_of_line`・ワークスペース層、§3.6 の LAYER-4) | FR-113 | v0.1 |
 | `write_bom` | `"preserve" \| "never"` | `"preserve"` | UTF-8 BOM の扱い | FR-108 | v0.1 (定数、公開 v0.2) |
 | `large_file_threshold` | int (bytes) | `20971520` (20 MiB) | 重い機能を無効化する閾値 (03 §11.2) | FR-123 | v0.6 |
 | `huge_file_warn_bytes` | int (bytes) | `536870912` (512 MiB) | 開く前に警告する固定閾値 (03 §11.2、OQ-05 確定 (ユーザー回答))。閾値を設定で変えられるのは v0.2 (FR-127)。範囲 1048576..=1099511627776 (範囲外は警告して既定値)。**v0.2 の M9d で公開・実装した**。開くときの判定なので、変えても開いている文書には遡らず、次に開くファイル (再読込を含む) から効く (§6 の「新規文書から」) | OQ-05 | v0.2 |
@@ -308,8 +347,8 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `huge_file_warn_ratio` | float 0..1 | `0.5` | 利用可能メモリに対する警告比率 (`SystemInfo` Port 導入後。v0.1 は `huge_file_warn_bytes` のみ) | OQ-05 | v0.5 以降 |
 | `long_line_threshold` | int (bytes) | `1048576` (1 MiB) | 長大行の閾値。これを超える行は列の索引 (書記素の単位。v0.4、03 §14.4) で表示・編集し、その行を含む文書は折り返さない (NFR-106。v0.2〜v0.3 は char 近似モード、03 §11.5.1)。v0.1 はこれを超える行を含む文書を読み取り専用で開き、その行は先頭 64 KiB だけを表示した。範囲 65536..=1073741824 (下限は表示する先頭 64 KiB。範囲外は警告して既定値)。**v0.2 の M9d で公開・実装した**。開くときの判定で、文書は開いたときの閾値を持ち続ける (変えても次に開くファイル (再読込を含む) から効く。§6 の「新規文書から」) | NFR-106 | v0.2 |
 | `reload_on_external_change` | `"ask" \| "auto_if_unmodified" \| "never"` | `"auto_if_unmodified"` | 外部変更の扱い (保存時 (v0.1)・フォーカス復帰時 (v0.2)・監視 (v0.5))。**v0.2 の M9d で公開・実装した** (03 §9.5 の「M9d の実装」): `auto_if_unmodified` は dirty でなければ確認なしで再読込、`ask` は常に確認、`never` はフォーカス復帰で確かめない (`file.check_external_changes` は設定に関わらず確かめて尋ねる)。保存時の照合の確認はどの値でも出る | FR-117 | v0.2 |
-| `watch.enabled` | bool | `true` | ファイル監視 | FR-117 | v0.5 |
-| `watch.poll_interval_ms` | int / `0` | `0` (ポーリングしない) | 監視不可 FS での低頻度ポーリング。明示設定時のみ、最小 2000 (05 §12.2、OQ-78) | NFR-204 | v0.5 |
+| `watch.enabled` | bool | `true` | ファイル監視 (開いている文書の外部の変更を、監視のイベントで知らせる。03 §9.5.1)。`false` でも、フォーカス復帰・保存時の確認 (v0.1 / v0.2) は残る。`file.reload_on_external_change = "never"` のときは、この値に依らず監視しない (文書の監視。設定ファイルの監視には効かない)。設定ファイルの自動の再読込 (§6、FR-706) もこの値に従う。`config.reload` で即時に効く (監視を張る・外す)。ワークスペース層では準安全 (§12.3) | FR-117 | v0.5 (**M33 の段 8 で公開・実装した**。`dist/config.example.toml` の `[file.watch]`) |
+| `watch.poll_interval_ms` | int / `0` | `0` (ポーリングしない) | 監視不可 FS での低頻度ポーリング。明示設定時のみ、最小 2000 (05 §12.2、OQ-78。確定 (推奨案、2026-11-20)) | NFR-204 | v0.6 以降 (決定は確定、実装を送った、08 §7) |
 | `save_strategy` | `"atomic" \| "in_place"` | `"atomic"` | 常に直接上書きにする設定 (05 §4.4)。`in_place` では core が最初から直接上書き (method = InPlace) を選び、乾式走査の後に `write_in_place` を呼ぶ (`write_atomic` を経由しない)。起動時に警告 1 回。ワークスペース層では `in_place` は危険の分類 (§12.3) | ADR-0016 | v0.1 (定数、公開 v0.2) |
 | `atomic_save_fallback` | `"ask" \| "fail"` | `"ask"` | 原子的置換不可時 (ハードリンク・`in_place_patterns` 以外。03 §9.3 手順 7)。`ask` = 「直接上書き (バックアップ付き) / 別名で保存 / キャンセル」の確認 (04 の `ui.confirm.save.atomic_unsupported`。既定の選択は「別名で保存」。確定 (ユーザー回答)) を出す、`fail` = 確認を出さずに保存の失敗として報告する。確認なしで直接上書きする値は持たない (直接上書きへのフォールバックには利用者の承認が要る、ADR-0016) | ADR-0016 | v0.1 (定数、公開 v0.2) |
 | `hardlink_policy` | `"ask" \| "break_link" \| "write_in_place"` | `"ask"` | `nlink > 1` のファイル (05 §4.4、OQ-73 確定 (ユーザー回答)) | FR-106 | v0.1 (定数、公開 v0.2) |
@@ -320,15 +359,15 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `swap.min_interval_ms` | int | `10000` | 連続入力中の書出し間隔の下限 | NFR-307 | v0.2 |
 | `swap.max_bytes` | int (bytes) | `67108864` (64 MiB) | これを超える文書は swap-lite の対象外 (ステータスに表示)。差分ジャーナルは v0.5 以降 | NFR-307 | v0.2 |
 | `swap.exclude_secret_files` | bool | `true` | 秘密ファイルパターン (§5.12.2) に一致する文書をスワップしない (OQ-109)。ワークスペース層の `false` は危険の分類 (§12.3) | NFR-505 | v0.2 |
-| `backup.enabled` | bool | `false` | 保存時バックアップ | FR-119 | v0.5 以降 (v0.4 から送った、08 §7) |
-| `backup.dir` | string (path) | `""` (= `state_dir/backup/fr119/`、05 §7.5。同一ディレクトリの `name~` にするには `"."`) | バックアップ先 (既定は状態ディレクトリ。OQ-108、確定 (ユーザー回答、2026-11-11)) | FR-119 | v0.5 以降 (v0.4 から送った、08 §7) |
+| `backup.enabled` | bool | `false` | 保存時バックアップ | FR-119 | v0.6 以降 (v0.4 から送り、v0.5 の計画で再び送った、08 §7) |
+| `backup.dir` | string (path) | `""` (= `state_dir/backup/fr119/`、05 §7.5。同一ディレクトリの `name~` にするには `"."`) | バックアップ先 (既定は状態ディレクトリ。OQ-108、確定 (ユーザー回答、2026-11-11)) | FR-119 | v0.6 以降 (v0.4 から送り、v0.5 の計画で再び送った、08 §7) |
 | `hot_exit` | bool | `false` | 終了時に未保存内容を保持 | OQ-17 | v0.5 |
 
 ### 5.3 `[view]` / `[ui]` — 表示
 
 | キー | 型 / 値 | 既定 | 説明 | 関連 | P |
 |---|---|---|---|---|---|
-| `view.line_numbers` | `"absolute" \| "relative" \| "off"` | `"absolute"` | 行番号。`relative` は v0.5 (公開時 (v0.2) の許容値は `absolute` / `off`。`relative` を書くと列挙値不正の警告ではなく「このバージョンでは未対応」の情報診断にして `absolute` を使う) | FR-502 | v0.1 (定数、公開 v0.2) |
+| `view.line_numbers` | `"absolute" \| "relative" \| "off"` | `"absolute"` | 行番号 (03 §14.7)。`relative` は主のカーソルの行を絶対の番号、ほかの行を論理行の差で出す。`off` は行番号を出さない (ガターの幅 0)。v0.4 までの本行の「公開時 (v0.2) の許容値は `absolute` / `off`」は実装されず、キーは予約のままだった (`crates/eve-config/src/reserved.rs`)。**M34 の段 1 (03 §15.9.2) で 3 つの値で公開・実装した** (許容値以外 (文字列でない値を含む) は警告して `"absolute"`。`config.reload` で即時に効く。ガターの幅が変わって本文の桁数が変わったペインは、03 §14.3.1 の「リサイズ・設定変更」のとおり折り返しの表示行を戻し、カーソルが見えるようにする) | FR-502 | v0.1 (定数、公開 v0.5 の M34) |
 | `view.wrap` | `"off" \| "soft" \| "word"` | `"off"` | 折り返し (ソフトラップは v0.2、OQ-110。v0.1 は横スクロールのみ)。`view.toggle_wrap` で ON にするときの方式にもなる (`off` のときは `word`)。**v0.2 の M9b で公開・実装した** | FR-506 | v0.2 |
 | `view.wrap_indent` | `"none" \| "same"` (`"plus_one"` は §5.13 のとおり後の版で値を追加) | `"same"` | 折り返し行のインデント継続。`none` = 継続しない、`same` = 論理行のインデント幅で揃える (03 §14.3)。最初から enum にしておき、値の追加は互換変更として扱う (§4.4。型を bool から変えない) (提案、OQ-175) | FR-506 | v0.2 |
 | `view.show_whitespace` | `"off" \| "minimal" \| "ideographic" \| "trailing" \| "all"` | `"minimal"` | 空白の可視化。`minimal` = 全角スペース (U+3000) とタブ文字だけを記号と属性で示す (03 §13.2、04 §6.7 I8)。`ideographic` (全角スペースのみ)、`trailing` (行末の空白) と `all` (半角の空白・改行も) は v0.5 (`ideographic` は §5.13 の表。公開時 (v0.2) の許容値は `off` / `minimal`。`ideographic` / `trailing` / `all` を書くと「このバージョンでは未対応」の情報診断にして `minimal` を使う)。**v0.2 の M9c で公開・実装した**: `off` ではタブを空白のセル、全角スペースを ASCII の空白 2 セルで描く (幅とカーソルの列は変えない) | FR-508 | v0.1 (定数 `"minimal"`、公開 v0.2) |
@@ -341,7 +380,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `view.control_char_style` | `"caret" \| "hex"` | `"hex"` | 制御文字の可視化表記 (`caret` = `^X`、`hex` = `<U+001B>`。C0 と DEL にだけ効き、C1 は常に `<U+0085>` の形。復号できないバイトの `<0xHH>` とは別物、03 §13.2)。空白の可視化 (`view.show_whitespace` の `"minimal"` = 全角スペースとタブ) とは独立で、この値では変わらない | FR-507 | v0.1 (定数、公開 v0.2) |
 | `ui.hint_bar` | bool | `true` | ヒントバー (v0.1 は常時表示)。**v0.2 の M10 で公開・実装した** (`ui.toggle_hint_bar` で実行中に切り替えられる。隠すとその行を本文に使う、04 §3.5 / §8.5。`config.reload` で即時に効く) | FR-504 | v0.1 (定数、公開 v0.2) |
 | `ui.status_bar` | bool | `true` | ステータスバー | FR-503 | v0.1 (定数、公開 v0.2) |
-| `ui.tab_line` | `"auto" \| "always" \| "never"` | `"auto"` (2 バッファ以上で表示) | バッファライン | FR-510 | v0.5 |
+| `ui.tab_line` | `"auto" \| "always" \| "never"` | `"auto"` (2 バッファ以上で表示) | バッファライン (画面の最上行。並び・アクティブ・同じ名前の区別は 03 §9.9 の PANE-11 / PANE-12)。**M32 の FR-510 の PR (03 §4.7.2 の段 1) で公開・実装した** (PO の決定 2026-11-22)。不正な値 (許容値以外の文字列・文字列でない値) は警告して `"auto"`。`config.reload` で即時に効く (03 §9.9 の PANE-12 (f))。`auto` で数える文書は、ステータスバーの `(n/total)` と同じく、置き換えで読込中の文書 (まだ表示していないもの) を除く。`always` でも、出すと編集面が 3 行を割るときは出さない (PANE-12 (b)) | FR-510 | v0.5 |
 | `ui.locale` | string (BCP 47) / `"auto"` | `"auto"` | UI の言語 (§17.1)。`auto` は環境変数 `EVE_LANG`、OS ロケールの順で決める。`--locale` が最優先。v0.2 の M8 で公開した。v0.4 (M26) から、同梱の言語 (`ja` / `en`) に加えて `locales/<lang>.toml` がある言語も選べる。当たらない値は `msg.config.invalid_value` で知らせて次の段へ進む (§17.4、OQ-220) | NFR-603 | v0.2 |
 | `ui.message_timeout_ms` | int | `5000` | 情報メッセージの表示時間 (04 §8.9) | FR-505 | v0.1 (定数、公開 v0.2) |
 | `ui.mouse` | bool | `true` | マウス入力 (v0.2。v0.1 はマウスを捕捉せず端末の選択・スクロールをそのまま使える、04 §6.8)。**v0.2 の M9b で公開・実装した** (`ui.toggle_mouse` で実行中に切り替えられる) | FR-307 | v0.2 |
@@ -372,9 +411,9 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `count_limit` | int | `1000000` | 一致件数カウントの打ち切り (FR-404、03 §12、OQ-55)。範囲 1000..=1000000000 (範囲外は警告して既定値)。超えたら数えるのをやめて「N+」と表示する (`max_matches` より小さくすると、保持もこの件数までになる)。設定の変更は次に検索バーを開いたときから効く | v0.1 (定数)。**v0.4 で、M24 とは別の fix の PR で公開・実装した** (それまでの実装は予約だけで、値は定数の `1000000`) |
 | `cp932_compat_fold` | bool | `true` | CP932 互換文字 (〜/～、−/－、‖/∥、¢/￠ 等) を検索で同一視する (03 §8.7、OQ-41。確定 (ユーザー回答、2026-11-11))。保存データは変えない。対象は 8 組 (03 §8.6 の互換文字の表 (OQ-208) から `¥` / `‾` の 2 行を除いたもの。`\` も含めない) で、文書の文字コードに依らない。リテラル検索と正規表現 (リテラルの文字とクラス) の両方に効き、置換の文字列には掛けない。同一視が効いているときは、検索バーの件数の後ろに印が出る。切り替えるトグル・コマンドは無い。設定の変更は次に検索バーを開いたときから効く (細目は 03 §12.4.1。v0.4 の M24 の案で、利用者に見える点は OQ-218 の 5〜8 (確定 (ユーザー回答、2026-11-12))) | v0.4 (**M24 の (5) で予約から外して公開した**) |
 | `newline_sugar` | bool | `true` | 正規表現の `\n` を改行 1 つ (LF・CRLF・単独の CR のどれか) に一致させる (03 §12.3 / §12.3.1)。要素として `\n` を書いたクラスも改行 1 つに一致させる。続けて書いた `\r\n` には掛けない。どの場合も CRLF を CR と LF に分けて一致させない。`false` では、`\n` は LF だけの改行に一致する (CRLF の改行には一致しない)。行の数に上限の無いパターン (`(?s).*`・`\n+` など) は、文書が 16 MiB (UTF-8 のバイト数。定数で、設定は無い) 以下のときだけ探す (03 §12.3.1)。検索バーを開いたときの値で効く (設定の変更は次に開いたときから) | v0.1 (定数、公開 v0.2)。v0.3 までの実装はキーを予約しただけで、糖衣も入れていない (`\n` を含むパターンは未対応)。糖衣は v0.4 の M24 で入れ、キーは **M24 の (4) で予約から外して公開した** (v0.4) |
-| `workspace.respect_gitignore` | bool | `true` | 横断検索・ファインダ | v0.5 |
-| `workspace.follow_symlinks` | bool | `false` | 〃。ワークスペース層の `true` は危険の分類 (ワークスペース外を読む、§12.3) | v0.5 |
-| `workspace.max_file_size` | int (bytes) | `2097152` | 横断検索対象の上限。ワークスペース層で大きくする値は準安全の分類 (§12.3) | v0.5 |
+| `workspace.respect_gitignore` | bool | `true` | 横断検索・ファインダで、リポジトリ (`.git` のある木) の `.gitignore` と `info/exclude` を効かせる。`false` でも `workspace.exclude` (§5.9) は効く。グローバルの excludesFile はどちらでも読まない (03 §12.7.3) | v0.5 (M31 では予約のまま。既定値を定数で使う、03 §12.7.4 の段 6 の細目 (8))。**M33 の段 5 で公開した** (§12.6.2) |
+| `workspace.follow_symlinks` | bool | `false` | 〃。`false` では走査がシンボリックリンク (Windows のジャンクションを含む) の先へ降りず、横断検索はリンクを読まない (ファインダには候補として出す)。`true` ではリンク先のディレクトリへ降り (循環は `FileId` で防ぐ)、リンク先のファイルも探す (03 §12.7.2)。ワークスペース層の `true` は危険の分類 (ワークスペース外を読む、§12.3) | v0.5 (M31 では予約のまま。既定値を定数で使う、同上)。**M33 の段 5 で公開した** |
+| `workspace.max_file_size` | int (bytes) | `2097152` | 横断検索対象の上限 (ディスクのファイルはバイト数、開いている文書は今の本文の UTF-8 のバイト数で比べる。超えたものは飛ばして数える、03 §12.7.5)。範囲 1024..=1073741824 (範囲外は警告して既定値)。ワークスペース層で大きくする値は準安全の分類 (§12.3) | v0.5 (M31 では予約のまま。既定値を定数で使う、03 §12.7.5 の段 7 の細目 (1))。**M33 の段 5 で公開した** |
 
 ### 5.6 `[clipboard]`
 
@@ -397,14 +436,19 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 
 ### 5.8 `[[language]]` と `[language-server.<name>]`, `[formatter.<name>]` — §9 で定義。
 
+`[[language]]` は v0.5 の M33 の段 2 で読む (読む項目・誤りの扱い・ファイルは §9.6)。それまでは予約のセクション (「このバージョンでは未対応」の情報診断)。`[language-server.*]` と `[formatter.*]` は v0.5 も予約のまま (使う機能が v0.6 以降・v1.L)。
+
 ### 5.9 `[workspace]`
 
 | キー | 型 / 値 | 既定 | 説明 | P |
 |---|---|---|---|---|
-| `root_markers` | array of string | `[".eve", ".git", ".hg", ".svn"]` | ルート検出の目印 (§12.1) |v0.5 |
-| `exclude` | array of glob | `["**/.git", "**/node_modules", "**/target"]` | ファインダ・横断検索の除外 (gitignore に追加) |v0.5 |
-| `trust.default` | `"ask" \| "never" \| "always"` | `"ask"` | 信頼の既定挙動 (`always` は非推奨で警告) |v0.5 |
-| `trust.remember` | bool | `true` | 信頼判断を状態ディレクトリに記憶 |v0.5 |
+| `root_markers` | array of string | `[".eve", ".git", ".hg", ".svn"]` | ルート検出の目印 (§12.1)。要素はディレクトリの直下の項目の名前 (区切り `/` `\` を含む要素・空の要素・`.`・`..` は警告して捨てる)。空の配列なら目印で探さない (§12.1 の 1・2・4 だけ)。ルートは起動時に決まるので、ワークスペース層に書いても効かない (§12.3 の「効かない」の行) |v0.5 (M31 では予約のまま。既定値を定数で使う)。**M33 の段 5 で公開した** (§12.6.2) |
+| `exclude` | array of string (gitignore の行) | `["**/.git", "**/node_modules", "**/target"]` | ファインダ・横断検索の除外 (gitignore に追加)。各要素はワークスペースのルートに置いた `.gitignore` の 1 行と同じ書式で読み (`/build/`・`*.log`・`!keep.log`)、`.gitignore` より優先する (`!` の要素で gitignore の除外を戻せる)。`search.workspace.respect_gitignore` に依らず効く。照合は 03 §12.7.3。ワークスペース層では安全 (§12.3。ワークスペース層の値も所有者の検査 (§12.1) を通ったファイルからだけ読む)。`config.reload` で即時に効く (次に開くファインダ・次の横断検索から) |v0.5 (M31 では予約のまま。既定値を定数で使う、03 §12.7.4 の段 6 の細目 (8))。**M33 の段 5 で公開した** (ワークスペース層の値は下の層の配列に足す、§12.3。足すときは `[workspace]` の中に `"exclude+" = [...]`、または `workspace."exclude+" = [...]` と書く。`+` の付いたキーは TOML では引用符で囲む) |
+| `safe_directories` | array of string (絶対パス) | `[]` | 所有者の検査 (§12.1 の OWN-1〜OWN-5) を **掛けない** ディレクトリ (下の「M33 の段 5 で足すキー」の段落)。**ユーザー層と `--set` だけが読む** (ワークスペース層では常に無視、§12.3)。要素は絶対パス (`~` は展開しない。相対パス・空の要素・`*` を含む要素は警告して捨てる。ファイルシステムのルート・ドライブの直下・UNC の共有の直下・ホームディレクトリそのものは警告して使う)。パスの形は条件付きセクションの条件の OS の規則で確かめる (§3.4 の COND-4) | v0.5 (**M33 の段 5 で足した**) |
+| `trust.default` | `"ask" \| "never" \| "always"` | `"ask"` | 信頼の既定挙動 (`always` は非推奨で警告) | 信頼の仕組みと一緒 (最初の危険な項目の版。§12 の「版」) |
+| `trust.remember` | bool | `true` | 信頼判断を状態ディレクトリに記憶 | 信頼の仕組みと一緒 (§12 の「版」) |
+
+**M33 の段 5 で足したキー** (M33 の仕様の PR で決めた。PO の決定 2026-11-22 (PR #619)。段 5 の PR で上の表に足し、公開キーにした): **`workspace.safe_directories`** (型は array of string (絶対パス)、既定は `[]`)。所有者の検査 (§12.1 の OWN-1〜OWN-5) を **掛けない** ディレクトリ。ワークスペース設定 (`.eve/config.toml`・`.eve/keymap.toml`) と `.editorconfig` が、ここに書いたディレクトリか、その下にあれば、所有者・他人の書込・判定できない FS に依らず読む (exFAT のドライブ・WSL の `/mnt/c` の上のリポジトリなど、所有者を判定できない置き場所の逃げ道。git の `safe.directory` に当たる)。要素は絶対パス (`~` は展開しない。相対パス・空の要素・`*` は警告して捨てる)。比べ方は 03 §12.7.6 と同じ正規化の後の要素ごとの前方一致 (Windows は大文字小文字を区別しない)。**ユーザー層 (`config.toml`・`--config`) と `--set` だけが読む**: ワークスペース層に書いても使わず警告する (§12.3 の「常に無視」。ワークスペースが自分を検査の外に出せない)。所有者の検査を外すだけで、項目の分類 (§12.3。準安全・危険な項目の保留) は外さない。`config.reload` で即時に効く (次に読むワークスペース設定・`.editorconfig` から)。名前は M33 の仕様の PR で決め、PO の決定 2026-11-22 (PR #619)で確定した (§12.6.3)。
 
 ### 5.10 `[session]` — §16
 
@@ -555,7 +599,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `editor.vertical_motion_at_edge` | `"doc_edge"` (`"stay"`) | 03 §5.2 |
 | `editor.paste_normalize_eol` | `true` | 03 §8.4、OQ-51 |
 | `editor.newline_keep_whitespace_only_line` | `true` | 03 §15.3 |
-| `editor.trim_trailing_whitespace_skip_cursor_line` (v0.5) | `true` | 03 §15.3 |
+| `editor.trim_trailing_whitespace_skip_cursor_line` (v0.5) | `true` の予約のまま (**v0.5 では使わない**。M34 の仕様の PR で決めた: 保存時の変換はカーソルの行も除く、03 §9.3.1 の SVT-5 / §15.9.3。キーは予約 (「このバージョンでは未対応」の情報診断) のまま残し、書いていた利用者の診断を変えない。自動保存を入れる版で、自動保存のときだけカーソルの行を除くかと一緒に、使うかを決める) | 03 §15.3 |
 | `view.wrap_indent` の値 `"plus_one"` (論理行のインデント幅 + 1 段) の追加 (公開版は未定。`"none" \| "same"` は v0.2 から公開、§5.3) | `"same"` (v0.1・v0.2 は `none` / `same` のみ) | 03 §14.3 |
 | `view.wrap_kinsoku` | `true` (禁則処理)。**v0.2 の M9b で公開・実装した** (真偽値。`false` で禁則を外す) | 03 §14.3、OQ-57 |
 | `view.width_risky_display` | `"unicode"` (`"replace"`) | 04 §4.7、OQ-64 |
@@ -566,7 +610,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `ui.mouse_wheel_lines` (v0.2) | 3 (**v0.2 の M9b で公開した**: int 1..=20、ホイール 1 目盛りのスクロール量 = 表示行) | 04 §6.8 |
 | `ui.which_key_delay_ms` (v0.2) | 500 (**v0.2 の M9b で公開した**: int 0..=5000) | 04 §7.4 |
 | `ui.visual_bell_ms` | 100 | 04 §6.9 |
-| `process.shell` (v0.5、`ProcessRunner` と同時) | Unix: `["/bin/sh", "-c"]`、Windows: `["cmd.exe", "/D", "/C"]` (`%ComSpec%` を優先) | 05 §13.2 |
+| `process.shell` (v0.6 以降、`ProcessRunner` と同時。08 §7) | Unix: `["/bin/sh", "-c"]`、Windows: `["cmd.exe", "/D", "/C"]` (`%ComSpec%` を優先) | 05 §13.2 |
 
 ---
 
@@ -575,7 +619,9 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | 段階 | 内容 | 版 |
 |---|---|---|
 | 手動再読込 | `config.reload` コマンド。全層を再読込し、新しい `Arc<ResolvedConfig>` に差し替える | v0.2 (v0.1 は再起動で反映) |
-| 自動再読込 | `FileWatcher` Port でユーザー層・ワークスペース層のファイルを監視し、変更後 300 ms デバウンスで再読込 | v0.5 (FR-706, Could) |
+| 自動再読込 | `FileWatcher` Port でユーザー層・ワークスペース層のファイルを監視し、変更の通知 (core が 100 ms 待ち合わせた後の通知。05 §12.2 の 2) を受けて再読込 (下の RLD-1〜RLD-5) | v0.5 (FR-706, Could。**M33 の段 9 で実装した**。下の「段 9 の実装」) |
+
+**待ち合わせの時間** (v0.5-plan §2.4): v0.4 までの本節は 300 ms、05 §12.2 は 100 ms と書いていた。待ち合わせは、1 回の保存で届く複数のイベント (Windows の `ReadDirectoryChangesW` の複数の Modified など) を 1 つにまとめるためのもので、OS のイベントの性質で決まり、使う側 (文書の外部変更・設定の再読込) で変える理由が無い。core の期限 (`Editor::next_deadline`。Host の待機がそれを待つ) で 1 つの値として待ち合わせる (debouncer の crate を使わない、v0.5-plan §1.2。M33 の仕様の PR で、待ち合わせを Host ではなく core に置くと決めた、03 §9.5.1 の WATCH-4) ので、**05 §12.2 の 100 ms に揃える**。書きかけのファイルを読んで構文エラーになっても、規則 1 で前の設定を保ち、続くイベントで読み直す。
 
 **規則**:
 
@@ -588,7 +634,21 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 4. 再読込は差分を計算して「変更された項目」を情報メッセージで要約する (`3 項目が変わりました: editor.tab_width, theme.name, …`)。
 **v0.2 の M9c の実装 (案)**: `config.reload` (パレット) は、起動時と同じ読込元 (設定ディレクトリの `config.toml`、または `--config` のファイルを順に。`--no-config` なら読まない) と `keymap.toml` を io ジョブで読み、`--set` を最後に重ねる。読み (メインスレッドで I/O しない)、届いたらメインスレッドで解析する。ファイルごとに、エラー (重さ `Error` の診断 = 構文エラー・読めない) があれば前の設定のまま維持して診断と `msg.config.reload_kept` を出し、無ければ差し替える (警告の項目は起動時と同じく既定値)。項目の 3 分類は次のとおり: **再起動が必要** = `theme.color_mode` / `view.ambiguous_width` (端末の初期化で 1 回だけ使う) と `ui.locale` (起動時の選択順で決める)。**新規文書から** = `file.default_encoding` / `file.default_line_ending` (開いている文書の文字コード・改行は変えない)。**ほかはすべて即時** (表示の設定は開いている文書と View にも写す。折り返しは値が変わったときだけ写し、`view.toggle_wrap` で切り替えた状態を戻さない。`ui.mouse` が変わったら `Effect::SetMouseCapture` で端末にも伝える)。要約は `info.config.reloaded` (変わったキー) と `info.config.reload_restart` (そのうち再起動が必要なもの)。ワークスペース層・自動再読込 (下の 5) は v0.5。
 
-5. 自動再読込は **ワークスペース層の信頼状態を再評価** する。信頼済みワークスペースで危険項目 (§12.3) が **増えた** 場合は自動適用せず、再確認を求める (git pull で設定が書き換わる攻撃経路への対策)。
+5. 自動再読込は **ワークスペース層の信頼状態を再評価** する。信頼済みワークスペースで危険項目 (§12.3) が **増えた** 場合は自動適用せず、再確認を求める (git pull で設定が書き換わる攻撃経路への対策)。v0.5 は信頼の仕組みを入れない (§12 の「版」) ので、再読込でも準安全・危険な項目は保留したままにする。
+
+**v0.5 の M33 で読み直すもの** (`config.reload` と自動の再読込で同じ): v0.4 までの読込元 (設定ファイル・`keymap.toml`・`--set`・テーマファイル) に加えて、ユーザー層の言語定義 (`languages/*.toml`、§9.6)、ワークスペース層 (`.eve/config.toml`・`.eve/keymap.toml`。所有者の検査を掛け直す、§12.5)、開いている文書の `.editorconfig` (§10.3。パスのある文書ごとに読み直す。同じディレクトリの文書も文書ごとに読み、読込を使い回さない) を、どれも `io` のジョブで読む。条件付きセクションの条件の値は起動時のまま (§3.4 の COND-2)。ワークスペースのルートは替えない (起動時に決まる、§12.1)。読み直した後、開いている全文書の文書ごとのキー (§3.6) を決め直す。言語の判定はやり直さない (「新規文書から」。開いている文書の言語を今の定義で判定し直すには `lang.set` で `auto` を選ぶ、§9.6 の LANG-8)。
+
+**自動の再読込 (FR-706。v0.5 の M33 の段 9。Could)**:
+
+| ID | 規則 |
+|---|---|
+| RLD-1 | **見るファイル**: ユーザー層の `config.toml`・`keymap.toml`・使っているテーマファイル (`themes/<theme.name>.toml`。`inherits` の親の変更も契機にするため、使っているテーマが組込みでなければ `themes/` の `*.toml` を見る。組込みのテーマなら `themes/` は見ない)・`languages/*.toml`、`--config` で渡したファイル、ワークスペース層の `.eve/config.toml`・`.eve/keymap.toml`。それらを置いたディレクトリ (`<config_dir>`・`<config_dir>/themes`・`<config_dir>/languages`・`--config` のファイルの親・`<root>/.eve`) を、文書の監視 (03 §9.5.1) と同じ仕組みで非再帰に監視する。監視の対象を解いた時点 (起動時・ワークスペースのルートが決まったとき・`config.reload` と自動の読み直しの後) で無いディレクトリは見ない (後で作ったディレクトリは、次の `config.reload` で読み、その後から見る)。`.editorconfig` と言語ファイル (`locales/`) は見ない (`.editorconfig` は祖先のディレクトリにもあり、全部を監視しない。言語ファイルは起動時にだけ読む、§17.4) |
+| RLD-2 | **契機**: 見るファイルの名前の変更の知らせ (作成・変更・削除・改名) を、文書の監視と同じ待ち合わせ (100 ms。最初の知らせから最長 1 s、03 §9.5.1 の WATCH-4) でまとめ、`config.reload` と同じ手順で読み直す。**自分の保存を抑えない** (evoeditor で `config.toml` を編集して保存したら、それで読み直す。文書の監視とは逆。v0.5-plan §2.4)。内容が前と同じ (変わったキーが無い) ときは何も知らせない。変わったら手動のときと同じ要約 (`info.config.reloaded` / `info.config.reload_restart`) を出す |
+| RLD-3 | **誤り**: 待ち合わせの後、読む前と読んだ後にファイルの大きさと mtime を確かめ、変わっていたら読んだ内容を捨てて待ち合わせからやり直す (同期ソフト・遅い書き手が行の境目まで書いた、構文として正しい途中の内容を読まない。続く知らせがあれば待ち合わせが延びる。知らせが読む前に届いて既に消費されていても読み直す)。自動の再読込では、Undo の履歴を減らす向きの値の変化 (`editor.undo.total_max_bytes` を小さくする) を効かせない (手動の `config.reload` でだけ効く。書きかけの内容で履歴を取り戻せない形に破棄しない)。書きかけのファイルを読んで構文エラーになったら、上の規則 1 のとおり前の設定を保って診断を出し、続く知らせで読み直す。診断の要約 (`msg.config.reload_kept`) は、同じファイルの同じ内容について 1 回だけ出す (保存のたびに同じ誤りを繰り返し知らせない) |
+| RLD-4 | **止める・縮退**: `file.watch.enabled = false` (読み直した値で判断する) では自動の再読込もしない (`file.reload_on_external_change` は文書の外部変更の扱いで、設定ファイルの自動の再読込には効かない)。監視できない FS (03 §9.5.1 の WATCH-2) の上の設定のディレクトリは見ず、知らせは文書の監視と同じく 1 回だけ。`--no-config` では見ない。`--no-workspace-config` ではワークスペース層を見ない |
+| RLD-5 | **ワークスペース層の項目**: 読み直しでも §12.3 の分類と §12.5 の手順をそのまま掛ける (保留した項目は保留のまま。信頼の仕組みは v0.5 に無いので、上の規則 5 の「再確認」は起きない) |
+
+- **段 9 の実装 (M33 の段 9、2026-11-24)**: eve-core の `io/watch_config.rs` (監視の対象・待ち合わせ・自動の読み直しの入口) と、`config.reload` の経路 (`io/config_reload.rs`・`io/workspace_config.rs`・言語定義とテーマの読込) の自動の分岐。決めた細目 (退けた案と理由は §12.6.3): (1) **見るディレクトリ** は `io` のジョブ (`ResolveConfigWatch`) で canonical の形に解き (無いディレクトリは返さない。リンクで置いたファイルは、置いた所とリンクの先の両方を見る)、文書の監視と同じ表に載せて、同じディレクトリの文書と 1 つの要求を共有する (03 §9.5.1 の WATCH-12。ディレクトリは、文書が無く設定でも見なくなったときに外す)。解き直すのは、監視を入れたとき・読込元を置いたとき・ワークスペースのルートが決まったとき・設定を読み直した後 (手動・自動。`theme.name` の変化・失効 (`Lost`) の張り直し・後で作ったディレクトリ)。(2) テーマは、使っているテーマファイルの名前に加えて `themes/` の `*.toml` を見る (`inherits` の親の変更も契機にする)。組込みのテーマのときは `themes/` を見ない。(3) 契機は、見る名前の `Changed`・`Rescan`・`Lost`・文書に当たらない Windows の短い名前 (WATCH-3)。読み直しの連鎖 (設定ファイル・ワークスペース層・テーマ・言語定義の読込) の最中に期限が来たら、期限を持たずに待ち、連鎖のジョブの結果で始める。読み直し (手動・自動) の最中の `config.reload` は、終わった後に手動でもう 1 回読み直す。設定だけのディレクトリの失効 (`Lost`) の張り直しは、前の張り直しから 5 s (`CONFIG_RENEW_MIN`) の内なら控える (張り直してすぐ失効するディレクトリで、失効 → 読み直し → 張り直しを繰り返さない。控えたディレクトリは、5 s の後の次の読み直しで張り直す)。(4) RLD-3 の確かめは自動の読み直しのすべての読込 (設定ファイル・`keymap.toml`・ワークスペース層・テーマファイル・`languages/` の `*.toml` の並びと各ファイル) で行い、変わっていたらその読込の結果を当てずに、待ち合わせからやり直す (次の知らせが来なくても読み直す)。(5) 自動の読み直しでは、変わった項目もキーマップの変化も無ければ何も知らせない (テーマファイル・言語定義だけが変わったときも、当てて知らせない)。要約・`reload_kept`・診断の要約は表示中の警告・エラーを置き換えない (メッセージの履歴には積む)。診断の要約は、自動の読み直しの連鎖を始める前の一覧と同じなら出さない (段ごとの一覧ではなく連鎖の前の一覧で比べる。設定ファイルの段がテーマ・言語定義の診断を消し、後の段が出し直すため。比べる対象は設定ファイル・`keymap.toml`・ワークスペース層の 2 ファイル・テーマファイル・言語定義の診断のすべて。読む間に変わって捨てた回の続きも同じ一覧で比べる)。`reload_kept` は (ファイル, 内容の要約) ごとに 1 回で、誤り無く読めたら覚えを捨てる。手動の `config.reload` は毎回出す。(6) `editor.undo.total_max_bytes` を下げる変化は、自動の読み直しでは前の値のまま (変わった項目にも数えない)。値と由来 (`config.show`) を、ユーザー層 (後で重ね直す土台) と重ねた結果の両方で前のものに戻す。(7) 自動の読み直しでは言語ファイル (`locales/`) を調べない (§17.4。再起動の勧めも出さない)。(8) Host が読込元 (`ConfigSources`) を渡していないとき (試験の既定) は見ない
 
 ---
 
@@ -618,8 +678,8 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 
 | 要素 | 文法 |
 |---|---|
-| コンテキスト | `global` / `editor` / `search` (検索バー) / `prompt` (1 行入力欄の編集。全入力欄で共通) / `palette` / `list` (一覧 UI 共通) / `dialog` (確認ダイアログ) / `help` (ヘルプ画面) / `finder` (v0.5) / `panel.<name>` (v0.5+)。core が公開する固定集合。未知名は警告。参照順は下の表 |
-| キー | 1 つ以上の **ストローク** を空白で区切ったもの (コード)。書式は v0.1 から固定する (FR-604)。版ごとの解決範囲: **v0.1** はユーザーのキー割当を読まない (`[keys]`・`[keys.*]`・`keymap.toml` は「このバージョンでは未対応」の情報診断。チョードは組込みの既定キーマップのものだけが動く)、**v0.2** はユーザー割当の単一ストロークを解決し、2 ストローク以上は「このバージョンでは未対応」の情報診断、**v0.5** でユーザー定義のチョードを解決する (ADR-0039) |
+| コンテキスト | `global` / `editor` / `search` (検索バー) / `prompt` (1 行入力欄の編集。全入力欄で共通) / `palette` / `list` (一覧 UI 共通) / `dialog` (確認ダイアログ) / `help` (ヘルプ画面) / `finder` (v0.5。ワークスペースの一覧のオーバーレイ: ファインダと横断検索の結果。03 §12.7.4 / §12.7.5) / `panel.<name>` (v0.5+)。core が公開する固定集合。未知名は警告。参照順は下の表 |
+| キー | 1 つ以上の **ストローク** を空白で区切ったもの (コード)。書式は v0.1 から固定する (FR-604)。版ごとの解決範囲: **v0.1** はユーザーのキー割当を読まない (`[keys]`・`[keys.*]`・`keymap.toml` は「このバージョンでは未対応」の情報診断。チョードは組込みの既定キーマップのものだけが動く)、**v0.2** はユーザー割当の単一ストロークを解決し、2 ストローク以上は「このバージョンでは未対応」の情報診断、**v0.5** でユーザー定義のチョードを解決する (ADR-0039。**v0.5 の M29 で実装した**、下の「v0.5 の実装範囲」) |
 | ストローク | `[修飾+]*キー名`。修飾は `ctrl` / `alt` / `shift` / `super` (別名 `cmd`, `win`, `meta` を受理し `super` に正規化) / **`mod`** (主修飾の抽象。OQ-29 / 02 §7.2 K6)。順序は任意、正準化は `ctrl+alt+shift+super+キー` |
 | `mod` | **正準化時に frontend / OS で解決** する: TUI (全 OS) = `ctrl`。既定キーマップ (§11.6) は `mod+s` のように書く。表示 (04 §7.8) は解決後の名前 (TUI は全 OS で `Ctrl+S`。`⌘S` / `⌃S` の記法は使わない)。`mod` と `ctrl` / `super` を同じストロークに併記した場合は解決後に重複としてエラー。既定キーマップで `ctrl` を直書きする英字との組 (`ctrl+k` のチョード、`list` の `ctrl+n` / `ctrl+p` 等) は `mod` を使わない例外で、一覧は §11.6 の「既定キー」の規則に書く |
 | 値 | 文字列 (コマンド ID) / `"none"` (解除) / テーブル `{ command, args?, when? }` / 配列 `[ {…}, {…} ]` (同じキーに `when` が異なる複数割当。先頭から `when` が真の最初を採用、02 §7.2 K4) |
@@ -635,7 +695,8 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | 入力プロンプト (開く・行へ移動・名前を付けて保存・引数の入力) | `prompt` → `global` |
 | コマンドパレット | `palette` → `list` → `prompt` → `global` |
 | バッファ一覧 (v0.2) | `list` → `prompt` → `global` |
-| 設定の診断の一覧 (v0.3、`config.show_diagnostics`) | `list` → `prompt` → `global` |
+| 設定の診断の一覧 (v0.3、`config.show_diagnostics`)・設定の値と由来の一覧 (v0.5 の M33、`config.show`) | `list` → `prompt` → `global` |
+| ファインダ・横断検索の結果 (v0.5 の M31、`workspace.open_file` / `search.workspace`) | `finder` → `list` → `prompt` → `global` (2 つのオーバーレイで同じコンテキストを使い、片方だけの割当は `when` の `overlay.active` で分ける) |
 | ヘルプ画面 (v0.2) | `help` → `global` |
 | 確認ダイアログ | `dialog` のみ (**モーダル**。`global` を参照しない。抜ける手段は `esc` と選択肢) |
 
@@ -644,6 +705,14 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 - **チョードの 2 打目と文字キー**: 端末からは修飾なしの文字が `Text` で届く。チョードの保留中と、組込みの `dialog` 層 (アクセラレータの照合のため `captures_text` を宣言する) では、単一書記素の `Text` を `Key{Char(c)}` として照合する (02 §7.2 K1 / K2)。複数書記素の `Text` (IME 確定・高速タイプ) は、チョードの保留中は **先頭の書記素だけ** を照合して残りを捨て、`dialog` では先頭も照合せず **すべて捨てる** (`Paste` も同じ。貼り付けや高速タイプで選択肢が実行されないように。提案、02 §7.2 K1 / K2、OQ-180)。IME が ON のときは文字が前編集に入って届かないので、チョードとアクセラレータは IME を OFF にして使う (ダイアログは `tab` / 矢印 + `enter` でも選べる)。
 
 **v0.2 の実装範囲 (案、M9b)**: 読むのは `keymap.toml` の `[keys.<コンテキスト>]` だけで、`config.toml` の `[keys]` / `[keys.*]` と `keys.preset` は引き続き「このバージョンでは未対応」の情報診断にする (`keymap.toml` が正本の入口になるため)。解決するのは **単一ストロークの上書き・追加・解除 (`"none"`)・`when` 付き**。2 ストローク以上、`args`、`finder` / `panel.*` は未対応の情報診断で使わない。問題のある割当 (未知のコンテキスト・未知のコマンド・読めないキー・読めない `when`・修飾のない文字キー・既定のチョードの先頭と同じ単体のキー) は、その割当だけを無効にして警告し (`msg.config.keymap_*`)、ほかは使う。終了・コマンドパレット・取消に届かなくなる割当はエラーとして外し、既定を残す (§7.6)。層の優先は「層が先、同じ層の中でコンテキストの参照順」(ユーザー層の `global` は既定層の `editor` に勝つ、§7.4)。`{key:…}` とヘルプのキー一覧は、上書き後の割当を表示する (遮蔽された既定の割当は出さない)。再読込 (`config.reload`、FR-706) は後続。
+
+**v0.5 の実装範囲 (M29、FR-604 / FR-608)**: 読むのは引き続き `keymap.toml` の `[keys.<コンテキスト>]` だけ (`config.toml` の `[keys]` / `[keys.*]` と `keys.preset` は「このバージョンでは未対応」の情報診断のまま)。v0.2 の範囲に加えて、次を解決する。
+
+- **チョード**: 2 ストローク以上の割当。ストロークの数に上限を置かない。1 打目に修飾のない文字キー (`a`・`shift+a`) は書けない (`Text` として届くので照合されない、§7.6 の「文字入力の遮蔽」)。2 打目以降は文字キーでよい (保留中は照合される、02 §7.2 K1)。端末からは文字が `Text` で届き、大文字は `shift+小文字` として照合するので、設定の `A` と `shift+a` は同じキーで、大文字を打つと届く。確認ダイアログでも、保留中の文字はアクセラレータより先にチョードとして照合する。2 打目以降の `esc` は保留の取消になるので、その割当には届かない。`enter` / `tab` など、よく使う単体のキーで始めるチョードも書けるが、そのキーの既定の働き (改行など) を奪い (§7.6 のプレフィックスの衝突の警告)、続けて打った文字がチョードに無ければ「未割当」で捨てられる。
+- **`"none"`**: チョードの割当も、その列だけを解除する (同じ先頭のほかのチョードは残る)。解除した列を押し切ると「未割当」と同じで、文字を本文に入れない。`"none"` のチョードは単体の割当を無効にしない (§7.6)。
+- **`args`**: 割当の `args` (表) をコマンドに渡す。引数の名前・型・使える値・必須はコマンドの引数の形 (§11.2、§11.6 の `args` 列) で照らし、合わない割当はそれだけを使わずに警告する (§7.6)。`args` を書かない割当は v0.2 と同じ (引数なしで呼ぶ)。
+- **衝突の検出** (FR-608): §7.6 の表のとおり。診断は書かれた行・キーを示し、起動・`config.reload`・`--check-config` (§18.3) で同じに出る。
+- `panel.*` のコンテキストは、引き続き「このバージョンでは未対応」の情報診断。**`finder` は v0.5 の M31 のファインダの実装の PR (03 §12.7.9 の段 6) から解決する** (参照順は上の表の `finder` → `list` → `prompt` → `global`。段 6 では `finder` に既定の割当は無く、ユーザーの `[keys.finder]` の割当と、`list` / `prompt` / `global` の割当が届く)。
 
 ### 7.2 キー名
 
@@ -678,25 +747,27 @@ literal:= '"' ... '"' | number | true | false
 | 変数 | 型 | 意味 |
 |---|---|---|
 | `editor.focus` | bool | 編集面にフォーカス |
-| `overlay.active` | string | 表示中オーバーレイ名 (`""` / `palette` / `prompt` / `dialog` / `buffer_list` (v0.2) / `config_diagnostics` (v0.3) / `help` (v0.2) / `finder` (v0.5) / `completion` (v0.5 以降)) |
+| `overlay.active` | string | 表示中オーバーレイ名 (`""` / `palette` / `prompt` / `dialog` / `buffer_list` (v0.2) / `config_diagnostics` (v0.3) / `config_show` (v0.5。§3.5) / `help` (v0.2) / `finder` (v0.5) / `workspace_search` (v0.5。横断検索の結果、03 §12.7.5) / `completion` (v0.5 以降)) |
 | `panel.focus` | string | フォーカス中パネル名 (v0.5+) |
+| `pane.split` | bool | Window のペインが 2 つ以上 (v0.5、FR-509。03 §9.9)。`pane.close`・ペインの移動・大きさのコマンドの `when` (§11.6)。偽のときのパレットの理由は `ui.palette.reason.single_pane` |
 | `doc.read_only` | bool | 読み取り専用 |
-| `doc.language` | string | 言語名 (`"rust"`, `"plain"`) |
+| `doc.language` | string | 言語名 (`"rust"`, `"plain"`)。v0.5 の M33 の段 2 で実装した (言語の ID、§9.6。言語を決めていない文書 (読込中) と、文書が無いときは `""`) |
 | `doc.modified` | bool | 未保存変更あり |
 | `doc.large` | bool | 巨大ファイル縮退中 (FR-123) |
-| `selection.empty` | bool | 主選択が空 |
-| `selection.multi` | bool | 複数カーソル |
+| `selection.empty` | bool | 選択が空 (v0.5 の M32 から: **全 Range が空** のとき真。Range が 1 つなら v0.4 までの「主選択が空」と同じ。03 §4.5.5) |
+| `selection.multi` | bool | 複数カーソル (Range が 2 つ以上。v0.5 の M32 で実装する、03 §4.5.5) |
 | `selection.multiline` | bool | 選択が複数行 |
 | `cursor.at_line_start` / `cursor.at_line_end` | bool | — |
 | `keymap.mode` | string | モード名 (`"normal"`, `"insert"` 等。Vim 層用。既定 `""`) |
 | `view.wrapped` | bool | 折り返し中 (設定キー `view.wrap` (§5.3、`off` / `soft` / `word`) が `off` 以外のとき真。設定キーとは別の名前空間だが、混同を避けて別名にする) |
-| `frontend` | string | `"tui"` |
-| `os` | string | `"windows"` / `"macos"` / `"linux"` |
+| `frontend` | string | `"tui"`。v0.5 の M33 の段 1 で実装した (§3.4 の COND-2 の条件の値と同じ。COND-6) |
+| `os` | string | `"windows"` / `"macos"` / `"linux"` (実行ファイルの対象 OS。`unix` の値は無い。macOS と Linux の両方に効かせるときは `os != "windows"`)。v0.5 の M33 の段 1 で実装した (§3.4 の COND-2 の条件の値と同じ。COND-6。キーマップで OS ごとに割当を変える手段。WSL の中の Linux の実行ファイルは `"linux"`。対象の 3 つの OS でなければ `""`) |
 | `caps.<field>` | bool / string | 02 §7.1 `Capabilities` の各フィールド (`caps.can_suspend`、`caps.enhanced_keys`、`caps.mouse` 等)。`app.suspend` の when 等に使う |
 | `doc.has_path` / `doc.read_only_releasable` | bool | パス付き文書か / 読み取り専用の理由が解除可能か (03 §9.6。解除のコマンドは v0.2 なので、v0.1 では常に false。v0.2 は理由がすべて `FileAttribute` / `UserRequested` のとき。v0.4 の M23 は加えて `InvalidBytes` (`pua_escape == Enabled` の文書だけ。私用文字と衝突した文書は除く) も解除できる、03 §8.3.1) |
 | `search.active` | bool | 検索バーが開いている |
 | `search.replace_active` | bool | 検索バーの置換欄が開いている (`search.replace_open` で開く。04 §8.4) |
 | `search.replace_focused` | bool | 検索バーの置換欄にフォーカスがある (v0.2。置換欄の `enter` を `search.replace` にするキーマップの `when` に使う。04 §8.4) |
+| `search.replace_all_focused` | bool | 検索バーの `[A] すべて置換` のボタンにフォーカスがある (v0.5。ボタンの `enter` を `search.replace_all` にするキーマップの `when` に使う。04 §8.4。それまではボタンの `enter` を `search.next` のハンドラの中で置換に振り替えていて、`search.replace_all` の `when` と権限 `propose` の判定を通らなかった。Issue #655) |
 | `has.lsp` | bool | 言語サーバが接続済み |
 | `has.ai` | bool | AI が有効 |
 | `ai.busy` / `ai.ghost_visible` / `ai.review_active` / `ai.chat_focus` (v1.L) | bool | AI 要求が進行中 (`Esc` → `ai.cancel`、04 §8.10) / ゴーストテキスト表示中 (`tab` → `ai.complete_accept`) / 差分承認オーバーレイ表示中 / チャットパネルにフォーカス (06 §13.2) |
@@ -709,7 +780,15 @@ literal:= '"' ... '"' | number | true | false
 
 解決順 (上が優先、02 §7.2 K5): **オーバーレイ固有の組込み** > `keymap.mode` のモード層 (v0.5+) > **ワークスペース層** `[keys.<コンテキスト>]` > ユーザー層 `[keys.<現在のコンテキスト>]` > ユーザー層 `[keys.global]` > 既定層 (`keys.preset`) の同順。
 
-**ワークスペース層のキーマップは「追加のみ」** (02 §7.2 K5、OQ-35): ユーザー層・既定層のいずれかで既に割当のあるキーをワークスペース層が定義した場合は、**信頼の前後を問わず無視して情報診断** を出す (`Ctrl+S` を別コマンドに付け替える、印字キーを奪う等の誤誘導を防ぐ。ワークスペースを信頼しても既存割当の上書き・`"none"` による解除はできない)。未割当キーへの追加は信頼前でも適用する (安全な項目、§12.3)。ただし `exec` 権限のコマンド (外部コマンド実行) への追加の割当は信頼後のみ。脱出キー (`app.quit` / `ui.palette_open` / `ui.cancel`) へ割り当てたキーは既存割当なので、ワークスペース層からは変えられない。
+**ワークスペース層のキーマップは「追加のみ」** (02 §7.2 K5、OQ-35。確定 (ユーザー回答、2026-11-20)): ユーザー層・既定層のいずれかで既に割当のあるキーをワークスペース層が定義した場合は、**信頼の前後を問わず無視して情報診断** を出す (`Ctrl+S` を別コマンドに付け替える、印字キーを奪う等の誤誘導を防ぐ。ワークスペースを信頼しても既存割当の上書き・`"none"` による解除はできない)。未割当キーへの追加は信頼前でも適用する (安全な項目、§12.3)。ただし `exec` 権限のコマンド (外部コマンド実行) への追加の割当は信頼後のみ。脱出キー (`app.quit` / `ui.palette_open` / `ui.cancel`) へ割り当てたキーは既存割当なので、ワークスペース層からは変えられない。
+
+**v0.5 の M33 で決めた細目** (段 5。FR-705 AC-1):
+
+| ID | 規則 |
+|---|---|
+| WKEY-1 | **置き場所**: ワークスペース層の割当は `<root>/.eve/keymap.toml` の `[keys.<コンテキスト>]` だけを読む (ユーザー層の入口を `keymap.toml` にした決定 (§3.2、PO の決定 2026-11-21) に揃える)。`.eve/config.toml` の `[keys]` / `[keys.*]` は、ユーザー層の `config.toml` と同じく「このバージョンでは未対応」の情報診断。所有者の検査 (§12.1) と、ほかの規則 (コマンド名・`when`・`args` の検証、§7.6) はユーザー層と同じ |
+| WKEY-2 | **使わない割当** (どれも割当ごとに `msg.workspace.key_rejected` (情報。理由の語 `{reason}` を添える) を出し、同じファイルのほかの割当は使う): (a) 下の層 (ユーザー層・既定層) で、そのキーを参照するどれかのフォーカス (§7.1 の参照順) に割当があるキー (上書き・`"none"` での解除はできない) (b) チョードで、先頭からの途中までの列 (`ctrl+s x` の `ctrl+s`) が下の層の割当のキーになっているもの (02 §7.2 K3 によって、下の層の単体の割当を無効にしてしまうため) と、下の層のチョードの先頭の列になっているキー (`ctrl+k` 単体。K3 で負けて効かない) (c) 修飾なしの印字可能キー・`shift` だけの印字可能キー・`space`・`enter`・`tab`・`backspace`・`delete`・`esc` を先頭のストロークにする割当 (文字入力と、取消し・確定の操作を奪わない) (d) `args` を持つ割当 (引数にパスや文字列を持たせて、知らないキーで別のファイルへ書く・開く操作を作らせない。引数を持たないコマンドだけに付けられる) (e) `"none"` の割当 (f) `perm` が `exec` のコマンド (v0.5 には無い。信頼の仕組みと一緒に扱う) (g) 許可リストの外のコマンド: ワークスペース層から付けられるのは、kind が Motion か Ui のコマンドと、kind が Edit のコマンド (本文を変えるだけで、Undo で戻せる) だけ。kind が File のコマンド (`file.save_all`・`file.toggle_read_only`・`file.reload` など、書く・読み直す・守りを外すもの) と `app.*` (`app.save_and_quit`・`app.quit_with_error` など) は付けられない (Unix の ESC 前置の Alt などで知らないキーを押して、全文書を保存して終わる・コミットを確定させる経路を作らせない) (h) 確認のダイアログ (`dialog` コンテキスト) への割当 (`[keys.dialog] "pagedown" = "ui.confirm"` のように、保存・破棄・上書きの選択を知らないキーで確定させない。保守的な規則で、M33 の段 5 のレビューで足した。理由の語は `ui.workspace.key_reason.dialog`) |
+| WKEY-3 | **費用と表示**: キーの一覧 (`help.keys`) では、ワークスペース層の割当の由来を `workspace` と示す。`--dump-keymap` は起動時にワークスペースのルートを決めないので、ワークスペース層を含めず、出力の形 (JSON の `layer` の値を含む) は v0.4 のまま。割当は 1 ファイル 1,000 件まで (超えた分は読まずに 1 件の警告) |
 
 同じ層・同じコンテキストに同じキーが **別の定義行として** 複数回現れた場合は後勝ちで情報診断 (配列値は先頭から `when` が真の最初。K4)。`"none"` は下位層の割当を **その層で遮蔽** する (さらに上位層で再割当可)。
 
@@ -723,14 +802,15 @@ literal:= '"' ... '"' | number | true | false
 
 | 種類 | 扱い |
 |---|---|
-| 同一キーの重複 (別の定義行) | 情報、後勝ち (02 §7.2 K4) |
-| プレフィックス衝突 = 曖昧なチョード (`ctrl+k` と `ctrl+k x`) | ユーザー設定で生じた場合は **警告し、チョード側を優先して完全一致側 (単体) を無効化** (02 §7.2 K3。既定キーマップにはこの衝突を作らない)。層が `chord_timeout_ms` を宣言している場合 (`vim`) のみ、曖昧割当として受理し deadline 後に完全一致側を実行 |
-| 脱出キーの消失 | `app.quit` / `ui.palette_open` / `ui.cancel` (esc) に到達する割当がどのコンテキストにも無い場合は **エラー** とし、`[keys.global]` の既定を強制復活させて通知 |
-| 文字入力の遮蔽 | 修飾なしの印字可能キー (`a` 等) を **`captures_text` を宣言していない層** (既定の `editor` コンテキスト等) に割り当てても、`Text` はその層を通らないため **一致せず効かない** (02 §7.2 K1)。設定診断で **警告 + 当該割当を無効** にし、「文字キーを割り当てるには `captures_text` を持つ層 (Vim 層等、v0.5 以降) を使う」と案内する。「文字入力ができなくなる」事故は構造的に起きない |
+| 同一キーの重複 (別の定義行) | 情報、後勝ち (02 §7.2 K4)。TOML の表は同じキーを 2 回書けないので、同じキーを別の書き方で書いた場合 (`ctrl+s` と `mod+s`、`ctrl+k s` と `ctrl+k  s` など) に起きる。「後」は行の位置で比べる。診断 (`msg.config.keymap_duplicate_key`) は後の行に付け、先の行のキーを示す (v0.5 の M29) |
+| プレフィックス衝突 = 曖昧なチョード (`ctrl+k` と `ctrl+k x`) | ユーザー設定で生じた場合は **警告し、チョード側を優先して完全一致側 (単体) を無効化** (02 §7.2 K3。既定キーマップにはこの衝突を作らない)。層が `chord_timeout_ms` を宣言している場合 (`vim`) のみ、曖昧割当として受理し deadline 後に完全一致側を実行。**v0.5 の M29 で決めた細目**: (1) 衝突は、同時に参照され得るコンテキスト (§7.1 の参照順のどれかに両方が入る組。例 `editor` と `global`、`prompt` と `global`) の間で見る。単体の割当を **使えない割当** とするのは、その割当のコンテキストを参照する §7.1 の **すべての** フォーカスでチョードに負けるときだけ。一部のフォーカスでだけ負けるとき (例 `[keys.search]` のチョードと、既定の `prompt` の割当) は、ほかのフォーカスでは使えるので、使えない割当にはせず、診断は警告のまま一部の場所で使えないと分かる文言 (`msg.config.keymap_chord_shadows_default_partly` / `keymap_chord_prefix_partly`) にする (PR #600 のレビュー)。(2) **警告にする範囲は、操作を問わず常に** (01 FR-608 AC-1)。保存のような主な操作に限らず、ユーザー設定のチョードが下の層 (既定。プリセット・ワークスペース層ができたらそれも) の単体の割当を無効にしたときは、すべて警告 (`msg.config.keymap_chord_shadows_default`。チョードの行に付け、無効になった割当を `コンテキスト: キー = コマンド ID` で名指しする。元の層は文言の「既定の」で示す)。ユーザーの割当が既定のチョードの先頭と同じときは、その割当の行で `msg.config.keymap_chord_prefix`、ユーザーの層どうしの衝突は、短い側の行で `msg.config.keymap_user_chord_prefix` (無効にしたチョードのキーを示す)。範囲を操作で区切らないのは、どの割当が「主な操作」かを決める表を持たずに済み、黙って届かなくなる割当を残さないため。(3) 使えない割当は消さずに、`--dump-keymap` とヘルプのキー一覧に使えない割当として出す (§7.7)。一部のフォーカスでだけ負ける割当は、ふつうの割当として出す (`!` を付けず、`{key:…}` などの表記にも使う。表記は、そのフォーカスで実際に効く割当から選ぶ)。(4) 解決では、チョードの `when` が真の間だけチョードが勝つ (偽なら単体が働く)。表示と診断は `when` を見ずに無効として扱う |
+| 脱出キーの消失 | `app.quit` / `ui.palette_open` / `ui.cancel` (esc) は、**既定のキーマップで届くフォーカスのそれぞれ** (§7.1 の参照順の表の行) で、届かなくなったら **エラー** とし、原因の割当を外して既定を戻し、通知する (v0.5 の M29 で、PR #600 のレビューにより「どれか 1 つのコンテキストで届けばよい」から改めた。たとえば `[keys.global] "esc x"` は、編集面・パレット・ヘルプなどで `Esc` の取消を奪うのでエラー)。「届く」は、そのフォーカスで参照するそのコマンドの既定のキーのどれかを押すと、`when` の値に依らず必ずそのコマンドになること。`when` 付きの割当は真になり得るものとして扱うので、`"ctrl+q" = { command = "file.save", when = "doc.modified" }` のように脱出のキーを条件つきで付け替える割当もエラーで外す。外すのは、届かなくなったフォーカスで参照するコンテキストにあり、脱出のキーと同じ列か、それを先頭にするチョードのユーザーの割当。**拡張キーが要る既定の割当 (`[E]`、§11.6。`mod+shift+p` など) は「届く」に数えない**: 拡張キーの無い端末では届かないので、どの端末でも区別できる既定のキーが、そのフォーカスで 1 つは残ることを求める (例 `[keys.global]` で `ctrl+p` と `f1` を両方付け替えると、パレットに届くのが `Ctrl+Shift+P` だけになるのでエラー。PR #600 の再レビュー)。**v0.4 からの変化**: v0.5 で、脱出キーの検査をフォーカスごとに強めた。v0.4 で通った `[keys.editor] "esc" = "edit.duplicate_line"`・`[keys.prompt] "esc" = …`・`[keys.dialog] "esc" = "none"` の形の設定 (どこか 1 つのフォーカスで `Esc` の取消が残っていたもの) はエラーになり、既定を戻す (CHANGELOG の v0.5 の「変更」) |
+| 文字入力の遮蔽 | 修飾なしの印字可能キー (`a` 等) を **`captures_text` を宣言していない層** (既定の `editor` コンテキスト等) に割り当てても、`Text` はその層を通らないため **一致せず効かない** (02 §7.2 K1)。設定診断で **警告 + 当該割当を無効** にし、「文字キーを割り当てるには `captures_text` を持つ層 (Vim 層等、v0.5 以降) を使う」と案内する。「文字入力ができなくなる」事故は構造的に起きない。チョードは 1 打目だけを見る (2 打目以降の文字キーは保留中に照合される) |
+| 合わない割当 (v0.5 の M29。FR-608 AC-2) | 存在しないコマンド ID・解釈できない `when` (知らない変数を含む)・合わない `args` (知らない名前・型の違い・使えない値・必須の引数の不足。§11.2) の割当は、**その割当だけを使わずに警告** し、同じファイルの他の割当は使う (`msg.config.keymap_unknown_command` / `keymap_bad_when` / `keymap_unknown_when_var` / `keymap_bad_args`)。`args` が表でない割当は、型の違い (`msg.config.type_mismatch_no_default`) で同じく使わない |
 
 ### 7.7 ヘルプとの連携
 
-`--dump-keymap` (隠しオプション。v0.3) / `help.keys` (v0.2) は解決後のキーマップを「コンテキスト × キー → コマンド (タイトル・由来の層)」で出力する。コマンドパレットはコマンド ID から現在のキーを逆引きして併記する (FR-602。v0.1 はこれがヘルプ画面の代用、FR-514)。
+`--dump-keymap` (隠しオプション。v0.3) / `help.keys` (v0.2) は解決後のキーマップを「コンテキスト × キー → コマンド (タイトル・由来の層)」で出力する。ユーザーのチョードもほかの割当と同じに出し、プレフィックスの衝突 (§7.6) で使えなくなった割当は、使えない割当として出す (v0.5 の M29): `--dump-keymap` は JSON の `disabled_by` (無効にしたチョードのキー。使える割当は空) と、TOML の注釈の行 (`# "ctrl+s" = "file.save"  # 保存 (default) disabled_by "ctrl+s x"`。読み直しても割当にならない)、`help.keys` はキーの後ろの `!` (04 §8.6)。割当の `args` は JSON の `args` と TOML の `{ command, args }` に出す。コマンドパレットはコマンド ID から現在のキーを逆引きして併記する (FR-602。v0.1 はこれがヘルプ画面の代用、FR-514)。
 
 ---
 
@@ -795,7 +875,8 @@ virtual_text       = { fg = "#6c7086", mods = ["italic"] } # インレイヒン�
 virtual_text.ghost = { fg = "#6c7086", mods = ["italic"],   # AI のゴーストテキスト (FR-910、v1.L-a。04 §8.10)。4 段必須:
                        fallback256 = { fg = "ansi.243" }, fallback16 = { mods = ["dim"] }, mono = { mods = ["dim"] } }
 diff.add / diff.delete / diff.change = { ... }              # 差分ビュー (v1.L)
-pane.border / pane.border.active = { ... }                  # 分割 (v0.5)
+pane.border / pane.bar / pane.bar.active = { ... }          # 分割の区切りとペインの見出し (v0.5。§8.8)
+tab_line / tab_line.active = { ... }                         # タブライン (v0.5。§8.8 の値を下の表へ移した)
 
 [syntax]                         # tree-sitter ハイライトのキャプチャ名に対応 (v0.6)
 comment            = { fg = "#6c7086", mods = ["italic"] }
@@ -865,12 +946,18 @@ diff.plus / diff.minus = { ... }                            # diff ファイル�
 | `ui.search_bar.toggle_on` | 検索バーの ON のトグル (`[Aa✓]` / `[.*✓]`、smart で実際に区別しているときの `[Aa~]`) | (ii) | `reverse` | `reverse` | `reverse` | `reverse` |
 | `ui.control_char` | 制御文字・不正バイトの可視記号 (NFR-503) | (i) | `#ffffff` / `#8a3ab9` (6.2) | `ansi.231` / `ansi.91` (7.9) | `bright_white` / `magenta` (4.7) | `reverse` |
 | `ui.whitespace` | 全角スペース・タブの可視化の記号 (FR-508 の v0.1 の範囲、03 §13.2)。背景は付けず、選択・検索一致・現在行の背景をそのまま使う | (iii) | `#808080` / `default` (白 3.9・黒 5.3) | `ansi.244` / `default` (同左) | `bright_black` / `default` | `dim` |
+| `ui.pane.border` | ペインの区切り (`│`) と、フォーカスの無いペインの見出しの残りの `─` の埋め (v0.5 の M30、FR-509。§8.8) | (iii) | `#808080` / `default` (白 3.9・黒 5.3) | `ansi.244` / `default` (同左) | `bright_black` / `default` | `none` (通常属性。`│` と `─` の記号で区別する、04 §12.4) |
+| `ui.pane.bar` | フォーカスの無いペインの見出しの名前と印 (v0.5。読む文字なので淡色にしない) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` (`─` の埋めで区別する) |
+| `ui.pane.bar.active` | フォーカスのあるペインの見出し (v0.5。先頭に `▶`) | (i) | `#e8e8e8` / `#2f3340` (10.3) | `ansi.254` / `ansi.237` (9.0) | `reverse` | `reverse` |
+| `ui.tab_line` | タブラインの地と、アクティブでないタブ (v0.5 の M32、FR-510。§8.8) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` (印の欄の `▶` と反転で区別する) |
+| `ui.tab_line.active` | アクティブなタブ (フォーカスのペインの文書。v0.5。`[` の後ろに `▶`) | (i) | `#e8e8e8` / `#2f3340` (10.3) | `ansi.254` / `ansi.237` (9.0) | `reverse` | `reverse` |
+| `ui.bracket_match` | 対応括弧の強調 (主のカーソルの括弧と対応の括弧の 2 つのセル。v0.5 の M32、FR-308。本文・現在行・選択・検索の一致に重ねる。§8.8) | (ii) | `underline` + `bold` | `underline` + `bold` | `underline` + `bold` | `underline` + `bold` |
 
 - 括弧内の数値はコントラスト比 (組は前景と背景、(iii) は白背景・黒背景に対する比)。16 の段の比は xterm 既定パレット (`black #000000`、`red #cd0000`、`yellow #cdcd00`、`blue #0000ee`、`magenta #cd00cd`、`cyan #00cdcd`、`white #e5e5e5`、`bright_black #7f7f7f`、`bright_yellow #ffff00`、`bright_white #ffffff` 等) で計算した。
 - `ui.cursor_line` を組にしたので、明るい背景の端末では現在行が暗い帯に明るい文字で出る (読める)。帯が強すぎると感じる利用者は `view.cursor_line_highlight = false` (v0.2 で公開) で消せる。mono の段は現在行を強調しない。16 の段を明示値にする版では、16 の段も強調しない (背景色の組が端末の配色とぶつかるため)。現在行の行番号の太字 (`ui.line_number.active`) はどの段でも残る。
-- `ui.status_bar` の 16 の段を明示値にする版では `reverse` にする (その段だけ形 (ii)。`bright_white` / `black` のような組は黒背景の端末で編集面と区別できないため。FR-513 AC-4)。`ui.cursor_line` の 16 の段の `none` も同じく形の例外 (上の箇条)。v0.1 の近似では、近似した前景と背景が同じ番号になったときに反転に置き換える規則 (04 §12.3) で区別を保つ。
-- 意味のあるロール (エラー・警告・情報・選択・検索一致・現在の一致・チョード保留・ボタンのフォーカス) は mono の段でも属性か記号で区別できる (NFR-604 AC-1)。情報メッセージは `ℹ`、警告は `⚠`、エラーは `✖` の記号を常に付ける (04 §8.9)。mono の段では **dim だけで他と区別するロールを作らない** (conhost は dim を描かないため)。行番号・`~`・プレースホルダ・実行できないパレット項目は、通常属性に区切り記号・丸括弧・行頭の `-` を併用する規定に従う (04 §12.4。この規定は提案、04 §18 の OQ-181)。
-- v0.5 以降のロール (`ui.ruler`、`diagnostic.*`、`pane.border*`、`[syntax]`) と v1.L の `virtual_text*`・`diff.*` は、その版で本表に加える。上の TOML の例はユーザーテーマの書式の説明で、値は `default` テーマと同じではない。
+- `ui.status_bar` (と同じ組の `ui.pane.bar.active`・`ui.tab_line.active`) の 16 の段を明示値にする版では `reverse` にする (その段だけ形 (ii)。`bright_white` / `black` のような組は黒背景の端末で編集面と区別できないため。FR-513 AC-4)。`ui.cursor_line` の 16 の段の `none` も同じく形の例外 (上の箇条)。v0.1 の近似では、近似した前景と背景が同じ番号になったときに反転に置き換える規則 (04 §12.3) で区別を保つ。
+- 意味のあるロール (エラー・警告・情報・選択・検索一致・現在の一致・チョード保留・ボタンのフォーカス・フォーカスのあるペインの見出し・アクティブなタブ) は mono の段でも属性か記号で区別できる (NFR-604 AC-1)。情報メッセージは `ℹ`、警告は `⚠`、エラーは `✖` の記号を常に付ける (04 §8.9)。mono の段では **dim だけで他と区別するロールを作らない** (conhost は dim を描かないため)。行番号・`~`・プレースホルダ・実行できないパレット項目は、通常属性に区切り記号・丸括弧・行頭の `-` を併用する規定に従う (04 §12.4。この規定は提案、04 §18 の OQ-181)。
+- v0.5 以降のロール (`ui.ruler`、`diagnostic.*`、`[syntax]`) と v1.L の `virtual_text*`・`diff.*` は、その版で本表に加える (`ui.pane.*` の 3 つは v0.5 の M30 で、`ui.tab_line*` の 2 つは v0.5 の M32 の段 1 で、`ui.bracket_match` は M32 の段 4 で加えた)。上の TOML の例はユーザーテーマの書式の説明で、値は `default` テーマと同じではない。
 
 ### 8.3 解決手順
 
@@ -929,7 +1016,7 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 | `ansi` | `default` の全ロールで、16 の段の値を全段に使う (端末の配色に馴染む。16 色端末・SSH 先向け、04 §12.1 C3) | 端末の既定色 |
 
 - 淡色の (iii) のロール (`#808080`) は、塗った背景に対しても 3.0:1 以上 (暗 4.2、明 3.8)。比は core の `tests/theme_table.rs` で確かめる。
-- **重ねるロールは塗らない** (v0.4 の M26 の (3) で直した): ほかのロールの上に重ねて属性だけを足すロール (**重ねるロール**: `ui.status_bar.chord` (`ui.status_bar` の上)・`ui.line_number.active` (`ui.line_number` の上)・`ui.overlay.match` (`ui.overlay` と `ui.overlay.selected` の上)・`ui.search_bar.toggle_on` (検索バーの地の `ui.overlay` の上)) は、端末の既定色を本文の色に置き換えず、既定色のまま下のロールの色を通す。置き換えると、ステータスバーのチョードや一覧の選択中の行の一致が本文の色になり、下の色を隠す。ほかのロールは単独でも描くので置き換える (`ui.dialog.button.focused` は確認ダイアログで単独に描く)。重ねるロールを足すときは、この一覧と `eve_config::theme` の表に足す。
+- **重ねるロールは塗らない** (v0.4 の M26 の (3) で直した): ほかのロールの上に重ねて属性だけを足すロール (**重ねるロール**: `ui.status_bar.chord` (`ui.status_bar` の上)・`ui.line_number.active` (`ui.line_number` の上)・`ui.overlay.match` (`ui.overlay` と `ui.overlay.selected` の上)・`ui.search_bar.toggle_on` (検索バーの地の `ui.overlay` の上)・`ui.bracket_match` (編集面の本文・現在行・選択・検索の一致の上。v0.5 の M32 の段 4)) は、端末の既定色を本文の色に置き換えず、既定色のまま下のロールの色を通す。置き換えると、ステータスバーのチョードや一覧の選択中の行の一致が本文の色になり、下の色を隠す。ほかのロールは単独でも描くので置き換える (`ui.dialog.button.focused` は確認ダイアログで単独に描く)。重ねるロールを足すときは、この一覧と `eve_config::theme` の表に足す。
 - `theme.background` (確定 (ユーザー回答)、2026-10-30): `default-dark` / `default-light` を選んだときだけ効き、`dark` / `light` でその明暗に替える。`auto` (既定) は名前どおりで、`COLORFGBG` による推定はしない (名前で明暗を明示しているため。OQ-124 の推定は、明暗を名前に含まないテーマを足すときに使う)。`default` と `ansi` は見ない。
 - `theme.name` の値は組込みの 4 つ (v0.4 の M26 で `high-contrast-dark` / `high-contrast-light` を足して 6 つ。§8.7)。テーマファイル (`themes/<name>.toml`) は 4 本目。設定を差し替えると (`config.reload` を含む) その場で替わる。
 
@@ -954,7 +1041,7 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 
 - **テーマ** (OQ-221 の 1): 組込みテーマ `high-contrast-dark` (黒の背景に白の文字) と `high-contrast-light` (白の背景に黒の文字)。どちらも背景を塗るテーマで、`default-dark` / `default-light` と同じく扱う (§8.6 の 3 本目): 色の段では、各ロールの端末の既定色 (`default`) を `ui.text` の色に置き換え (重ねるロールは置き換えず、下のロールの色を通す。§8.6 の 3 本目)、eve-tui は画面全体を `ui.text` で塗ってから描く。無色の段は塗らない。
 - **選び方**: `theme.name` で選ぶ (§5.4)。`theme.background = "dark"` / `"light"` で対の他方へ替わり、`auto` (既定) は名前どおり (OQ-221 の 4。`with_background` に足す)。名前と逆の値 (`high-contrast-dark` に `light`) を書くと逆のテーマになる。OS のハイコントラストの設定からは選ばない (OQ-221 の 5)。別名 (`high-contrast` など) は足さない。テーマが組込みの名前でも `themes/<name>.toml` でもないときは、テーマが無い診断 (`msg.config.theme_not_found`。エラー。テーマは組込みの `default` で描く。04 §15.2) を出す。場所は `theme.name` を書いた設定ファイルとその行 (`--set` で書いたときは `--set`)、`inherits` で書いた名前なら、そのテーマファイルの `inherits` の行。組込みの名前に近い名前 (組込みの名前の接頭辞か、編集距離 2 以下。どちらも大文字小文字を区別しない) なら、候補を診断の対処に入れる (例 本文「テーマ high-contrast がありません」、対処「theme.name を "high-contrast-dark" / "high-contrast-light" にしてください。…」)。
-- **ロール**: `default` と同じ 26 個 (§8.2。ロール名は公開面。M22〜M25 で増えていない)。値は下の 2 つの表が正本で、`xtask check-themes` が読む (セルの文法は §8.2 の凡例と同じ。表の見出しと列は 11 §8.5 で固定する)。256 と 16 の段も明示値で書く (04 §12.3 の近似を使わない)。形の列は truecolor の段の形で、16 の段で属性や形が違うロール (下の (h9) のため) は表の値が正。
+- **ロール**: `default` と同じ 32 個 (§8.2。ロール名は公開面。M22〜M25 で増えていない。v0.5 の M30 で `ui.pane.*` の 3 つを、M32 の段 1 で `ui.tab_line*` の 2 つを、段 4 で `ui.bracket_match` を足した)。値は下の 2 つの表が正本で、`xtask check-themes` が読む (セルの文法は §8.2 の凡例と同じ。表の見出しと列は 11 §8.5 で固定する)。256 と 16 の段も明示値で書く (04 §12.3 の近似を使わない)。形の列は truecolor の段の形で、16 の段で属性や形が違うロール (下の (h9) のため) は表の値が正。
 - **基準** (OQ-221 の 2・3・6。`check-themes` の高コントラスト用の検査、09 §3.5 の (g)。比は WCAG 2.x の相対輝度による比で、256 の段は xterm の 256 色の標準値で計算する):
   - (h1) truecolor と 256 の段で、本文 (`ui.text`) の組が **7.0:1 以上**。
   - (h2) 同じ段で、強調ロール (形 (i)) の組が **7.0:1 以上**。
@@ -1007,6 +1094,12 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 | `ui.search_bar.toggle_on` | 検索バーの ON のトグル | (ii) | `reverse` | `reverse` | `reverse` | `reverse` |
 | `ui.control_char` | 制御文字・不正バイトの可視記号 | (i) | `#000000` / `#e0a8ff` (11.2・11.2) | `ansi.16` / `ansi.183` (11.4・11.4) | `black` / `white` (16.6・16.6) | `reverse` |
 | `ui.whitespace` | 全角スペース・タブの可視化の記号 | (iii) | `#c0c0c0` / `default` (11.5) | `ansi.250` / `default` (11.0) | `cyan` / `default` (10.6) | `bold` |
+| `ui.pane.border` | ペインの区切りと、フォーカスの無いペインの見出しの埋め (v0.5) | (iii) | `#c0c0c0` / `default` (11.5) | `ansi.250` / `default` (11.0) | `cyan` / `default` (10.6) | `none` |
+| `ui.pane.bar` | フォーカスの無いペインの見出しの名前と印 (v0.5) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` |
+| `ui.pane.bar.active` | フォーカスのあるペインの見出し (v0.5。先頭に `▶`) | (i) | `#000000` / `#ffffff` (21.0・21.0) | `ansi.16` / `ansi.231` (21.0・21.0) | `black` / `bright_white` (21.0・21.0) | `reverse` |
+| `ui.tab_line` | タブラインの地と、アクティブでないタブ (v0.5) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` |
+| `ui.tab_line.active` | アクティブなタブ (v0.5。`[` の後ろに `▶`) | (i) | `#000000` / `#ffffff` (21.0・21.0) | `ansi.16` / `ansi.231` (21.0・21.0) | `black` / `bright_white` (21.0・21.0) | `reverse` |
+| `ui.bracket_match` | 対応括弧の強調 (v0.5。重ねるロール) | (ii) | `underline` + `bold` | `underline` + `bold` | `underline` | `underline` + `bold` |
 
 #### 8.7.2 high-contrast-light のロール表
 
@@ -1038,6 +1131,36 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 | `ui.search_bar.toggle_on` | 検索バーの ON のトグル | (ii) | `reverse` | `reverse` | `reverse` | `reverse` |
 | `ui.control_char` | 制御文字・不正バイトの可視記号 | (i) | `#ffffff` / `#6a1b9a` (9.3・9.3) | `ansi.231` / `ansi.54` (11.4・11.4) | `bright_white` / `magenta` (4.6・4.6) | `reverse` |
 | `ui.whitespace` | 全角スペース・タブの可視化の記号 | (iii) | `#404040` / `default` (10.3) | `ansi.238` / `default` (9.7) | `blue` / `default` (9.3) | `bold` |
+| `ui.pane.border` | ペインの区切りと、フォーカスの無いペインの見出しの埋め (v0.5) | (iii) | `#404040` / `default` (10.3) | `ansi.238` / `default` (9.7) | `blue` / `default` (9.3) | `none` |
+| `ui.pane.bar` | フォーカスの無いペインの見出しの名前と印 (v0.5) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` |
+| `ui.pane.bar.active` | フォーカスのあるペインの見出し (v0.5。先頭に `▶`) | (i) | `#ffffff` / `#000000` (21.0・21.0) | `ansi.231` / `ansi.16` (21.0・21.0) | `bright_white` / `black` (21.0・21.0) | `reverse` |
+| `ui.tab_line` | タブラインの地と、アクティブでないタブ (v0.5) | (ii) | `default` / `default` | `default` / `default` | `default` / `default` | `none` |
+| `ui.tab_line.active` | アクティブなタブ (v0.5。`[` の後ろに `▶`) | (i) | `#ffffff` / `#000000` (21.0・21.0) | `ansi.231` / `ansi.16` (21.0・21.0) | `bright_white` / `black` (21.0・21.0) | `reverse` |
+| `ui.bracket_match` | 対応括弧の強調 (v0.5。重ねるロール) | (ii) | `underline` + `bold` | `underline` + `bold` | `underline` | `underline` + `bold` |
+
+### 8.8 v0.5 で足すロール (M30 の仕様の PR、2026-11-21。`ui.pane.*` は M30 の段 2b で、`ui.tab_line*` は M32 の段 1 で §8.2 / §8.7 へ移した。`ui.bracket_match` は M32 の仕様の PR、2026-11-22 で足し、M32 の段 4 で §8.2 / §8.7 へ移した)
+
+複数ペイン (FR-509、M30)・タブライン (FR-510、M32)・対応括弧 (FR-308、M32) で足すロール。**値は案で、実装の PR が §8.2 と §8.7.1 / §8.7.2 の表に行を移し**、`eve_config::theme` の組込みテーマと eve-tui の `theme_table` を同じ PR で直す (§8.2 の表は実装との突合 (`check-themes`、09 §3.5) に使うので、実装より先に行を足すと検査が落ちる。本節の表は `check-themes` が読まない)。**複数ペインの 3 つ (`ui.pane.border`・`ui.pane.bar`・`ui.pane.bar.active`) は M30 の段 2b (FR-509 の PR) で §8.2 と §8.7.1 / §8.7.2 の表に移した** (値は下の表のまま。下の表の 3 行は移した記録として残す)。**タブラインの 2 つ (`ui.tab_line`・`ui.tab_line.active`) は M32 の段 1 (03 §4.7.2、FR-510 の PR) で §8.2 と §8.7.1 / §8.7.2 の表に移した** (値は下の表のまま。`check-themes` の意味のあるロールに `ui.tab_line.active` を足した)。**対応括弧の `ui.bracket_match` は M32 の段 4 (03 §4.7.2、FR-308 の PR) で §8.2 と §8.7.1 / §8.7.2 の表に移し、§8.6 の重ねるロールの一覧と `eve_config::theme::LAYERED_ROLES`・`check-themes` の (h9) の下のロールの一覧 (本文・現在行・選択・検索の一致・現在の一致) に足した** (値は下の表のまま)。`default-dark` / `default-light` / `ansi` は §8.6 の 3 本目の規則で `default` から作る。値は既存のロールの値を流用し、比は流用元と同じ (括弧内)。`ui.bracket_match` のほかは重ねるロール (§8.6) ではない。**`ui.bracket_match` は重ねるロール** (本文・選択・現在行・検索の一致の上に属性だけを足す。移すときに §8.6 の重ねるロールの一覧と `eve_config::theme` の表に足す)。
+
+- **使い方** (03 §9.9 の PANE-10 / PANE-12、04 §3.4 / §9): ペインの見出しは、フォーカスのペインを `ui.pane.bar.active` (ステータスバーと同じ組。無色の段は反転。先頭に `▶`、ASCII の縮退では `>`) で、ほかのペインを `ui.pane.bar` (名前と印は本文と同じ色。残りの `─` の埋め (ASCII の縮退では `-`) は `ui.pane.border`) で描く。無色の段と ASCII の縮退の組 (最も区別しにくい組) でも「反転の行」と「`-` で埋めた行」で区別できる (FR-509 AC-1)。区切り (`│`、ASCII は `|`) は `ui.pane.border`。タブラインは、アクティブなタブを `ui.tab_line.active`、ほかを `ui.tab_line` で描き、省いた側の `‹` `›` は `ui.scroll_marker` (03 §9.9 の PANE-12 (e))。対応括弧は、主のカーソルの括弧と対応の括弧の 2 つのセルに `ui.bracket_match` (太字 + 下線。無色の段も同じ) を重ねる (03 §5.7 の BRK-5、04 §9)。
+- **既知の制約** (`ui.bracket_match`。M32 の段 4、PR #622 のレビュー): 属性 (`underline` + `bold`) を足すだけなので、同じ属性を既に持つセルの上では強調が見えない。(1) 現在の一致 (`ui.search.current` は全テーマで `underline` + `bold`) の中の括弧、(2) 高コントラストのテーマの 16 の段 (`ui.bracket_match` は (h9) のため `underline` だけ) のふつうの一致 (`ui.search.match` は `underline`) の中の括弧。値は変えずに既知の制約とし、手での確認 (docs/compat/checklist.md の K1) で確かめる。下線の色 (`underline_color`) や前景色を持たせる案は、テーマの値の変更なので後の版で検討する (03 §4.7.6)。
+- `check-themes` に掛かる点: (i) の 2 つは 4.5:1 (高コントラストは (h2) の 7.0:1 と (h4) の 3.0:1)、(iii) の `ui.pane.border` は白・黒の背景に 3.0:1 (高コントラストは (h3) と (h10))。16 の段で `bold` を使わない ((h9))。`ui.pane.bar.active` と `ui.tab_line.active` は意味のあるロール (フォーカス・アクティブを示す) なので、mono の段を `none` にしない (§8.2 の表の下の箇条、NFR-604 AC-1)。`ui.pane.bar` の mono が `none` なのは、`─` の埋めで区別するため (04 §12.4 と同じ考え)。
+
+| 足すロール | 用途 | 形 | テーマ | truecolor (fg / bg) | 256 (fg / bg) | 16 (fg / bg) | mono | 流用元 |
+|---|---|---|---|---|---|---|---|---|
+| `ui.pane.border` | ペインの区切り (`│`) | (iii) | `default` | `#808080` / `default` (白 3.9・黒 5.3) | `ansi.244` / `default` | `bright_black` / `default` | `none` | `ui.line_number` |
+| | | | `high-contrast-dark` | `#c0c0c0` / `default` (11.5) | `ansi.250` / `default` (11.0) | `cyan` / `default` (10.6) | `none` | 同上 |
+| | | | `high-contrast-light` | `#404040` / `default` (10.3) | `ansi.238` / `default` (9.7) | `blue` / `default` (9.3) | `none` | 同上 |
+| `ui.pane.bar` | フォーカスの無いペインの見出しの名前と印 (読む文字なので淡色にしない。残りの `─` の埋めは `ui.pane.border`) | (ii) | 3 つとも | `default` / `default` | `default` / `default` | `default` / `default` | `none` (`─` の埋めで区別する) | `ui.hint_bar` |
+| `ui.pane.bar.active` | フォーカスのあるペインの見出し | (i) | `default` | `#e8e8e8` / `#2f3340` (10.3) | `ansi.254` / `ansi.237` (9.0) | `reverse` (形 (ii)。`ui.status_bar` と同じ例外) | `reverse` | `ui.status_bar` |
+| | | | `high-contrast-dark` | `#000000` / `#ffffff` (21.0・21.0) | `ansi.16` / `ansi.231` (21.0・21.0) | `black` / `bright_white` (21.0・21.0) | `reverse` | 同上 |
+| | | | `high-contrast-light` | `#ffffff` / `#000000` (21.0・21.0) | `ansi.231` / `ansi.16` (21.0・21.0) | `bright_white` / `black` (21.0・21.0) | `reverse` | 同上 |
+| `ui.tab_line` | タブラインの地と、アクティブでないタブ (FR-510、M32) | (ii) | 3 つとも | `default` / `default` | `default` / `default` | `default` / `default` | `none` | `ui.hint_bar` |
+| `ui.tab_line.active` | アクティブなタブ (フォーカスのペインの文書。FR-510、M32) | (i) | 3 つとも | `ui.pane.bar.active` と同じ | 同左 | 同左 | `reverse` | `ui.status_bar` |
+| `ui.bracket_match` | 対応括弧の強調 (主のカーソルの括弧と対応の括弧。FR-308、M32。重ねるロール) | (ii) | `default` | `underline` + `bold` | `underline` + `bold` | `underline` + `bold` | `underline` + `bold` | `ui.overlay.match` |
+| | | | `high-contrast-dark` / `high-contrast-light` | `underline` + `bold` | `underline` + `bold` | `underline` ((h9)。16 の段で `bold` を使わない) | `underline` + `bold` | 同上 |
+
+- フォーカスのあるペインの見出しが一番下のペインにあると、すぐ下のステータスバーと同じ組の 2 行が続く。中身 (見出しは文書名と印だけ、ステータスバーは位置・文字コードなどを右に持つ) で見分ける。目で確かめるとき (09 §8.2 の互換の行) に見にくければ、見出しの組を変える (基準は満たしたまま)。
 
 ---
 
@@ -1045,7 +1168,7 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 
 ### 9.1 言語定義の書式
 
-組込み定義 (バイナリ内 TOML、`evoeditor --dump-languages` で出力可) をユーザー層・ワークスペース層が `name` キーで併合する (§3.3)。
+組込み定義 (バイナリ内 TOML、`evoeditor --dump-languages` で出力可) をユーザー層・ワークスペース層が `name` キーで併合する (§3.3)。**v0.5 の M33 で読む項目・組込みの持ち方・ファイル・誤りの扱いは §9.6** (下の例の項目のうち v0.5 で効くのは判定の項目と `indent`・`comment.line` だけで、ほかは「このバージョンでは未対応」の情報診断。組込みの定義は TOML ではなく静的な表で持つ)。**v0.5 の M34 で `auto_pairs` (FR-210) と、保存時の変換の `trim_trailing_whitespace_on_save`・`insert_final_newline_on_save` (FR-216) を足す** (§9.6 の LANG-3)。
 
 ```toml
 [[language]]
@@ -1055,9 +1178,11 @@ file_types      = ["rs"]                         # 拡張子 (ドットなし)
 file_names      = []                             # 完全一致ファイル名 (例 "Makefile", "Dockerfile")
 file_globs      = []                             # glob (例 "*.d.ts", ".github/**/*.yml")
 first_line      = ""                             # 先頭行の正規表現 (shebang 等。例 "^#!.*\\b(ba|z)?sh\\b")
-indent          = { unit = "space", width = 4 }  # editor.* を上書き
+indent          = { unit = "space", width = 4 }  # editor.* を上書き (v0.5 の M33 で tab_width も書ける、§9.6)
 comment         = { line = "//", block = ["/*", "*/"] }
-auto_pairs      = { "(" = ")", "[" = "]", "{" = "}", '"' = '"' }
+auto_pairs      = { "(" = ")", "[" = "]", "{" = "}", '"' = '"' }   # v0.5 の M34 (FR-210)。表ごと既定の組を置き換える
+trim_trailing_whitespace_on_save = true          # v0.5 の M34 (FR-216)。editor.* の同じ名前のキーを上書き
+insert_final_newline_on_save     = true          # v0.5 の M34 (FR-216)
 word_separators = ""                             # 空なら editor.word_separators
 grammar         = "rust"                         # tree-sitter 文法名 (v0.6)。省略時 name
 highlight_query = "builtin"                      # "builtin" | ファイルパス (ユーザー層 queries/rust/highlights.scm)
@@ -1070,7 +1195,7 @@ max_line_length  = 100                           # ruler に反映 (EditorConfig
 
 | 項目 | 安全性 | 層 | 備考 |
 |---|---|---|---|
-| `file_types` / `file_names` / `file_globs` / `first_line` / `indent` / `comment` / `auto_pairs` / `word_separators` / `max_line_length` / `format_on_save` | **安全** (データのみ) | 全層 | `first_line` の正規表現は `regex` crate (線形時間) で、長さ上限 256、先頭 1 KB にのみ適用 |
+| `file_types` / `file_names` / `file_globs` / `first_line` / `indent` / `comment` / `auto_pairs` / `trim_trailing_whitespace_on_save` / `insert_final_newline_on_save` / `word_separators` / `max_line_length` / `format_on_save` | **安全** (データのみ) | 全層 | `first_line` の正規表現は `regex` crate (線形時間) で、長さ上限 256、先頭 1 KB にのみ適用 |
 | `grammar` / `highlight_query` | 準安全 | ユーザー層以上 (ワークスペースのクエリファイルは信頼後) | クエリは tree-sitter が解釈するデータだが、複雑なクエリは性能攻撃になり得るため信頼を要する |
 | `language_servers` / `formatter` (名前の参照) | 安全 (参照のみ) | 全層 | 参照先の **定義** (コマンド行) が危険項目 |
 | `[language-server.<name>]` / `[formatter.<name>]` の `command` / `args` / `env` | **危険** (プロセス起動) | ユーザー層以上。ワークスペース層は **信頼後のみ** (NFR-502) | §12.3 |
@@ -1082,28 +1207,30 @@ max_line_length  = 100                           # ruler に反映 (EditorConfig
 3. `first_line` (shebang 等)。ファイル先頭 1 KB にのみ適用
 4. 一致なし → `plain` (プレーンテキスト。ハイライトなし)
 
+照らし方の細目 (大文字小文字・glob の基準・判定の時期) は §9.6 の LANG-5〜LANG-7 (v0.5 の M33)。
+
 **モードライン (`# vim: ft=python`, `-*- mode: python -*-`) は読まない** (v0.1/v0.4)。言語名だけなら無害に見えるが「ファイル内容が設定を変える」経路を 1 つも作らない原則 (NFR-502) を優先する。「ファイルタイプ名のみ、許可リスト内」に限った対応は未決 (§20 OQ-96)。巨大ファイル (FR-123) では言語判定は行うが文法・LSP は起動しない (`doc.large`)。
 
 ### 9.3 初期対応言語 (FR-802 の確定)
 
-| 言語 ID | 拡張子 / 名前 (抜粋) | 文法同梱 (v0.6) | LSP 既定 (v1.L、定義のみ同梱。実行は信頼後) |
-|---|---|---|---|
-| `plain` | 既定 | — | — |
-| `rust` | rs | 静的 | rust-analyzer |
-| `markdown` | md, markdown | 静的 (+ inline) | — |
-| `toml` | toml, Cargo.lock | 静的 | taplo (任意) |
-| `json` | json, jsonc, json5 (別 ID `jsonc`) | 静的 | — |
-| `yaml` | yml, yaml | 静的 | yaml-language-server (任意) |
-| `python` | py, pyi; shebang python | 静的 | pyright / pylsp (任意) |
-| `javascript` / `typescript` / `tsx` / `jsx` | js, mjs, cjs / ts, mts / tsx / jsx | 静的 (typescript は大きい → OQ-22) | typescript-language-server |
-| `c` / `cpp` | c, h / cc, cpp, cxx, hpp, hh | 静的 | clangd |
-| `go` | go | 静的 | gopls |
-| `bash` | sh, bash, zsh (別 ID `zsh` は bash 文法で代替); shebang | 静的 | bash-language-server (任意) |
-| `html` / `css` | html, htm / css | 静的 (v0.6 Should) | — |
-| `diff` / `gitcommit` / `gitrebase` | patch, diff / COMMIT_EDITMSG / git-rebase-todo | 静的 (小) | — |
-| `ini` / `dockerfile` / `make` | ini, cfg, .editorconfig / Dockerfile / Makefile | 静的 (小) | — |
+| 言語 ID | 拡張子 / 名前 (抜粋) | 文法同梱 (v0.6) | LSP 既定 (v1.L、定義のみ同梱。実行は信頼後) | 行コメント (v0.5 の M33、`comment.line`) | 字下げ (v0.5 の M33、`indent.unit`。— は持たない) |
+|---|---|---|---|---|---|
+| `plain` | 既定 | — | — | — | — |
+| `rust` | rs | 静的 | rust-analyzer | `//` | — |
+| `markdown` | md, markdown | 静的 (+ inline) | — | — | — |
+| `toml` | toml, Cargo.lock | 静的 | taplo (任意) | `#` | — |
+| `json` | json, jsonc, json5 (別 ID `jsonc`) | 静的 | — | — / `//` (`jsonc`) | — |
+| `yaml` | yml, yaml | 静的 | yaml-language-server (任意) | `#` | — |
+| `python` | py, pyi; shebang python | 静的 | pyright / pylsp (任意) | `#` | — |
+| `javascript` / `typescript` / `tsx` / `jsx` | js, mjs, cjs / ts, mts / tsx / jsx | 静的 (typescript は大きい → OQ-22) | typescript-language-server | `//` | — |
+| `c` / `cpp` | c, h / cc, cpp, cxx, hpp, hh | 静的 | clangd | `//` | — |
+| `go` | go | 静的 | gopls | `//` | `tab` (gofmt) |
+| `bash` | sh, bash, zsh (別 ID `zsh` は bash 文法で代替); shebang | 静的 | bash-language-server (任意) | `#` | — |
+| `html` / `css` | html, htm / css | 静的 (v0.6 Should) | — | — | — |
+| `diff` / `gitcommit` / `gitrebase` | patch, diff / COMMIT_EDITMSG / git-rebase-todo | 静的 (小) | — | — / `#` / `#` | — |
+| `ini` / `dockerfile` / `make` | ini, cfg, .editorconfig / Dockerfile / Makefile | 静的 (小) | — | `;` / `#` / `#` | — / — / `tab` (make のレシピ) |
 
-`gitcommit` / `gitrebase` / `diff` は `$GIT_EDITOR` 利用 (U1、§18.6) のための追加。合計 20 文法前後で NFR-205 (v0.6 30 MB) に収まるかは [OQ-22](10-decisions.md#oq-22-tree-sitter-文法の同梱方式) と v0.6 の計測で判断し、超える場合は `typescript` / `cpp` を外部ロード候補にする。
+v0.5 の M33 の組込みの言語定義の正本 (1 行 1 言語・判定の項目の全部) は §9.6.1 で、この表はその要約。`gitcommit` / `gitrebase` / `diff` は `$GIT_EDITOR` 利用 (U1、§18.6) のための追加。合計 20 文法前後で NFR-205 (v0.6 30 MB) に収まるかは [OQ-22](10-decisions.md#oq-22-tree-sitter-文法の同梱方式) と v0.6 の計測で判断し、超える場合は `typescript` / `cpp` を外部ロード候補にする。
 
 ### 9.4 言語サーバ定義 (書式。意味・プロトコルは eve-lsp)
 
@@ -1133,36 +1260,135 @@ timeout_ms = 5000
 
 実行は `ProcessRunner` Port ([02 §4.4](02-architecture.md#44-ports-core-が定義し外側が実装する-trait)) 経由で、FR-709 どおり **実行前にユーザー確認** (ワークスペースごと・コマンドごとに「今後確認しない」を選べる。信頼済みワークスペースではこの選択を記憶)。確認文言には §9.4 と同じ「プロジェクト内のコードを実行する可能性」の注意と、解決済みの絶対パスを含める。**`format_on_save = true` は未信頼ワークスペースでは無効** (: ワークスペース層の `[[language]]` は安全項目だが、保存のたびにユーザー定義フォーマッタを起動する組合せは信頼後のみ。未信頼時は情報診断)。結果は差分 (ChangeSet) に変換し `Transaction(Origin::Command("lang.format"))` として 1 Undo 単位で適用。終了コード非 0 または標準出力が空の場合は適用しない (フォーマッタ失敗で文書を空にしない、v0.1)。
 
+### 9.6 言語定義の仕組み (v0.5 の M33。FR-704)
+
+v0.5 の M33 の段 2 (§12.6.2) で入れる。受入基準は 01 §5.5 の FR-704。言語の判定と、言語ごとの字下げ (§3.6 の文書ごとのキー) と、行コメントの記号 (FR-209、03 §15.6) に使う。構文の色付け (v0.6)・LSP (v1.L)・フォーマッタ (v0.6 以降) の項目は書式だけで、v0.5 では使わない。
+
+| ID | 規則 |
+|---|---|
+| LANG-1 | **組込みの定義**: eve-config の静的な表 (Rust の定数の配列) で持ち、起動時に TOML を解析しない (BM-102a と同じ理由)。中身は下の §9.6.1 の表 (1 行 1 言語) が正本で (§9.3 はその要約)、表との一致は eve-core の試験が `eve-docs-tables` で §9.6.1 を読んで確かめる (`config_reserved` と同じ形。eve-config は `eve-docs-tables` に依存しないので eve-core に置く)。どの 2 つの組込みの言語も、同じ `file_names`・`file_types` を持たない (試験で確かめる)。`--dump-languages` (§18.3) は、組込みの表にユーザー層の定義を重ねた結果を `[[language]]` の TOML で出す (`--no-config` なら組込みだけ。ワークスペース層は含めない) |
+| LANG-2 | **読むファイル** (シンボリックリンクの `languages/*.toml` も読む。ユーザー層は所有者の検査を掛けない信頼した層なので、OWN-6 の「辿らない」は掛けない): ユーザー層は `config.toml` (と `--config` のファイル) の `[[language]]` と `<config_dir>/languages/*.toml` (名前の順。1 つのファイルに `[[language]]` を幾つ書いてもよく、ファイル名と言語の名前は結び付けない。拡張子が `.toml` でないもの・ディレクトリは読まない。256 ファイル・1 ファイル 256 KiB まで。超えた分は読まずに 1 件の警告。壊れたシンボリックリンクと読む前に消えたファイルは読み飛ばし、`languages/` 自体を読めない (権限など) ときは 1 件の警告にしてほかの設定を使う (FR-703))。ワークスペース層は `.eve/config.toml` の `[[language]]` だけ (§12.5)。`.eve/languages/` は v0.5 では読まない (ディレクトリがあれば「このバージョンでは未対応」の情報診断を 1 件)。`languages/` は起動時に `io` のジョブ (`ReadLanguages`、02 §9.3) で読み、起動時のパスを開くジョブより前に積む (`io` は直列なので、起動時の文書は定義が届いた後に開き終わる)。`config.reload` でも読み直す (§6)。v0.4 までの §3.2 の「起動時は索引 (拡張子表) のみ、本体は該当言語の文書を開いたとき (遅延)」は採らない (索引を作るにも各ファイルを読んで解析する必要があり、遅延で減る費用が無い)。`--check-config` は `languages/*.toml` と `config.toml` の `[[language]]` も検査し、診断をファイル名・行で出す (FR-704 AC-2) |
+| LANG-3 | **v0.5 で効く項目**: `name` (必須。`[a-z][a-z0-9_+-]*` で 32 バイトまで。`plain` (判定の行き先) と `auto` (`lang.set` の「自動で判定」の値) は定義できない。違反はその定義を使わずに警告)、`display_name` (64 文字まで。無ければ `name`)、`file_types` (拡張子。先頭の `.` は書かない (書くと当たらないので警告する。値は書いたとおり)。`d.ts` のように `.` を含んでよい)・`file_names` (ファイル名そのもの)・`file_globs` (§10.3 の EC-4 の glob)・`first_line` (正規表現。256 バイトまで。`regex` crate で、大きさの上限を付けて組む。組めなければその項目を使わずに警告)。配列はそれぞれ 64 要素・1 要素 256 バイトまで。1 つの層の定義 (`[[language]]`) は合わせて 256 個まで (重ねる順で超えた分は使わず、1 件警告する)。`indent = { unit = "tab" | "space", width = 1..16, tab_width = 1..16 }` (どれも省ける。省いたものは §3.6 の下の段の値。`tab_width` は v0.4 までの §9.1 の書式に無く、M33 で足した (Makefile のタブの表示の幅を言語ごとに変えられるように))。`comment = { line = "<記号>" }` (`line` は 1〜16 バイトで、空白・制御文字を含まない。違反は項目を使わずに警告)。組込みの定義の `indent` は、形式が字下げを決めている言語 (`go`・`make` の `tab`) だけが持つ (§3.6 の LAYER-2)。**v0.5 の M34 で足す項目** (M34 の仕様の PR、2026-11-24。各段の PR から読む、03 §15.9.2): `auto_pairs` (FR-210、段 4。開き字 → 閉じ字の表。キーと値はどちらも 1 つのコードポイントの 1 書記素で、空白・制御文字・不正バイトのエスケープ文字・前の文字に付く文字 (結合文字・ZWJ など。単独では打った書記素にならない。段 4 のレビューで足した) でないもの。16 組まで。`o == c` は引用符。違反はその項目を使わずに警告し、下の層の値を使う。**層を重ねるときは表ごと置き換える** (キーごとに重ねない。`auto_pairs = {}` でその言語の自動閉じを止められる。03 §15.7 の APR-1)。組込みの定義は持たない)、`trim_trailing_whitespace_on_save` / `insert_final_newline_on_save` (FR-216、段 3。bool。§3.6 の文書ごとのキーの (3)(4)(7) の段。組込みの定義は `markdown` と `diff` だけが `trim_trailing_whitespace_on_save = false` を持つ (行末の 2 つの空白が改行の意味を持つ・パッチの文脈の行が空白 1 つになるため。§9.6.1 の表)) |
+| LANG-4 | **v0.5 で効かない項目**: `comment.block`・`word_separators`・`grammar`・`highlight_query` (v0.6)・`language_servers`・`roots` (v1.L)・`formatter`・`format_on_save` (v0.6 以降)・`max_line_length` (`view.rulers` と一緒) は、書いても起動を妨げず、項目ごとに「このバージョンでは未対応」の情報診断 (§4.3。件数に数えない) にして使わない (FR-704 AC-2。`auto_pairs` (FR-210) は M34 の段 4 で LANG-3 へ移し、この診断から外した)。表に無いキーは未知のキーの警告 (綴りの候補を出す)。値の型・範囲の誤りはその項目だけを使わずに警告し、下の層の値を使う (FR-703) |
+| LANG-5 | **併合**: 同じ `name` の定義は、層の順 (組込み → ユーザー層 (`config.toml` → `--config` → `languages/*.toml` の名前の順) → ワークスペース層) に項目ごとに重ねる (§3.3。配列は置換で、`file_types+ = ["foo"]` は追加)。ユーザー層の `name = "rust"` は組込みの `rust` の `indent` だけを替えられる |
+| LANG-6 | **照らし方**: (a) `file_names` はファイル名全体、`file_types` はファイル名の末尾の `.<型>` (`.` で始まる名前の先頭の `.` は拡張子の区切りに数えない。`.bashrc` は `file_names` で当てる) と比べ、どちらも **ASCII の大文字小文字を区別しない** (Windows の `MAIN.RS` と Linux の `Makefile` / `makefile` を同じに扱う。誤っても字下げとコメントの記号が違うだけ)。複数の `file_types` が当たれば長いほう (`d.ts` が `ts` に勝つ)。(b) `file_globs` は、`/` を含む glob はワークスペースのルートからの相対パス (区切りは `/`。ルートの外のファイルには当てない) に、含まない glob はファイル名に当て、ASCII の大文字小文字を区別しない。(c) `first_line` は、文書の本文の最初の行 (先頭から 1 KiB までの、最初の改行の前) に当てる。(d) §9.2 の各段で、より強い層の定義が勝ち、同じ層で 2 つ以上が当たれば後の定義が勝って警告 (`msg.language.ambiguous`。同じ組について 1 回) を出す |
+| LANG-7 | **判定の時期**: 開く (読込の完了。標準入力の文書は名前が無いので `first_line` だけ)・名前を付けて保存でパスが変わったとき (明示の指定が無ければ判定し直す)・`lang.set` で `auto` を選んだとき。再読込 (`file.reload`・外部変更の再読込) と `config.reload` では判定し直さない (§6 の「新規文書から」)。ただし **ワークスペース層が起動の後に届いたとき** (§12.5 の WSC-3) は、明示の指定の無い文書の言語を判定し直す (ワークスペース層の `[[language]]` と、ルートからの相対パスの `file_globs` が、起動時に開いた文書にも効くように。起動時に開いた文書と後で開いた文書で言語が変わらない)。無題の文書は `plain`。判定は主スレッドで行う (定義の数 × 名前の比較と、最初の 1 KiB への正規表現。組んだ正規表現と glob は定義を読んだときに 1 回だけ作る)。開くジョブの結果が定義 (`ReadLanguages`) より先に届いたとき (LANG-2 の順なので起きない想定) は、定義が届いて `first_line` の正規表現を組み終えたとき (`PrecompileLanguages` の結果が届いたとき) に判定し直す (主スレッドで組まない。M33 の段 5 の再レビュー) |
+| LANG-8 | **`lang.set`** (ID は §11.6 の M33 の表): 引数 `language` (列挙。定義のある言語 ID と `auto`。パレットでは一覧で尋ね、`display_name` と ID を並べ、今の言語に印を付ける。先頭は `auto` (「自動で判定」)) で、フォーカスの文書の言語を明示して替える。明示の指定は文書を閉じるまで保つ (名前を付けて保存でも保つ。ディスクには書かない)。`auto` は明示の指定を外し、今の定義で判定し直す (07 §6 の v0.4 までの `lang.redetect` の役目。`lang.redetect` は予約のまま)。替えたら文書ごとのキーを決め直し (§3.6 の LAYER-3)、`info.lang.changed` (`{language}`) を出す。読み取り専用の文書でも使える (本文を変えない)。Undo の履歴に残らない |
+| LANG-9 | **見せ方**: `when` の `doc.language` (§7.3) に言語 ID を入れる。ステータスバーに言語を出さない (v0.5。04 §8.7 の項目と幅の割り振り、全画面のゴールデンを変えない。今の言語は `lang.set` の一覧の印と `config.show` の見出しで分かる) |
+
+**M33 の段 2 で決めた細目** (実装の PR。退けた案は PR の本文):
+
+| 点 | 決めたこと |
+|---|---|
+| 診断のキー | 定義の中の誤りの `{item}` は `language.<項目>` (`language.indent.width`・`language.file_types` など。言語の名前を含めない。場所は書いた行で示す)。綴りの候補は定義の中のキー (`language.indent` の中なら `unit`・`width`・`tab_width`) から探す。既定値を持たないので、型・範囲・許容値の誤りは「既定値 … を使います」の無い文言 (`msg.config.*_no_default`。範囲は新しい `msg.config.out_of_range_no_default`) |
+| `name` | 無ければ `msg.language.missing_name` (警告。その定義を使わない)。型の誤りは型の警告だけで、その定義を使わない |
+| 上限の超過 | `display_name` の 64 文字・`first_line` と配列の要素の 256 バイト・配列の 64 個を超えたら、その項目を使わずに `msg.language.too_long` (警告)。`comment.line` の誤りは `msg.language.bad_comment`、`first_line` の正規表現を組めないときは `msg.language.bad_first_line` (`{reason}` は `regex` の説明の最後の行)、`file_globs` の glob が §10.3 の EC-4 の資源の上限を超えたら、その glob だけを使わずに `msg.language.bad_glob` |
+| `languages/` のファイル | 拡張子は小文字の `.toml` だけ (`.TOML` は読まない。OS で読むファイルが変わらない)。256 ファイルを超えた分は `languages/` の名前で `msg.language.too_many_files` を 1 件、256 KiB を超えるファイルはそのファイルの名前で `msg.language.file_too_large` を 1 件 (どちらも警告)。メタデータを読めない・UTF-8 でないファイルは、設定ファイルと同じくエラーの構文の診断にしてそのファイルを使わない。ほかの表 (`[editor]` や条件付きセクション) は未知のキーの警告。ディレクトリの列挙で通常のファイルとその大きさが分かるとき (Windows) は、項目ごとの `stat` をしない (起動時の文書を開くジョブを待たせる時間を減らす) |
+| 正規表現を組む所 | (M33 の段 5 の再レビューで足した: 起動の後にワークスペース層の言語定義が届いた契機の `ReadLanguages` は、すぐ判定し直すので、ジョブの中で正規表現まで組む。起動時の読込で判定し直すのは、`PrecompileLanguages` の結果が届いた後にする (主スレッドに渡すどの結果でも組まない)) `first_line` の正規表現は `ReadLanguages` では組まず、その結果が届いたときに積む io のジョブ (`PrecompileLanguages`。起動時は起動時のパスを開くジョブの後ろになる) と `--check-config` で組む (主スレッドで組まない、02 §12.1 の eve-config の禁止事項)。組めない値の警告 (`msg.language.bad_first_line`) はこのジョブの結果で出し、その値は使わずに下の層の値を使う。`ReadLanguages` で組むと、組む時間 (開発機の release で、組込みの 4 つで約 0.4 ms、`languages/` の 20 ファイル・60 個で約 3〜5 ms) だけ起動時の文書の読込が遅れる (BM-102a)。組込みの正規表現はプロセスで 1 回だけ組んで共有する。ジョブより先に判定で要ったとき (名前・glob・拡張子で決まらない起動時の文書と、起動時の `PrecompileLanguages` の結果より先にワークスペースのルートが決まって、そうした文書を判定し直すとき (03 §12.7.1) のユーザー層の正規表現) は、使うときに 1 回だけ組む。`first_line` は、名前・glob・拡張子 (§9.2 の段) で決まらなかったときだけ照らす (段は先頭から順に決まるので結果は同じで、名前で決まる文書で正規表現を組まない)。起動時の 1 回のほか (`config.reload`・ワークスペース層が届いた契機) の `ReadLanguages` は、ジョブの中で正規表現まで組んでから集まりを差し替える (M33 の段 5 の再々レビュー)。`^` で始まる正規表現は行頭に要る文字列 (組込みはどれも `#!`) を前もって取り出し、それで始まらない行には正規表現を当てない (組まない。ふつうのテキストのファイルで組む時間を使わない) |
+| 起動時のジョブ | Host が設定の読込元を渡したとき (bin はいつも渡す。`--no-config` では `languages/` を読まず、組込みの正規表現を組むだけ) か、設定ファイルに `[[language]]` があるときに積む。読込元を渡さない試験の起動はジョブを積まない (組込みの定義のまま) |
+| 判定の段の中の順 | `file_types` は長い拡張子が先に勝ち、同じ長さなら強い層、同じ層なら後の定義 (警告)。`file_names`・`file_globs`・`first_line` は強い層、同じ層なら後の定義 (警告)。警告の場所は使う定義の、当たった名前を書いた行で、`{file}` は文書のファイル名。同じ組の警告は定義を読み直すまで 1 回 |
+| ルートが決まったとき | ワークスペースのルート (03 §12.7.1) が決まったら、明示の指定の無い文書の言語を判定し直す (`/` を含む `file_globs` がルートからの相対パスに当たるので、起動時に開いた文書と後で開いた文書で言語が変わらないように。LANG-7 の「ワークスペース層が届いたとき」は段 5) |
+| `lang.set` の一覧 | パレットの一覧 (`overlay.active` は `palette`。引数を尋ねるパレットの段と同じ) で、行は `auto` (`ui.lang_set.auto`)・`plain`・定義のある言語 (組込みの表の順、ユーザー層で足した順)。本文は `display_name`、右の列は ID で、今の言語の行は `ui.lang_set.current` (`go (今の言語)`)。`plain` も選べる (言語を外す)。定義の無い ID を引数で渡したときは替えない (実行できないコマンドの扱い) |
+| `info.lang.changed` の `{language}` | `display_name (ID)` (`Go (go)`。表示の名前が ID と同じなら ID だけ) |
+| glob | §10.3 の EC-4 の glob を eve-config に置き (`glob.rs`。`*`・`**`・`?`・`[...]`・`{a,b}`・`{n1..n2}`・`\`、資源の上限)、言語の判定では ASCII の大文字小文字を区別しない (LANG-6)。ほかの実装と意図して違う所 (`[a/]` は集合のまま・`[/]a` は区切りに数えない・`{1..3}5` は `25` に当たらない) と、`/**/` を 0 個のディレクトリにする条件 (星がちょうど 2 つ・前の `/` が逃がしでない) は EC-4 に書いた。段 6 の `.editorconfig` は同じ部品を区別する設定で使い、fuzz (`fuzz_editorconfig`) を足す |
+| `+` の付いたキー | `file_types+` などは TOML のキーに `+` を書けないので、引用符で囲む (`"file_types+" = ["inc"]`)。同じ定義に置換と追加の両方を書いたら、置換してから追加する |
+
+#### 9.6.1 組込みの言語定義の表 (v0.5 の M33。LANG-1 の正本)
+
+1 行 1 言語。各列の値はバッククォートで囲み、`, ` で区切る (段 2 の試験が `eve-docs-tables` で読む)。`—` は無い。`display_name` は ID の表示の名前 (§9.3 の表の名前)。`first_line` は §9.6 の LANG-3 の正規表現。§9.3 の表はこの表の要約で、食い違ったらこの表を正とする。最後の列 `trim_trailing_whitespace_on_save` は v0.5 の M34 で足した (FR-216。段 3 の PR で組込みの表と試験に足した)。
+
+| ID | display_name | file_types | file_names | first_line | comment.line | indent.unit | trim_trailing_whitespace_on_save |
+|---|---|---|---|---|---|---|---|
+| `rust` | `Rust` | `rs` | — | — | `//` | — | — |
+| `markdown` | `Markdown` | `md`, `markdown` | — | — | — | — | `false` |
+| `toml` | `TOML` | `toml` | `Cargo.lock` | — | `#` | — | — |
+| `json` | `JSON` | `json` | — | — | — | — | — |
+| `jsonc` | `JSON with Comments` | `jsonc`, `json5` | — | — | `//` | — | — |
+| `yaml` | `YAML` | `yml`, `yaml` | — | — | `#` | — | — |
+| `python` | `Python` | `py`, `pyi` | — | `^#!.*\bpython[0-9.]*\b` | `#` | — | — |
+| `javascript` | `JavaScript` | `js`, `mjs`, `cjs` | — | `^#!.*\bnode\b` | `//` | — | — |
+| `typescript` | `TypeScript` | `ts`, `mts`, `cts` | — | — | `//` | — | — |
+| `tsx` | `TSX` | `tsx` | — | — | `//` | — | — |
+| `jsx` | `JSX` | `jsx` | — | — | `//` | — | — |
+| `c` | `C` | `c`, `h` | — | — | `//` | — | — |
+| `cpp` | `C++` | `cc`, `cpp`, `cxx`, `hpp`, `hh`, `hxx` | — | — | `//` | — | — |
+| `go` | `Go` | `go` | — | — | `//` | `tab` | — |
+| `bash` | `Bash` | `sh`, `bash` | `.bashrc`, `.bash_profile`, `.profile` | `^#!.*\b(ba)?sh\b` | `#` | — | — |
+| `zsh` | `Zsh` | `zsh` | `.zshrc`, `.zprofile` | `^#!.*\bzsh\b` | `#` | — | — |
+| `html` | `HTML` | `html`, `htm` | — | — | — | — | — |
+| `css` | `CSS` | `css` | — | — | — | — | — |
+| `diff` | `Diff` | `diff`, `patch` | — | — | — | — | `false` |
+| `gitcommit` | `Git Commit` | — | `COMMIT_EDITMSG`, `MERGE_MSG`, `TAG_EDITMSG` | — | `#` | — | — |
+| `gitrebase` | `Git Rebase` | — | `git-rebase-todo` | — | `#` | — | — |
+| `ini` | `INI` | `ini`, `cfg` | `.editorconfig`, `.gitconfig` | — | `;` | — | — |
+| `dockerfile` | `Dockerfile` | `dockerfile` | `Dockerfile`, `Containerfile` | — | `#` | — | — |
+| `make` | `Makefile` | `mk`, `mak` | `Makefile`, `GNUmakefile` | — | `#` | `tab` | — |
+
+- `plain` は表に置かない (判定の行き先。定義できない、LANG-3)。`file_names` は ASCII の大文字小文字を区別しない (LANG-6) ので、`makefile` も `make` に当たる。`.editorconfig` は §10 の読み方とは別に、編集するときの言語として `ini` になる。
+- どの 2 つの行も同じ `file_types`・`file_names` を持たない (試験で確かめる)。`h` は `c` にだけ置く (C++ のヘッダを `.h` で書くプロジェクトは、ユーザー層・ワークスペース層の `[[language]]` で替える)。
+
 ---
 
 ## 10. EditorConfig 対応
 
 ### 10.1 対応範囲 (FR-705、v0.5)
 
+v0.5 の M33 の段 6 (§12.6.2) で入れる。値の読み方は EditorConfig の仕様 (editorconfig.org の Specification) に揃え、下の表と §10.3 の EC-1〜EC-8 に書いた細目を正とする。
+
 | プロパティ | 対応 | 写像先 |
 |---|---|---|
 | `indent_style` | ○ | `editor.indent_unit` (`tab` → `"tab"`, `space` → `"space"`) |
-| `indent_size` | ○ (`tab` は tab_width に従う) | `editor.indent_width` |
-| `tab_width` | ○ | `editor.tab_width` |
-| `end_of_line` | ○ (**新規ファイルのみ**) | `file.default_line_ending`。既存ファイルの改行コードは判定値を維持 (FR-113、P1 原則) |
-| `charset` | ○ (**新規ファイルのみ**) | `file.default_encoding`。`utf-8-bom` は BOM 付き。写像できる値は `file.default_encoding` の許容値 (§5.2) だけで、それ以外 (`latin1` 等) は写像せず情報診断 (v0.4 で許容値が広がればその分だけ増える)。既存ファイルは判定値を維持し、不一致なら情報メッセージ |
-| `trim_trailing_whitespace` | ○ | `editor.trim_trailing_whitespace_on_save` |
-| `insert_final_newline` | ○ | `editor.insert_final_newline_on_save` |
-| `max_line_length` | ○ | `view.rulers` に追加 (`off` で無し) |
-| `root` | ○ | 探索停止 |
+| `indent_size` | ○ (整数 1〜16、または `tab`。`tab` は文書の最終の `editor.tab_width` (§3.6 の LAYER-1 のすべての段を重ねた値。表示のタブの幅。`.editorconfig` の `tab_width` は (5) の段としてここに入り、上の段が値を持てばそれが勝つ) を幅にする (EditorConfig の仕様の「`tab_width`、無ければエディタのタブの幅」。M33 の段 6 のレビューで決めた)) | `editor.indent_width` |
+| `tab_width` | ○ (整数 1〜16。書いていなくて `indent_size` が整数なら、仕様どおり `indent_size` の値を `tab_width` にも使う。`unset` や誤った値で取り消した `tab_width` も書いていないものとする) | `editor.tab_width` |
+| `end_of_line` | ○ (**新規ファイルのみ**。`lf` / `crlf` / `cr`) | `file.default_line_ending`。既存ファイルの改行コードは判定値を維持 (FR-113、P1 原則)。新しいファイルの文書にだけ効く時期は §3.6 の LAYER-4 |
+| `charset` | ○ (**新規ファイルのみ**) | `file.default_encoding`。`utf-8` / `utf-8-bom` (BOM 付き) / `utf-16le` / `utf-16be` を写す。`latin1` (と仕様に無い値) は写像せず「この値には対応していません」の情報診断 (`msg.editorconfig.charset_unmapped`。`file.default_encoding` の許容値が広がればその分だけ増える)。写せない値は `unset` と同じく、それまでに重ねた `.editorconfig` の `charset` を取り消す (遠いファイルの別の文字コードで作らない。M33 の段 6。確定 (推奨案、2026-11-24))。既存ファイルは判定値を維持する (違っても知らせない。v0.4 までの本表の「不一致なら情報メッセージ」は、開くたびに出て煩わしいので採らない) |
+| `trim_trailing_whitespace` | ○ (FR-216 と一緒に入れる。それまでは写像せず「このバージョンでは未対応」の情報診断。v0.5-plan WS-23。**M34 の段 3 (03 §15.9.2) で写した**: `true` → `true`、`false` → `false` (ほかの値は `msg.editorconfig.invalid_value` の警告で、`unset` と同じく取り消す)。(5) の段 (§3.6) なので、組込みの `markdown` / `diff` の `false` (3) より強い) | `editor.trim_trailing_whitespace_on_save` |
+| `insert_final_newline` | ○ (同上。**M34 の段 3 で写した**: `true` → `true`、`false` → `false`。`false` は「足さない」で、末尾の改行を **取り除かない** (EditorConfig の仕様の文言の「改行で終わらないようにする」とは意図して違える。頼んでいない差分を出さない。03 §9.3.1 の SVT-3)) | `editor.insert_final_newline_on_save` |
+| `max_line_length` | v0.5 では写像せず「このバージョンでは未対応」の情報診断 (写像先の `view.rulers` (§5.3) が v0.5 で公開・実装されないため。M33 の仕様の PR で決めた) | `view.rulers` に追加 (`off` で無し)。`view.rulers` を入れる版で写す |
+| `root` | ○ (ファイルの先頭 (最初のセクションの前) に書いたときだけ。値は `true` / `false`、大文字小文字を区別しない。ほかの値は `msg.editorconfig.invalid_value` の警告。セクションの中の `root` は読まない (診断なし)) | 探索停止 |
 | その他 (`spelling_language` 等) / ドメイン固有 (`ij_*`, `csharp_*`) | 無視 (診断なし) | — |
+
+- どのプロパティも値 `unset` は、そのプロパティをそれまでに重ねた `.editorconfig` の値から取り消す (§3.6 の下の段の値に戻す。仕様どおり)。値は大文字小文字を区別しない (`TAB` も `tab`)。範囲の外・知らない値 (`indent_size = 0`・`end_of_line = lfcr`) は警告し (`msg.editorconfig.invalid_value`)、`unset` と同じく、そのプロパティをそれまでに重ねた `.editorconfig` の値から取り消す (EditorConfig の流れのとおり、ファイルの重ね合わせは後勝ちで決まり、使えない値はその後で捨てられる。写せない `charset` と同じ扱い。M33 の段 6 のレビューで決めた)。前置きの `root` の誤った値は警告だけで、それまでの `root` の値のまま。
 
 ### 10.2 優先順位
 
-同じ意味の値について: **組込み/ユーザー層の `[[language]]` と `[editor]`** < **`.editorconfig`** < **ワークスペース層 `.eve/config.toml` の `[[language]]`** < コマンドライン < セッション。理由: `.editorconfig` は「プロジェクトの意図」でありユーザー既定より強いが、同じプロジェクトの evoeditor 専用設定はさらに具体的。
+同じ意味の値について: **組込み/ユーザー層の `[[language]]` と `[editor]`** < **`.editorconfig`** < **ワークスペース層 `.eve/config.toml` の `[[language]]`** < コマンドライン < セッション。理由: `.editorconfig` は「プロジェクトの意図」でありユーザー既定より強いが、同じプロジェクトの evoeditor 専用設定はさらに具体的。v0.5 の M33 で、ワークスペース層の `[editor]` (一般の値) の位置と、利用者の範囲の中の `[[language]]` と `[editor]` の順を決めた (全体の順は §3.6 の LAYER-1。`.editorconfig` はワークスペース層の一般の値にも負ける)。
 
 ### 10.3 実装方針
 
 - 探索: 文書のディレクトリから上位へ `.editorconfig` を集め (`root = true` または FS ルートで停止)、ファイルパスに対するセクション glob を評価。ファイル収集は bin/platform、解釈は `eve-config` (INI 風パーサ + EditorConfig glob)。
-- **安全な設定項目のみ** を含むため、ワークスペースの信頼を要しない (NFR-502 の「安全な項目」の代表例)。
-- 依存: `.editorconfig` の glob (`{a,b}`, `[!x]`, `**`, 数値範囲 `{1..5}`) は gitignore 構文と異なる。候補 `editorconfig-rs` (参照実装の Rust 版、依存少) または自前 200 行程度。[02 §13.0](02-architecture.md#130-依存追加の評価基準) に従い v0.5 着手時に評価する。
-- 文書を開くたびに評価する (キャッシュはディレクトリ単位、`FileWatcher` で無効化)。祖先探索はジョブで非同期に行う。ホットリロードの分類は「新規文書から」。
-- `.editorconfig` の glob 評価は非信頼データのパースなので fuzz の対象にする (09)。
+- **安全な設定項目のみ** を含むため、ワークスペースの信頼を要しない (NFR-502 の「安全な項目」の代表例)。ただし所有者の検査 (§12.1) は掛ける。
+- 依存: **自前で実装する (依存 0)** (OQ-95。確定 (推奨案、2026-11-20)、v0.5-plan §1.1)。`.editorconfig` の glob (`{a,b}`, `[!x]`, `**`, 数値範囲 `{1..5}`) は gitignore 構文と異なるが、glob の照合の部品はワークスペースの gitignore の照合 (03 §12.7、06 X10) と共通にする。v0.4 までの本節が候補に挙げた crate (`editorconfig-rs`) は採らない (C の実装への束縛の可能性がある。未確認)。
+- 祖先探索はジョブで非同期に行う。`.editorconfig` を書き換えても、開いている文書には自動では効かない (監視しない、§6 の RLD-1)。効くのは、文書を開いたとき (閉じて開き直す)・名前を付けて保存でパスが変わったとき・`config.reload` (と自動の再読込) のとき (下の EC-1。`config.reload` は開いている文書にも効く、§6)。同じパスの再読込 (`file.reload`・外部の変更・監視からの読み直し)・文字コードを指定して開き直すでは読み直さない。v0.4 までの本節の「ホットリロードの分類は『新規文書から』」は、`config.reload` で開いている文書に効くこと (§6) と食い違うので、M33 の段 6 のレビューでこの形に改めた。v0.4 までの本節の「キャッシュはディレクトリ単位、`FileWatcher` で無効化」は採らない (下の EC-1。キャッシュを持たず、開くたびに読む)。
+- `.editorconfig` の glob 評価は非信頼データのパースなので fuzz の対象にする (09 §3.3 の `fuzz_editorconfig`。M33 の仕様の PR で足すと決めた)。
+- **ライセンス**: 実装と試験は EditorConfig の仕様の文書と、許可リスト (05 §17.1) のライセンスの資料だけから書く。EditorConfig の公式の試験の集まり (editorconfig-core-test) の例を写すときは、そのライセンスが許可リストに入ることを段 6 の PR で確かめてから写す (入らなければ、仕様の文書の例と自分で書いた表の試験だけにする)。
+
+**v0.5 の M33 で決めた細目**:
+
+| ID | 規則 |
+|---|---|
+| EC-1 | **読む時期と場所**: パスのある文書を開いたとき (読込の完了の後)・名前を付けて保存でパスが変わったとき (ディレクトリか名前。名前が変わると当たるセクションも変わる。M33 の段 6 で「ディレクトリ」から広げた。確定 (推奨案、2026-11-24))・`config.reload` (と自動の再読込、§6) のときに、`io` のジョブ (`ReadEditorConfig`、02 §9.3) で読む。キャッシュは持たない (開くたびに読む。外で `.editorconfig` を直したら、次に開く文書から効く。開いている文書には `config.reload` で効く)。読むかはパスの有無だけで決める: 無題の文書には使わない。標準入力の文書には、名前を付けて保存でパスを持つまで使わない (パスを持った後は、ほかのパスのある文書と同じく、保存したパスで読み、`config.reload` でも読み直す。ワークスペース層の (6)(7) をパスで決めるのと揃える。M33 の段 6 のレビューで決めた)。文書のパスは開いたときの絶対パス (正規化しただけのもの。シンボリックリンクを辿った canonical のパスではない) で、探すのもそのディレクトリから上。**Windows では**、glob に当てる相対パス (EC-4) の各要素を、ディスクの上の名前 (長い名前とディスクの大文字小文字。開くジョブが返す canonical のパスの、該当する部分) に直してから当てる (`Src\main.rs` や 8.3 の `SOURCE~1\a.rs` と打って開いても、`[src/**.rs]` の当たり方が開き方で変わらない)。Unix は開いたときのパスのまま |
+| EC-2 | **集め方** (1 つの文書で読む `.editorconfig` の合計は 1 MiB・セクションの合計は 2,000 まで。超えたら、それより上 (遠く) のファイルを読まずに警告する。攻撃者のリポジトリが各段に大きなファイルを置いて `io` を使い続けさせない): 文書のディレクトリから上へ、各ディレクトリの `.editorconfig` を所有者の検査を通して読む (§12.1 の OWN-1。読まなかったファイルはそのファイルだけを飛ばして上へ続け、診断を出す)。`root = true` のファイルを読んだらそこで止める (所有者の検査で読まなかったファイルの `root` は見ない)。ファイルシステムのルートか、64 段 (上限。超えたら止めてログ) で止める。ファイルの大きさは 256 KiB まで (超えたら読まずに警告)。UTF-8 で読み (先頭の BOM は飛ばす)、UTF-8 でなければそのファイルを使わずに警告。大きすぎるファイルと UTF-8 でないファイルは、そのファイルだけを飛ばして上へ続ける (所有者の検査で読まなかったファイルと同じく、そのファイルの `root` は見ない)。**合計の上限は読んだバイト数で数える**: 使わなかったファイルも、読んだ分 (大きすぎるファイルは上限 + 1 バイト、UTF-8 でないファイルはその長さ) を合計に足す。足して合計を超えたら、そのファイルを合計の上限の警告にし、より上は読まない (各段に大きすぎる・UTF-8 でないファイルを置かれても、1 つの文書で読む量は 1 MiB と少しで止まる。M33 の段 6 のレビューで決めた) |
+| EC-3 | **読み方** (INI): 行ごとに、前後の空白を落とし、空行と `#` / `;` で始まる行は注釈として飛ばす (行の途中の `#` / `;` は値の一部)。`[` で始まり `]` で終わる行はセクション (中身が glob)。`=` を含む行は `キー = 値` (最初の `=` で分け、前後の空白を落とす。キーは小文字にする)。どれでもない行は飛ばす (診断なし)。最初のセクションの前のキーは前置き (`root` だけを読む)。長さの上限: セクションの glob 4,096 バイト・キー 1,024 バイト・値 4,096 バイト (超えた行は飛ばす)。1 ファイル 10,000 行・1,000 セクションまで (超えた分は読まずにログ) |
+| EC-4 | **glob** (仕様の表のとおり): `*` (`/` 以外の 0 文字以上)、`**` (`/` を含む 0 文字以上)、`?` (`/` 以外の 1 文字)、`[name]` / `[!name]` (文字の集合と否定。範囲 `a-z`)、`{s1,s2,s3}` (どれか。入れ子にできる)、`{num1..num2}` (整数の範囲。負を含む。展開せずに、当てる所の数字の並びを整数として読んで比べる。20 桁を超える並びは範囲の外)、`\` (次の 1 文字をそのまま)。`/**/` (と glob の先頭の `**/`) は 0 個以上のディレクトリに当たる (`d/**/z.c` は `d/z.c` にも当たる。M33 の段 2 で、EditorConfig の公式の試験の集まりの `star_star` の場合と同じ振る舞いを確かめた (試験は写さずに自分で書いた))。glob に `/` を含まなければ、どの深さのファイル名にも当てる (`**/` を前に付けたのと同じ)。`/` を含めば、その `.editorconfig` のあるディレクトリからの相対パスに当てる (先頭の `/` は取る)。照らすのは文字 (コードポイント) の単位で、区切りは `/` (Windows も)。**大文字小文字を区別する** (仕様どおり。言語の判定 (§9.6 の LANG-6) とは違う)。資源の上限: `{` の入れ子は 8 段まで (選択肢でない字の `{...}` も数える)、1 つの glob の選択肢の合計は 1,024 個まで (超えたらそのセクションを使わずに警告)。照合の時間は glob の長さ × パスの長さに比例する上限に収める (選択肢を前もって全部に展開しない。`*` の後戻りを無制限にしない。fuzz の性質、09 §3.3)。glob の読み取り (パース) も glob の長さに比例する (閉じない `[` が多くても読み直さない)。0 個以上のディレクトリに当たる `/**/` は、星がちょうど 2 つで、前の `/` が `\` で逃がされていないときだけ (`a/***/b`・`a\/**/b` は `a/b` に当たらない)。**ほかの実装 (EditorConfig の C の実装など) と意図して違う所** (M33 の段 2 で決めた): (1) `/` を含む `[...]` も文字の集合のまま読み (`[a/]` は `a` の 1 文字。字の並び `[a/]` にはしない)、集合はどれも `/` に当たらない。(2) 集合の中の `/` は「`/` を含む glob」に数えない (`[/]a` はファイル名だけに当てるので、どのパスにも当たらない)。(3) `{num1..num2}` は、当てる所の数字の並び全体を 1 つの整数として読む (`{1..3}5` は `25` に当たらない。並びを途中で切って試さない)。どれも、照合の手数を長さに比例させ、書いた人の意図と違って当たる場合を作らないため |
+| EC-5 | **重ね方**: 遠いファイル (上のディレクトリ) から近いファイルの順に、各ファイルの中は書いた順に、当たるセクションのプロパティを重ね、後が勝つ (仕様どおり)。重ねた結果が §3.6 の LAYER-1 の (5) の値になる (由来はファイル・行・セクション) |
+| EC-6 | **診断**: 誤り (EC-2〜EC-4 の警告、§10.1 の誤った値) と、v0.5 で写さないプロパティ (`max_line_length` の情報診断、`charset` の写せない値。`trim_trailing_whitespace`・`insert_final_newline` は M34 の段 3 で写すまで情報診断だった) は、`config.show_diagnostics` に `.editorconfig` の絶対パスと行で出す。同じファイルの同じ内容について、セッションで 1 回だけ集める (文書を開くたびに同じ診断を積まない)。警告はメッセージ行の要約 (§4.3) にも出す |
+| EC-7 | **ワークスペースとの関係**: `.editorconfig` はワークスペースのルートの外 (上) にあっても読む (`~/.editorconfig` を個人の既定に置く使い方。EditorConfig の仕様どおり、探索はルートで止めない)。`--no-workspace-config` と `--no-config` では読まない (プロジェクトの規約を外して確かめる手段) |
+| EC-8 | **費用**: 1 つの文書で、最大 64 段の `.editorconfig` の有無の確かめと、見つかったファイルの読込と所有者の検査 (§12.1 の OWN-6) を `io` で行う。ローカルの FS では 1 文書 1 ms 未満の見込み (S-25 のハンドルの判定 0.05〜0.4 ms)。ネットワークの共有では段数 × 往復になり、その間も入力は止まらない (届くまでは `.editorconfig` の無い値で表示・編集する、§3.6 の LAYER-3)。ジョブは祖先 1 段ごとに区切って譲り (`JobStep::Continue`、02 §9.3)、`io` のレーンを長く占めない (区切りの間に積んだ保存・読込が先に走る。遅い共有の 64 段の探索で保存を待たせない)。取り消すと続きを積まない。走査と違って `io` に置く (`bg` の横断検索・ワークスペースの走査の後ろで字下げが遅れないように) |
+
+**M33 の段 6 で決めた細目** (退けた案と理由は §12.6.3 の「M33 の段 6」の行):
+
+- **読み方の細目** (EC-3): 長さの上限を超えたセクションの見出しは、続くプロパティも使わないセクションにする (行を飛ばすだけにすると、続くプロパティが前のセクションの値になる)。前置きの `root` 以外のキーと、セクションの中の `root`・知らないプロパティは診断なしで読まない。診断はファイルの中身だけで決める (当たらないセクションの誤りも出す。同じ中身なら同じ診断)。
+- **資源の上限を超える glob** (EC-4): そのセクションを使わず、`msg.editorconfig.bad_glob` (警告。04 §8.15 の案に足した) を出す。
+- **集め方の失敗** (EC-2): 共有違反・リース (`Busy`) は、そこで探すのをやめ、診断を出さない。その文書が値を持っていなければ (開いたとき・名前を付けて保存でパスが変わったとき。開いた直後の読込が `config.reload` の読込に置き換わったときも)、**1 回だけ読込を積み直す** (同じ文書の読込の番号を新しくする。M33 の段 6 のレビューで足した。ほかのプログラムが一瞬開いていただけで、次の `config.reload` まで字下げが既定のままにならないように。待ち時間は置かない (core に時計の待ちを足さない))。積み直した読込も `Busy` なら値を持たない (次の読込で読み直す)。`config.reload` では前に当てた値を保って `msg.config.reload_busy_kept` (一時の失敗の文言。M33 の段 6 のレビューで、エラーのある設定ファイルの `msg.config.reload_kept` から分けた) を出す。ただし前に読んだときから `workspace.safe_directories` が変わっていれば、前の値を外して `msg.workspace.not_reread` を出す (どちらも §12.5 の WSC-1 のワークスペース層と揃える)。どちらの知らせも、1 回の `config.reload` の中で同じ `.editorconfig` ごとに 1 回だけ出す (同じディレクトリの文書の数だけ出さない)。ジョブが結果を返さなかった (パニック) ときも、`Busy` と同じく、前に読んだときから `workspace.safe_directories` が変わっていれば前の値を外す (知らせはファイルが分からないので出さない)。開けない祖先 (権限など、`Busy` 以外の OS の失敗) は黙って次へ進む (§12.6.3 の段 4 から送った (1))。所有者の検査を持たない Port (`Unsupported`) では探すのをやめる (診断なし)。1 つの文書の合計の上限 (1 MiB・2,000 セクション) を超えたファイルは、読んだ後に分かるので、そのファイルも使わない。大きすぎる・UTF-8 でないファイルも読んだバイト数を合計に数える (EC-2)。64 段・10,000 行・1,000 セクションを超えた分の「ログ」は、core にログへ書く経路が無いので記録しない (Host がジョブの結果を見てログを書く経路を入れる段 (段 9) で足す。§12.6.3 の段 5 の (3) と同じ扱い)。
+- **古い結果** (EC-1): 文書ごとに最後に積んだ読込の結果だけを当てる (後に積んだ読込 (`config.reload`・名前を付けて保存・開き直し) があれば前の結果を捨てる。結果の文書のパスが積んだときと違えば捨てる)。閉じた文書の読込は取り消す。名前を付けて保存でパスが変わったら、前のパスで決まった値をすぐ外して読み直す (届くまでは (5) を除いた値、§3.6 の LAYER-3)。`config.reload` では、届くまで前の値を使う (全文書の字下げが一瞬既定に戻らない)。ユーザー層の誤りで前の設定を保つ `config.reload` では、ワークスペース層と同じく読み直さない。同じパスの再読込 (`file.reload`・外部の変更・監視からの読み直し)・文字コードを指定して開き直す・同じパスへの名前を付けて保存では読み直さず、前の値を引き継ぐ。区切って譲る読込 (EC-8) の途中で文書を閉じたら取り消し、途中で後の読込 (`config.reload`・名前を付けて保存・`Busy` の積み直し) を積んだら、前の読込の結果は番号で捨てる。
+- **主スレッド** (EC-1・EC-8): 祖先の探索・読込・INI の解析・glob の照合・重ね合わせはすべてジョブの中で行い、主スレッドは重ねた値 (由来つき) を文書に当てるだけ。eve-core の試験 (`tests/editorconfig.rs`) で、結果を当てる間に eve-config の読込・照合の回数 (thread ごとの数) が増えないことを確かめる。
+- **Windows のディスクの上の名前** (EC-1): ジョブの中で文書のパスを canonicalize し (ディスクに無い新しいファイルは親を canonicalize して名前を足す)、開いたときのパスの名前の要素と末尾から揃え、大文字小文字を除いて同じ名前 (ディスクの大文字小文字にする) と 8.3 の短い名前の形の名前 (`~` と数字を含む `^.{1,6}~[0-9]+(\..{0,3})?$` の形。M33 の段 6 のレビューで、`~` を含むだけの長い名前 (`my~notes`) をジャンクションの先の名前に替えないよう狭めた) だけを canonical の名前に直す。ジャンクションなどで名前の違う要素は開いたときの名前のまま (置き場所からの相対パスは開いたパスで決まる)。
+- **診断** (EC-6): 一覧 (`config.show_diagnostics`) の `.editorconfig` の行は、ファイルごとに最後に読んだ中身の診断 (1 つのファイルの上限 100 件を掛けたもの、§4.3) で、中身が変わったら置き換える。メッセージ行の要約は (ファイル, 中身) ごとにセッションで 1 回 (開くたび・`config.reload` のたびに同じ診断を要約しない)。`config.reload` で `.editorconfig` の診断を消さない (読み直した結果で置き換える)。探して無かったファイルの診断は一覧から外す。要約はジョブの結果で非同期に届くので、表示中のメッセージが警告かエラーなら置き換えず、メッセージの履歴にだけ積む (読まれていない警告・エラーを、利用者の操作に依らない知らせで消さない。監視の知らせ (03 §9.5.1 の WATCH-6) と同じ。ワークスペース層 (§12.5) の診断の要約も同じ。起動時に同期で出す設定ファイルの要約は今のまま置き換える。M33 の段 6 のレビューで決めた)。
+- **誤った値** (§10.1): 範囲の外・知らない値は、`unset` と同じく、それまでに重ねた `.editorconfig` の値を取り消す (警告は出す。M33 の段 6 のレビューで「その値だけを使わない (前の値のまま)」から改めた)。
+- **`indent_size = tab` の幅**: 文書の最終の `editor.tab_width` (§3.6 の LAYER-1 の (1)〜(8) を重ねた値。ワークスペース層と `--set` を含む。`.editorconfig` の `tab_width` は (5) の段として入る) を使う (Tab で入れる空白の数が、どの段でタブの幅を決めても表示のタブの幅と同じになる。M33 の段 6 のレビューで「(1)〜(4) の段」から改めた)。
+- **読む起動**: 実装は、Host が設定の読込元 (`ConfigSources`) を渡した起動だけで読む (ワークスペース層と同じ。§12.6.3 の段 5 の「ワークスペース層を読む条件」。規範ではない)。
+- **ライセンス** (上の「ライセンス」の箇条): EditorConfig の公式の試験の集まり (editorconfig-core-test) の例は写していない。試験は、仕様の文書の例 (セクションとプロパティの組。注釈は写さない) と、自分で書いた表の試験だけ (eve-config の `editorconfig` の試験と eve-core の `tests/editorconfig.rs`)。
 
 ---
 
@@ -1182,18 +1408,18 @@ verb       := [a-z][a-z0-9_]*
 | `app` (続き) | | `app.save_and_quit` (§18.6), `app.quit_with_error` (§18.4) |
 | `file` | ファイル I/O | `file.open`, `file.new`, `file.save`, `file.save_as`, `file.save_all`, `file.reload`, `file.check_external_changes`, `file.reopen_with_encoding`, `file.set_encoding`, `file.set_line_ending`, `file.toggle_read_only` |
 | `buffer` | Document の一覧・切替・閉じる | `buffer.next`, `buffer.prev`, `buffer.close`, `buffer.list` |
-| `edit` | 文書変更 | `edit.undo`, `edit.redo`, `edit.insert_text`, `edit.newline`, `edit.delete_backward`, `edit.delete_forward`, `edit.delete_word_backward`, `edit.indent`, `edit.outdent`, `edit.duplicate_line`, `edit.delete_line`, `edit.move_line_up`, `edit.toggle_comment`, `edit.paste`, `edit.transform_upper`, `edit.convert_indentation` (v0.5、03 §15), `edit.filter_through` (外部フィルタ、v0.5、§15。予約) |
-| `cursor` | 移動 (選択を解除) | `cursor.move_left`, `cursor.move_right`, `cursor.move_up`, `cursor.move_down`, `cursor.move_word_left`, `cursor.move_word_right`, `cursor.home` (スマートホーム、03 §5.4), `cursor.end`, `cursor.doc_start`, `cursor.doc_end`, `cursor.page_up`, `cursor.page_down`, `cursor.goto_line`。**移動の動詞は `move_` 接頭を正とする** (`cursor.left` のような接頭なしの表記は採らない) |
-| `select` | 選択の拡張・操作 | `select.extend_left` 等 (`cursor` の移動ごとの `extend_` 版。一覧は §11.6), `select.all`, `select.extend_to_doc_start`, `select.extend_to_doc_end`, `select.add_next_match` (v0.5), `select.line` (v0.5) |
+| `edit` | 文書変更 | `edit.undo`, `edit.redo`, `edit.insert_text`, `edit.newline`, `edit.delete_backward`, `edit.delete_forward`, `edit.delete_word_backward`, `edit.indent`, `edit.outdent`, `edit.duplicate_line`, `edit.delete_line`, `edit.move_line_up`, `edit.toggle_comment`, `edit.paste`, `edit.transform_upper` / `edit.transform_lower` / `edit.sort_lines_ascending` / `edit.sort_lines_descending` / `edit.trim_trailing_whitespace` (v0.5 の M34、03 §15.8), `edit.convert_indentation` (v0.5、03 §15), `edit.filter_through` (外部フィルタ、v0.5、§15。予約) |
+| `cursor` | 移動 (選択を解除) | `cursor.move_left`, `cursor.move_right`, `cursor.move_up`, `cursor.move_down`, `cursor.move_word_left`, `cursor.move_word_right`, `cursor.home` (スマートホーム、03 §5.4), `cursor.end`, `cursor.doc_start`, `cursor.doc_end`, `cursor.page_up`, `cursor.page_down`, `cursor.goto_line`, `cursor.goto_bracket` (v0.5、03 §5.7), `cursor.jump_back` / `cursor.jump_forward` (v0.5 の M34、03 §5.9)。**移動の動詞は `move_` 接頭を正とする** (目標へ飛ぶ移動は `goto_<目標>`) (`cursor.left` のような接頭なしの表記は採らない) |
+| `select` | 選択の拡張・操作 (v0.5 から、複数カーソルを足す操作も) | `select.extend_left` 等 (`cursor` の移動ごとの `extend_` 版。一覧は §11.6), `select.all`, `select.extend_to_doc_start`, `select.extend_to_doc_end`, `select.add_next_match` / `select.all_matches` / `select.add_cursor_above` / `select.add_cursor_below` (v0.5、03 §4.5.1), `select.line` / `select.expand` / `select.shrink` (v0.5 の M34、03 §5.7), `select.toggle_box` (v0.5 の M34、03 §4.8) |
 | `search` | 検索・置換 | `search.open`, `search.next`, `search.prev`, `search.toggle_case`, `search.toggle_regex`, `search.replace_open`, `search.replace`, `search.replace_all`, `search.workspace` (v0.5) |
 | `view` | View の表示属性 | `view.toggle_wrap`, `view.scroll_down`, `view.toggle_line_numbers` |
-| `pane` | 分割ペイン (1 つの端末画面の中を分割する。04 §11) の作成・フォーカス移動 (v0.5) | `pane.split_vertical`, `pane.focus_next`, `pane.close` |
-| `ui` | オーバーレイ・パネル・汎用 UI | `ui.palette_open`, `ui.cancel` (Esc の意味は 04 §7.5), `ui.confirm`, `ui.list_next`, `ui.dialog_choose`, `ui.message_history`, `ui.toggle_hint_bar`, `ui.toggle_mouse`, `ui.redraw`, `ui.probe_char_width` (Could) |
+| `pane` | 分割ペイン (1 つの端末画面の中を分割する。04 §11、03 §9.9) の作成・フォーカス移動・大きさ・閉じる (v0.5)。分割の向きは「水平」「垂直」と書かず、新しいペインを置く側で書く | `pane.split_right`, `pane.split_down`, `pane.focus_next`, `pane.close` (一覧は §11.6 の「ペイン」) |
+| `ui` | オーバーレイ・パネル・汎用 UI | `ui.palette_open`, `ui.cancel` (Esc の意味は 04 §7.5), `ui.confirm`, `ui.list_next`, `ui.dialog_choose`, `ui.message_history`, `ui.toggle_hint_bar`, `ui.toggle_mouse`, `ui.redraw`, `ui.probe_char_width` (Could), `ui.history_prev` / `ui.history_next` (入力欄の履歴。v0.5 の M34、03 §12.8) |
 | `config` / `theme` / `keys` | 設定操作 | `config.reload`, `config.open_user`, `config.show`, `config.show_diagnostics`, `config.set`, `theme.select`, `keys.set_preset`, `keys.bind` |
 | `lang` | 言語・構文 | `lang.set`, `lang.redetect`, `lang.format`, `lang.select_node`, `lang.run_command` (外部コマンドの出力をパネルに表示、Could v0.5、§15。予約) |
 | `lsp` | 言語サーバ (v1.L) | `lsp.goto_definition`, `lsp.hover`, `lsp.rename`, `lsp.restart` |
 | `ai` | AI (v1.L)。ID は v1.L 着手時に本書 §11.6 のカタログへ採録する (06 §13.2 は案) | `ai.propose_edit`, `ai.chat_open`, `ai.review_accept_hunk`, `ai.review_accept_all`, `ai.review_reject_hunk`, `ai.review_apply`, `ai.cancel`。ローカル LLM 向け (予約): `ai.provider_check` (サーバの種類・モデル・能力・送信先の表示)、`ai.profile_select`、`ai.runtime_start` / `ai.runtime_stop` / `ai.runtime_restart` / `ai.runtime_log` (管理モード、v1.L-b)、`ai.complete_toggle` (補完のセッション内切替) |
-| `workspace` | ワークスペース | `workspace.open_file` (ファインダ), `workspace.trust`, `workspace.untrust`, `workspace.show_trust` (信頼状態と保留項目の表示、§12.4。v0.5、予約) |
+| `workspace` | ワークスペース | `workspace.open_file` (ファインダ。v0.5 から既定キー `mod+o`、§11.6 の `file.open` の行), `workspace.trust`, `workspace.untrust`, `workspace.show_trust` (信頼状態と保留項目の表示、§12.4。信頼の仕組みと一緒 (§12 の「版」)、予約) |
 | `session` | セッション | `session.restore`, `session.save` |
 | `macro` | マクロ (v1.L) | `macro.record`, `macro.play` |
 | `help` | ヘルプ | `help.open`, `help.keys`, `help.commands`, `help.about` |
@@ -1261,7 +1487,7 @@ verb       := [a-z][a-z0-9_]*
   - **括弧書きは注記**: どの列でも `(…)` の中は説明で、読む側は中のバッククォートも識別子として読まない (例外は `(alt)` だけ。上の属性)。`—` は「無い」。
   - **頻出操作リスト (FR-606)**: 本節末尾の、書き出しが `**FR-606 の到達性検査**` (太字。この文字列を変えない) の段落の **直後の箇条書き** を、11 §8.5 のパーサがこの固定の書き出しで探して読む (見出しではなく段落の書き出しで位置を決める)。表ではなく箇条書きで、各行は `- <分類>: ` に続けて CommandId をバッククォートで囲んで `, ` で区切る。箇条書きの後の段落 (対象に含めないもの・合格の条件) は読まない。
   - **ヒント列**: `<文脈>:<優先度>` (コロンの前後に空白なし、優先度は 1〜5 の整数) を `, ` で区切って並べる。`-` は出さない。複数 ID の行で一部の ID だけに付くときは、直後に `(<ID の最後の語> のみ)` を付ける (例 `normal:2 (undo のみ)`)。
-- **パレット非表示** (`hidden`): `internal.*` と、オーバーレイ内専用の `ui.confirm` / `ui.list_next` / `ui.list_prev` / `ui.list_page_down` / `ui.list_page_up` / `ui.dialog_choose`。これ以外はすべてパレットに出る (FR-601 AC-1、§11.2 の引数の尋ね方)。
+- **パレット非表示** (`hidden`): `internal.*` と、オーバーレイ内専用の `ui.confirm` / `ui.list_next` / `ui.list_prev` / `ui.list_page_down` / `ui.list_page_up` / `ui.dialog_choose` (v0.5 の M34 で入力欄の履歴の `ui.history_prev` / `ui.history_next` を足す。パレットから選ぶとフォーカスがパレットに移り、効く欄が無い)。これ以外はすべてパレットに出る (FR-601 AC-1、§11.2 の引数の尋ね方)。
 - v1.L 以降の `ai.*` / `lsp.*` は着手時に 06 §13.2 の案 / eve-lsp 文書から本表へ採録し、採録した時点で本表が正本になる (`ai.*` の名前空間と、ローカル LLM 向けの ID `ai.provider_check` / `ai.profile_select` / `ai.runtime_start` / `ai.runtime_stop` / `ai.runtime_restart` / `ai.runtime_log` / `ai.complete_toggle` / `ai.complete_accept` / `ai.complete_dismiss` / `ai.cancel` は v0.1 で **予約** し、他の名前空間で使わない)。
 
 **ファイル・アプリ** (v0.1 の ID 11 個)
@@ -1271,7 +1497,8 @@ verb       := [a-z][a-z0-9_]*
 | `file.save` | `cmd.file.save` | File | — | `!doc.read_only` | `-` | `editor`, `search` | `mod+s` | normal:4 |
 | `file.save_as` | `cmd.file.save_as` | File | `path?` | — | `-` | `editor`, `search` | `editor`: `mod+shift+s` [E], `ctrl+k s` (alt)、`search`: `mod+shift+s` [E] | - |
 | `file.save_all` (v0.2) | `cmd.file.save_all` | File | — | — | `-` | `editor` | `ctrl+k a` (alt) | chord:3 |
-| `file.open` | `cmd.file.open` | File | `path?` | — | `-` | `editor`, `search` | `mod+o` | normal:2 |
+| `file.open` | `cmd.file.open` | File | `path?` | — | `-` | パレット | — (v0.4 までは `editor` / `search` の `mod+o`。v0.5 の M31 の段 6 でファインダ `workspace.open_file` に移した。パスを入力する `file.open` はパレットから使う。パスの補完は送る。PO の決定 2026-11-20、v0.5-plan §1.3 の (1)) | - |
+| `workspace.open_file` (v0.5) | `cmd.workspace.open_file` | Ui | `query?` | — | `ui` | `editor`, `search` | `mod+o` (ファインダ、FR-125。03 §12.7.4。M31 の段 6 で上の `file.open` から移した) | normal:2 |
 | `file.new` | `cmd.file.new` | File | — | — | `-` | `editor`, `search` | `mod+n` | - |
 | `file.reload` | `cmd.file.reload` | File | — | `doc.has_path` | `-` | パレット | — | - |
 | `file.check_external_changes` (v0.2) | `cmd.file.check_external_changes` | File | — | `doc.has_path` | `-` | パレット | — | - |
@@ -1305,7 +1532,7 @@ verb       := [a-z][a-z0-9_]*
 | `edit.newline` | `cmd.edit.newline` | Edit | — | `!doc.read_only` | `propose` | `editor` | `enter` | - |
 | `edit.undo` / `edit.redo` | `cmd.edit.undo` / `cmd.edit.redo` | Edit | — | `!doc.read_only` | `-` | `editor` | `mod+z` / `mod+y`, `mod+shift+z` [E] (redo のみ) | normal:2 (undo のみ) |
 | `clipboard.copy` / `clipboard.cut` | `cmd.clipboard.copy` / `cmd.clipboard.cut` | Edit (cut) / Ui (copy) | — | `!selection.empty` (cut: `&& !doc.read_only`)。選択が空のときは何もしない (通知なし。行全体のコピー・切り取りには広げない)。キー操作では `when` が偽なのでこの割当に当たらず、ほかに当たる割当が無ければキーは捨てられる (02 §7.2)。パレットでは実行できない項目として出る | `-` | `editor` | `mod+c` / `mod+x`, `ctrl+insert` [横] / `shift+delete` (alt) | - |
-| `edit.paste` | `cmd.edit.paste` | Edit | — | `!doc.read_only` | `-` | `editor`, `prompt` | `mod+v`, `shift+insert` (alt) (Windows Terminal ではどちらも端末の貼り付けになり、`Paste` (または個別キーのバースト) として届く。結果は同じ、04 §7.3a) | - |
+| `edit.paste` | `cmd.edit.paste` | Edit | — | `!doc.read_only` | `-` | `editor`, `prompt` | `mod+v`, `shift+insert` (alt)、`editor`: `ctrl+k v` (alt) (Windows Terminal では `mod+v` と `shift+insert` は端末の貼り付けになり、`Paste` (または個別キーのバースト) として届く。結果は同じ、04 §7.3a。`ctrl+k v` は端末に横取りされず、`editor` だけに置く。v0.5 の M32 の段 3 で足した、下の「複数カーソルと対応括弧」) | - |
 | `select.all` | `cmd.select.all` | Motion | — | — | `read` | `editor`, `prompt` (欄内全選択) | `mod+a` | - |
 | `edit.delete_backward` / `edit.delete_forward` | `cmd.edit.delete_backward` / `cmd.edit.delete_forward` | Edit | — | `!doc.read_only` | `propose` | `editor`, `prompt` | `backspace` / `delete` | - |
 | `edit.delete_word_backward` / `edit.delete_word_forward` | `cmd.edit.delete_word_backward` / `cmd.edit.delete_word_forward` | Edit | — | `!doc.read_only` | `propose` | `editor`, `prompt` | `editor`: `ctrl+backspace` / `ctrl+delete`, `alt+backspace` (alt) (backward のみ)、`prompt`: `ctrl+backspace` / `ctrl+delete`。単語の範囲・空白・行頭行末・選択ありの扱いは 03 §5.3 | - |
@@ -1338,16 +1565,77 @@ verb       := [a-z][a-z0-9_]*
 | `search.open` | `cmd.search.open` | Ui | `query?` | — | `ui` | `editor`, `search` (欄を全選択) | `mod+f` | normal:3 |
 | `search.next` | `cmd.search.next` | Motion | — | `search.active` | `read` | `search` | `enter`, `down`, `f3` | overlay:4 |
 | `search.prev` | `cmd.search.prev` | Motion | — | `search.active` | `read` | `search` | `up`, `shift+enter` [E], `shift+f3` [E] | overlay:3 |
-| `search.toggle_case` | `cmd.search.toggle_case` | Ui | — | `search.active` | `ui` | `search` | `alt+c`, `ctrl+k c` (alt) | overlay:2 |
-| `search.toggle_regex` (v0.2) | `cmd.search.toggle_regex` | Ui | — | `search.active` | `ui` | `search` | `alt+r`, `ctrl+k x` (alt) | search:2 |
-| `search.toggle_word` (v0.2) | `cmd.search.toggle_word` | Ui | — | `search.active` | `ui` | `search` | `alt+w`, `ctrl+k b` (alt) | - |
+| `search.toggle_case` | `cmd.search.toggle_case` | Ui | — | `search.active \|\| overlay.active == "workspace_search"` (v0.5 の M31 で広げた) | `ui` | `search`, `finder` (v0.5) | `alt+c`, `ctrl+k c` (alt) | overlay:2 |
+| `search.toggle_regex` (v0.2) | `cmd.search.toggle_regex` | Ui | — | `search.active \|\| overlay.active == "workspace_search"` (同) | `ui` | `search`, `finder` (v0.5) | `alt+r`, `ctrl+k x` (alt) | search:2 |
+| `search.toggle_word` (v0.2) | `cmd.search.toggle_word` | Ui | — | `search.active \|\| overlay.active == "workspace_search"` (同) | `ui` | `search`, `finder` (v0.5) | `alt+w`, `ctrl+k b` (alt) | - |
 | `search.toggle_selection` (v0.2) | `cmd.search.toggle_selection` | Ui | — | `search.active` | `ui` | `search` | `alt+l`, `ctrl+k l` (alt) | - |
 | `search.replace_open` | `cmd.search.replace_open` | Ui | — | `!doc.read_only` | `ui` | `editor`, `search` | `mod+r`, `ctrl+h` [E] | - |
 | `search.replace` (v0.2) | `cmd.search.replace` | Edit | — | `search.replace_active && !doc.read_only` | `propose` | `search` (置換欄) | `enter` (置換欄で。v0.1 の置換欄の `enter` は `search.next`。キーマップの `when` は `search.replace_focused`) | search:3 |
-| `search.replace_all` | `cmd.search.replace_all` | Edit | — | `search.replace_active && !doc.read_only` | `propose` | `search` | `alt+a` (`tab` で置換欄から `[A] すべて置換` のボタンへ移り `enter` でも実行できる。04 §8.4) | overlay:1 |
+| `search.replace_all` | `cmd.search.replace_all` | Edit | — | `search.replace_active && !doc.read_only` | `propose` | `search` | `alt+a`、`enter` (`tab` で置換欄から `[A] すべて置換` のボタンへ移って。キーマップの `when` は `search.replace_all_focused` (v0.5、Issue #655)。04 §8.4) | overlay:1 |
+| `search.workspace` (v0.5) | `cmd.search.workspace` | Ui | `query?` | — | `ui` | `editor`, `search` | `mod+shift+f` [E][横], `ctrl+k f` (alt) (横断検索、FR-405。03 §12.7.5。`search` から開くと検索バーの検索語とトグルを引き継ぐ。Windows Terminal は `ctrl+shift+f` を横取りする、04 §7.3a) | - |
 | `view.toggle_wrap` (v0.2、OQ-110) | `cmd.view.toggle_wrap` | Ui | — | — | `ui` | `editor` | `alt+z`, `ctrl+k o` (alt) | - |
 
+**v0.5 の M31 で足した割当** (横断検索のトグル。03 §12.7.5。M31 の段 7 の PR で入れ、上の 3 行の `when` と ctx を直した。下の「足す」「直す」は計画の時点の書き方のまま残す): `search.toggle_case` / `search.toggle_regex` / `search.toggle_word` を、`finder` コンテキストにも置く (3 つのコマンドの `when` を `search.active || overlay.active == "workspace_search"` に広げ、`finder` の割当にも `when = overlay.active == "workspace_search"` を付ける (ファインダでは効かない)。横断検索のオーバーレイが開いていれば、そのオーバーレイの検索語に効く。キーは `search` コンテキストと同じ `alt+c` / `alt+r` / `alt+w` と `ctrl+k c` / `ctrl+k x` / `ctrl+k b` (alt))。上の表の 3 行は v0.1・v0.2 の行で、既定キー列は実装と照らして検査する (09 §11.2) ので、横断検索の実装の PR (03 §12.7.9 の段 7) が割当と一緒に行を直す。どのキーも既存の既定キー (`finder` → `list` → `prompt` → `global` の参照順で届くもの) と衝突せず、`ctrl+k f` は既定のどのコンテキストでも未使用 (ユーザーのチョード (§7.6) が同じ列を割り当てていれば、ユーザー層が勝つ)。
+
 `search.prev` の主な手段は `up` (`shift+enter` は従来の端末で `enter` と区別できず、`shift+f3` は従来の端末でカーソル位置報告と区別できない)。`search.toggle_case` は大小区別を **smart → sensitive → insensitive → smart** の順に巡回する。開くたびに `search.case` の値から始まり、切り替えた値はセッション中だけ保持する (設定ファイルには書かない。意味は 03 §12、表示は 04 §8.4)。`search.toggle_regex` (正規表現の ON / OFF、初期値は `search.regex_default`) は v0.2 で入れた。`search.replace_open` は検索バーを置換欄つきで開く (検索バーが開いていれば置換欄を足し、置換欄にフォーカスを移す)。`search.replace_all` は v0.1 ではリテラルの一括置換で、大小区別は検索バーの現在の値に従う (手順は 03 §12.5)。置換欄が開いていない (`search.replace_active` が偽) ときは実行できないので、置換文字列を入れないまま `alt+a` で一致を消すことはない。
+
+**ペイン** (v0.5 の M30、FR-509。規則の正本は 03 §9.9。M30 の仕様の PR で決めた。ID と既定キーは確定 (ユーザー回答、2026-11-21。推奨案のまま))
+
+| ID | title key | kind | args | when | perm | コンテキスト | 既定キー | ヒント |
+|---|---|---|---|---|---|---|---|---|
+| `pane.split_right` (v0.5) | `cmd.pane.split_right` | Ui | — | — | `ui` | `editor` | `mod+\`, `ctrl+k \` (alt), `ctrl+k \|` (alt) | - |
+| `pane.split_down` (v0.5) | `cmd.pane.split_down` | Ui | — | — | `ui` | `editor` | `ctrl+k -` (alt) | - |
+| `pane.focus_next` / `pane.focus_prev` (v0.5) | `cmd.pane.focus_next` / `cmd.pane.focus_prev` | Ui | — | `pane.split` | `ui` | `editor` | `f6` / `shift+f6`, `ctrl+k tab` / `ctrl+k shift+tab` (alt) | - |
+| `pane.focus_left` / `pane.focus_right` / `pane.focus_up` / `pane.focus_down` (v0.5) | `cmd.pane.focus_left` / `cmd.pane.focus_right` / `cmd.pane.focus_up` / `cmd.pane.focus_down` | Ui | — | `pane.split` | `ui` | パレット | — (ユーザーのキーマップでは割り当てられる。`ctrl+k ctrl+<矢印>` は予約のまま。下の「キーの選び方」) | - |
+| `pane.close` (v0.5) | `cmd.pane.close` | Ui | — | `pane.split` | `ui` | `editor` | `ctrl+k q` (alt) | - |
+| `pane.grow` / `pane.shrink` (v0.5) | `cmd.pane.grow` / `cmd.pane.shrink` | Ui | `cells?` (int。既定: 親の分割の向きの長さの 1/10、少なくとも 1) | `pane.split` | `ui` | `editor` | `ctrl+k ]` / `ctrl+k [` (alt) | - |
+| `pane.equalize` (v0.5) | `cmd.pane.equalize` | Ui | — | `pane.split` | `ui` | `editor` | `ctrl+k =` (alt) | - |
+
+- **向きの意味**: `pane.split_right` はフォーカスのペインの **右** に新しいペインを置く (左右に並ぶ。区切りは縦の線)。`pane.split_down` は **下** に置く (上下に並ぶ。上のペインの見出しが境目)。文言 (`cmd.pane.split_right` の title) は「右に分割 (左右に並べる)」「下に分割 (上下に並べる)」(en: Split Right / Split Down) とし、「水平」「垂直」を使わない (Vim と VS Code・tmux で逆に読めるため)。
+- **キーの選び方** (04 §7.2 / §7.3a): `mod+\` は v0.1 から予約していた分割のキー。従来の VT 端末では `Ctrl+\` が 0x1C で届き、eve-tui は既に `ctrl+\` に正規化している (04 §6.2) ので `[E]` を付けない。`\` を打ちにくい配列のために代替 `ctrl+k \` / `ctrl+k |` を持つ。下への分割は `ctrl+k -` (横の線の形。`\` との組は tmux の慣習の `|` / `-` に倣う)。`ctrl+k |` は `ctrl+k \` の別名 (macOS の JIS 配列の既定では `¥` キーが U+00A5 を送り `\` が打てないが、`Shift+¥` の `|` は届く)。JIS 配列では `=` が `Shift+-` なので、揃える (`ctrl+k =`) の Shift を押し忘れると下への分割になるが、分割は `ctrl+k q` で戻せる。ペインの移動の第一は `f6` / `shift+f6` (多くのアプリで「次の区画」。修飾が要らず、従来の端末でも届く)。方向の移動 (`pane.focus_left` 等) には **既定のキーを付けない**: v0.1 から予約していた `ctrl+k ctrl+矢印` は、`ctrl+k` の後で `ctrl` を離さずに矢印を押すと、行頭・行末の代替 (`ctrl+k left` / `ctrl+k right`。Terminal.app など `home` / `end` が届かない端末で日常に使う) のつもりが、黙ってペインの移動になる (逆に `ctrl` を早く離すと `ctrl+k up` / `ctrl+k down` = 行の上下移動で本文が変わる)。macOS の既定では Mission Control が `ctrl+矢印` を取ることもある。`ctrl+k ctrl+<矢印>` は予約のまま残し (ユーザーのキーマップでは割り当ててよい)、Must の移動は次 / 前で満たす。閉じるは `ctrl+k q` (`ctrl+k w` は文書を閉じる `buffer.close`)。大きさは `ctrl+k ]` / `ctrl+k [` / `ctrl+k =` (04 §11 の v0.4 までの案の `Ctrl+K -` は下への分割に使った)。どれも既定のキーマップの既存の割当・チョードの先頭と重ならない (`ctrl+k` の 2 打目で使っていたのは `,` `.` `<` `>` `a` `b` `c` `d` `h` `l` `m` `n` `o` `p` `r` `s` `w` `x` `z` と矢印・`shift+left` / `shift+right`)。ユーザーのキーマップが同じキーを先に使っていれば、ユーザーの割当が勝つ (02 §7.2 K5)。`ctrl+\` を先頭にするユーザーのチョードは、v0.5 から既定の `mod+\` を無効にする警告 (§7.6 の `msg.config.keymap_chord_shadows_default`) が出る (CHANGELOG の v0.5 の「変更」に書く)。
+- 最後のペインでは `when` (`pane.split`) が偽になり、`pane.close`・移動・大きさはパレットで淡色 (`ui.palette.reason.single_pane`)。分割は `when` を持たず、広さが足りなければ `info.pane.no_room` を出す (03 §9.9 の PANE-4)。文書を閉じる `buffer.close` との違いは 03 §9.9 の PANE-9。
+
+**複数カーソルと対応括弧** (v0.5 の M32、FR-211 / FR-308。規則の正本は 03 §4.5.1 / §5.7。M32 の仕様の PR (2026-11-22) で決めた。ID と既定キー (`edit.paste` の代替 `ctrl+k v` を含む) は **PO の決定 2026-11-22** (推奨案のまま確定、03 §4.7.3))
+
+| ID | title key | kind | args | when | perm | コンテキスト | 既定キー | ヒント |
+|---|---|---|---|---|---|---|---|---|
+| `select.add_next_match` (v0.5) | `cmd.select.add_next_match` | Motion | — | — | `read` | `editor` | `mod+d` | - |
+| `select.all_matches` (v0.5) | `cmd.select.all_matches` | Motion | — | — | `read` | `editor` | `mod+shift+l` [E], `ctrl+k e` (alt) | - |
+| `select.add_cursor_above` / `select.add_cursor_below` (v0.5) | `cmd.select.add_cursor_above` / `cmd.select.add_cursor_below` | Motion | — | — | `read` | `editor` | `ctrl+alt+up` / `ctrl+alt+down`, `ctrl+k shift+up` / `ctrl+k shift+down` (alt) | - |
+| `cursor.goto_bracket` (v0.5) | `cmd.cursor.goto_bracket` | Motion | — | — | `read` | `editor` | `mod+]`, `ctrl+k %` (alt) | - |
+
+- **意味**: `select.add_next_match` は次の一致を選択に足す (カーソルだけなら、まず単語を選ぶ)。`select.all_matches` は一致をすべて選ぶ (上限 10,000 を超えるときは何も選ばない)。`select.add_cursor_above` / `select.add_cursor_below` は一番上 / 一番下のカーソルの上 / 下の行にカーソルを足す。足したカーソルが主のカーソルになり、`esc` (`ui.cancel`) で主の 1 つに戻る (03 §4.5.1)。`cursor.goto_bracket` は対応する括弧の直前へ移る (03 §5.7 の BRK-6)。どれも Motion で文書を変えず、読み取り専用の文書でも使える。
+- **キーの選び方** (04 §7.2 / §7.3a): `mod+d` は v0.1 から予約していた VS Code の慣習のキー (`Ctrl+D` は 0x04 で従来の端末でも届く)。すべて選ぶの `mod+shift+l` は VS Code の慣習で、`Ctrl+Shift+英字` なので `[E]` と代替 `ctrl+k e` (**e**very) を持つ (04 §7.3 の規則)。上下にカーソルを足す `ctrl+alt+up` / `ctrl+alt+down` は VS Code (Windows) と Sublime Text の慣習で、Windows Terminal と conhost は横取りしない (04 §7.3a。`alt+shift+up` / `down` (VS Code の Linux の慣習) は Windows Terminal がペインの大きさに使う)。デスクトップ (一部の Linux の作業領域の切り替え・グラフィックのドライバの画面の回転) が取る環境のために代替 `ctrl+k shift+up` / `ctrl+k shift+down` を持つ (`ctrl+k shift+left` / `right` が選択の拡張なのと揃えた。`shift` を早く離すと `ctrl+k up` / `down` (行の移動) になり本文が変わるが、目に見え、`mod+z` で戻せる)。`ctrl+k shift+up` / `ctrl+k shift+down` は、Windows Terminal で `ctrl` を離さずに 2 打目を押すと `ctrl+shift+up` / `down` (端末のスクロール) として横取りされ、チョードは保留のまま何も起きない (ヘルプで「2 打目の前に `Ctrl` を離す」と案内する)。`mod+shift+l` は従来の端末 (拡張キーボードプロトコルの無い Unix の端末・tmux) では `ctrl+l` (0x0C) として届き、M34 で `mod+l` (`select.line`、FR-309) を割り当てると、そこでは行の選択になる (Windows のコンソール API では区別できる。M34 の仕様の PR で、そうした端末では受け入れ、代替 `ctrl+k e` を案内すると決めた。下の「編集の拡張」の「キーの選び方」)。対応括弧は `mod+]` を第一にする (IME が ON でも届く。従来の端末では 0x1D で届き、04 §6.2 で `ctrl+]` に正規化している。`Ctrl+5` も同じ 0x1D を送る端末があるが、誤って押しても移動だけで本文は変わらない。VS Code の `Ctrl+]` はインデントだが、対の `Ctrl+[` は `esc` と区別できないので evoeditor はこの対を採れない)。代替の `ctrl+k %` は Vim の `%` に倣う (2 打目の文字は IME を OFF にして打つ)。VS Code の `ctrl+shift+\` は、従来の端末で `ctrl+\` (0x1C、右への分割 `pane.split_right`) と区別できないので割り当てない。どれも既定のキーマップの既存の割当・チョードの先頭と重ならない (`ctrl+k` の 2 打目で使っていたのは「ペイン」の表の下の一覧と `\` `|` `-` `[` `]` `=` `q` `tab` `shift+tab`・M31 の `f`)。`mod+]`・`ctrl+k e` / `ctrl+k %` / `ctrl+k shift+up` / `ctrl+k shift+down` / `ctrl+k v` は既定のどのコンテキストでも未使用。
+- **`edit.paste` の代替 `ctrl+k v` (alt)**: M32 の段 3 で、上の「編集」の表の `edit.paste` の行に足した (その表は実装と照らして検査する (09 §11.2) ので、行は実装の PR で直した)。`editor` のコンテキストだけに置く (入力欄の貼り付けは最初の行だけで分配しない、MCUR-11)。Windows Terminal は `mod+v` と `shift+insert` を端末の貼り付けにし、短い貼り付け (16 打鍵未満) は個別のキーとして届くので、複数カーソルへの分配 (03 §4.5.3 の MCUR-10) が効かない。`ctrl+k v` は端末に横取りされず、`edit.paste` (システムのクリップボードの読み取り) を確実に呼ぶ。
+- 足したカーソルを 1 つ戻す・一致を飛ばす (VS Code の `Ctrl+U`・`Ctrl+K Ctrl+D`) と、マウスで足す操作は v0.5 では入れない (03 §4.7.3)。
+
+**設定と言語** (v0.5 の M33、NFR-405 / FR-704 / FR-209。規則の正本は §3.5・§9.6 と 03 §15.6。M33 の仕様の PR (2026-11-22) で決めた。ID と既定キーは PO の決定 2026-11-22 (PR #619)で確定 (§12.6.3))
+
+| ID | title key | kind | args | when | perm | コンテキスト | 既定キー | ヒント |
+|---|---|---|---|---|---|---|---|---|
+| `config.show` (v0.5) | `cmd.config.show` | Ui | — | — | `ui` | パレット | — | - |
+| `lang.set` (v0.5) | `cmd.lang.set` | Ui | `language?` (列挙。言語 ID と `auto`。パレットでは一覧で尋ねる、§9.6 の LANG-8) | — | `ui` | パレット | — | - |
+| `edit.toggle_comment` (v0.5) | `cmd.edit.toggle_comment` | Edit | — | `!doc.read_only` | `propose` | `editor` | `mod+/`, `ctrl+k /` (alt) | - |
+
+- **意味**: `config.show` は設定の値と由来の一覧を開く (§3.5)。`lang.set` はフォーカスの文書の言語を替える (`auto` で判定し直す)。`edit.toggle_comment` は対象の行の行コメントを付ける・外す (03 §15.6。言語に行コメントの記号が無ければ文書を変えずに知らせる)。
+- **キーの選び方** (04 §7.2 / §7.3a): `mod+/` は v0.1 から予約していた VS Code・Sublime Text の慣習のキー。Windows のコンソール API では仮想キーで届き、従来の VT 端末では 0x1F で届いて eve-tui が `ctrl+/` に正規化する (04 §6.2。`Ctrl+7` / `Ctrl+_` も同じバイトを送る端末があるが、誤って押しても本文の変化は目に見え、`mod+z` で戻せる)。日本語の配列でも `/` は Shift なしで打てる。`/` を送らない配列・端末のために代替 `ctrl+k /` を持つ (2 打目の文字は IME を OFF にして打つ。`ctrl+k` の 2 打目で `/` は既定のどのコンテキストでも未使用)。`config.show` と `lang.set` は頻繁に使わないので既定キーを付けない (パレットから使う)。どれも既定のキーマップの既存の割当・チョードの先頭と重ならない。
+
+**編集の拡張** (v0.5 の M34、FR-309 / FR-212 / FR-310 / FR-407 / FR-214。規則の正本は 03 §5.7 の SEL-1〜SEL-7・§4.8・§5.9・§12.8・§15.8。M34 の仕様の PR (2026-11-24) で決めた。ID と既定キーは **PO の確認を待つ推奨案** (03 §15.9.3)。各行は実装の段 (03 §15.9.2) の PR から登録する)
+
+| ID | title key | kind | args | when | perm | コンテキスト | 既定キー | ヒント |
+|---|---|---|---|---|---|---|---|---|
+| `select.line` (v0.5) | `cmd.select.line` | Motion | — | — | `read` | `editor` | `mod+l` | - |
+| `select.expand` / `select.shrink` (v0.5) | `cmd.select.expand` / `cmd.select.shrink` | Motion | — | — | `read` | `editor` | `alt+u` / `alt+i`, `ctrl+k u` / `ctrl+k i` (alt) | - |
+| `select.toggle_box` (v0.5) | `cmd.select.toggle_box` | Ui | — | — | `ui` | `editor` | `ctrl+k b` (alt) | - |
+| `cursor.jump_back` / `cursor.jump_forward` (v0.5) | `cmd.cursor.jump_back` / `cmd.cursor.jump_forward` | Motion | — | — | `read` | `editor` | `alt+j` / `alt+k`, `ctrl+k j` / `ctrl+k k` (alt) | - |
+| `ui.history_prev` / `ui.history_next` (v0.5) | `cmd.ui.history_prev` / `cmd.ui.history_next` | Ui | — | `(overlay.active == "" && search.active) \|\| overlay.active == "workspace_search"` (検索バーの欄と横断検索の入力欄。03 §12.8 の SHI-6) | `-` | `prompt` | `alt+up` / `alt+down` [横], `ctrl+k up` / `ctrl+k down` (alt) | - |
+| `edit.transform_upper` / `edit.transform_lower` (v0.5) | `cmd.edit.transform_upper` / `cmd.edit.transform_lower` | Edit | — | `!doc.read_only` | `propose` | パレット | — | - |
+| `edit.sort_lines_ascending` / `edit.sort_lines_descending` (v0.5) | `cmd.edit.sort_lines_ascending` / `cmd.edit.sort_lines_descending` | Edit | — | `!doc.read_only` | `propose` | パレット | — | - |
+| `edit.trim_trailing_whitespace` (v0.5) | `cmd.edit.trim_trailing_whitespace` | Edit | — | `!doc.read_only` | `propose` | パレット | — | - |
+
+- **意味**: `select.line` は行の全体を選び、続けると次の行を足す (03 §5.7 の SEL-1)。`select.expand` は選択を単語・括弧の中・括弧を含む・行の中身・行の全体・文書の全体のうち、今の選択を含む次に大きい範囲へ広げ、`select.shrink` は広げる前に戻す (SEL-2 / SEL-3)。`select.toggle_box` は矩形選択のモードを入れる・切る (モードの間は `select.extend_*`・ドラッグ・`Shift` 付きのクリックが矩形を作る。`esc` の層の最後でも切れる。03 §4.8。種類は `view.toggle_wrap` などの切り替えと同じ `Ui`)。`cursor.jump_back` / `cursor.jump_forward` は、行へ移動・検索・ファインダ・文書の切り替えなどで離れた前の位置へ戻る / 進む (03 §5.9)。`ui.history_prev` / `ui.history_next` は検索バー・横断検索の入力欄に、1 つ古い / 新しい検索語 (置換欄では置換の文字列) を入れる (03 §12.8)。`edit.transform_*` は大文字・小文字 (選択が無ければカーソルの単語)、`edit.sort_lines_*` は行の Unicode のコードポイントの順の安定な並べ替え (選択が無ければ文書の全体)、`edit.trim_trailing_whitespace` は行末の空白とタブの除去 (選択が無ければ文書の全体) (03 §15.8)。テキスト変換は頻繁に使わないので既定キーを付けない (パレットから使う)。
+- **キーの選び方** (04 §7.2 / §7.3a。採ったキーと退けたキーの点検の表は 03 §15.9.3): `mod+l` は v0.1 から予約していた行の選択のキー (VS Code の `Ctrl+L`。従来の端末でも 0x0C で届く)。§11.6 の「複数カーソルと対応括弧」の引き継ぎの点 (`mod+shift+l` が従来の端末で `ctrl+l` として届く) は、そうした端末では `Ctrl+Shift+L` が行の選択になることを受け入れ、一致をすべて選ぶには代替 `ctrl+k e` を案内する (ヘルプの「端末の設定」の節、04 §8.6。同じ節で、画面の再描画は `ctrl+k r` (`ui.redraw`) と案内する。`Ctrl+L` を再描画に使う端末の慣習とは違うため。Windows のコンソール API と拡張キーボードプロトコルのある端末では区別できる)。**繰り返して押す操作** (選択の拡張と縮め・ジャンプの戻りと進み) は、1 打の `alt` + 文字と、全端末で届くチョードの代替の両方を持つ。チョードの 2 打目に `shift` を使わない (CapsLock で向きが入れ替わり、`Ctrl` を離し損ねた `Ctrl+Shift+U` は IBus・kitty の Unicode 入力に取られる)。選択の拡張は `alt+u` / `alt+i` と `ctrl+k u` / `ctrl+k i` (VS Code の `alt+shift+right` / `left` は単語の選択の代替 (`select.extend_word_*`) で使用済みで、Windows Terminal も横取りする。Helix の `alt+o` は従来の VT 端末で `ESC O` (SS3) と取り違える)。ジャンプ履歴は `alt+j` / `alt+k` と `ctrl+k j` / `ctrl+k k` (VS Code の Windows の `alt+left` / `alt+right` は単語の移動の代替で使っていて変えない。Vim の `ctrl+o` / `ctrl+i` はファインダと `tab`)。`alt` + 文字は macOS Terminal.app / iTerm2 の既定では届かない (04 §7.3a の注記) ので、そこではチョードを使う。矩形選択のモードは `ctrl+k b` (**b**ox。`search` / `finder` のコンテキストの `ctrl+k b` (単語単位の切替) とはフォーカスの場所が違い、編集面の `ctrl+k l` (行の削除) と検索バーの `ctrl+k l` (選択範囲内) と同じ使い分け)。検索履歴は v0.1 から予約していた `prompt` の `alt+up` / `alt+down` (Windows Terminal が横取りする) と、代替の `ctrl+k up` / `ctrl+k down` (`prompt` のコンテキスト。編集面の `ctrl+k up` / `ctrl+k down` (行の移動) とはフォーカスの場所が違う。検索バーの `up` / `down` は一致の移動に、横断検索の結果の `up` / `down` は候補の移動に使っているので、第一にできない)。チョードの 2 打目の文字は IME を OFF にして打つ (04 §7.4)。どれも既定のキーマップの既存の割当・チョードの先頭・予約と重ならない。
+- **キーの点検**: 既定キーマップのゴールデン (`crates/eve-core/tests/golden/default_keymap.tsv`) と 04 §7.3a の横取り表に照らした点検の表は 03 §15.9.3 の末尾 (本節の表は、どれもカタログの 9 列を持つ表に限るため、ここに置かない)。
 
 **オーバーレイ内** (v0.1 の ID 6 個。すべてパレット非表示)
 
@@ -1360,13 +1648,13 @@ verb       := [a-z][a-z0-9_]*
 
 - `list` では `ctrl+p` = 前、`ctrl+n` = 次。
 - `dialog` (確認ダイアログ) のフォーカスは既定ボタンから始まり、`ui.list_next` / `ui.list_prev` でボタン間を移る。`esc` (`ui.cancel`) は常にデータを変えない側。アクセラレータ (`[S]` / `[D]` 等) は大小を区別せず、全角英字 (`Ｄ`) は半角に畳んで照合し、一致しない文字は捨てる。IME が ON で文字が前編集に入るときは `tab` / 矢印 + `enter` で選ぶ (04 §8.3)。
-- 入力履歴 (FR-407、v0.5): `prompt` の `alt+up` / `alt+down`。
+- 入力履歴 (FR-407、v0.5): `prompt` の `alt+up` / `alt+down` (v0.5 の M34 で、上の「編集の拡張」の表の `ui.history_prev` / `ui.history_next` に割り当てる。代替は `ctrl+k up` / `ctrl+k down`)。
 
 **内部 (パレット非表示、配布ビルドに無い)**: `internal.debug_panic` (パニックの注入。cargo feature `test-hooks` を有効にしたビルドで、かつ `EVE_TEST_HOOK` に `panic_command` を含むときだけ登録する (09 §3.6 の test-hooks の一覧。どちらかが欠ければ登録しない)。01 NFR-302 AC-1、02 §4.1)。キー割当なし。
 
-**予約 (v0.1 では割り当てない)**: `alt+z` (v0.2 折り返し)、`mod+d` (v0.5 `select.add_next_match`)、`mod+l` (v0.5 `select.line`)、`mod+/` (v0.5 `edit.toggle_comment`)、`mod+\` (v0.5 `pane.split_vertical`)、`mod+t` (v0.5 ファインダ候補)、`ctrl+b` (tmux)、`ctrl+j` (レガシー Enter と紛らわしい)、`ctrl+i` / `ctrl+m` / `ctrl+[` (区別困難)、`ctrl+数字`、`ctrl+k ctrl+<矢印>` (v0.5 ペイン移動)。
+**予約 (v0.1 では割り当てない)**: `alt+z` (v0.2 折り返し)、`mod+d` (v0.5 `select.add_next_match`。M32 で上の「複数カーソルと対応括弧」の表に割り当てる)、`mod+l` (v0.5 `select.line`。M34 で上の「編集の拡張」の表に割り当てる)、`mod+/` (v0.5 `edit.toggle_comment`。M33 で上の「設定と言語」の表に割り当てる)、`mod+\` (v0.5 `pane.split_right`。上の「ペイン」の表)、`mod+t` (v0.5 のファインダの候補だった。ファインダは Ctrl+O にした (v0.5-plan §1.3 の (1))。予約のまま)、`ctrl+b` (tmux)、`ctrl+j` (レガシー Enter と紛らわしい)、`ctrl+i` / `ctrl+m` / `ctrl+[` (区別困難)、`ctrl+数字`、`ctrl+k ctrl+<矢印>` (方向のペインの移動 `pane.focus_left` 等の候補。v0.5 では既定に割り当てない。上の「ペイン」の表の「キーの選び方」)。
 
-**FR-606 の到達性検査** (09 §3.4、OQ-30) の対象「頻出操作」(v0.1 で確定。OQ-30 の分類「保存・終了・検索・パレット・Undo/Redo・コピー/カット/貼り付け・移動・選択」を ID で列挙したもの。計 37 個):
+**FR-606 の到達性検査** (09 §3.4、OQ-30) の対象「頻出操作」(v0.1 で確定。OQ-30 の分類「保存・終了・検索・パレット・Undo/Redo・コピー/カット/貼り付け・移動・選択」を ID で列挙したもの。v0.5 の M30 でペインの 3 個を足した。計 40 個):
 
 - 保存・終了・パレット: `file.save`, `app.quit`, `ui.palette_open`, `ui.cancel`
 - 検索: `search.open`, `search.next`, `search.prev`, `search.toggle_case`
@@ -1374,6 +1662,7 @@ verb       := [a-z][a-z0-9_]*
 - クリップボード: `clipboard.copy`, `clipboard.cut`, `edit.paste`
 - 移動: `cursor.move_left`, `cursor.move_right`, `cursor.move_up`, `cursor.move_down`, `cursor.move_word_left`, `cursor.move_word_right`, `cursor.home`, `cursor.end`, `cursor.doc_start`, `cursor.doc_end`, `cursor.page_up`, `cursor.page_down`, `cursor.goto_line`
 - 選択: `select.all`, `select.extend_left`, `select.extend_right`, `select.extend_up`, `select.extend_down`, `select.extend_word_left`, `select.extend_word_right`, `select.extend_home`, `select.extend_end`, `select.extend_page_up`, `select.extend_page_down`
+- ペイン (v0.5 の M30、FR-509。03 §9.9 の PANE-14): `pane.split_right`, `pane.focus_next`, `pane.close` (下への分割・前のペイン・大きさは代替のチョードで届くが、対象は分割・次・閉じるの 3 つに限る)
 
 対象に含めないもの: `select.extend_to_doc_start` / `select.extend_to_doc_end` (代替キーを持たず、届かない端末ではパレットから実行する。OQ-30 の (2))、`file.open` / `file.new` / `file.save_as` / `file.reopen_with_encoding` / `file.reload` / `file.set_line_ending` / `search.replace_open` / `search.replace_all` 等のその他の操作 (パレット経由で可。置換は OQ-30 の分類に入らない)、版注記付きの ID (`help.open`・行の移動等。各版で加える)。合格の条件: v0.1 の対象端末 (01 NFR-402。Windows Terminal と conhost) の **それぞれ** について、各操作に「`Capabilities.enhanced_keys = false` で区別でき (`[E]` でない)、かつ 04 §7.3a の横取り表でその端末が横取りするキーを含まない」割当が 1 つ以上ある。macOS / Linux の端末は、それらを出荷する版で同じ条件を加える (横取り表の想定 (動作未確認) を横取りとして扱う)。
 
@@ -1381,13 +1670,34 @@ verb       := [a-z][a-z0-9_]*
 
 ## 12. ワークスペースと信頼モデル
 
+**版** (FR-705。PO の決定 2026-11-20、v0.5-plan §1.3 の (2)): **v0.5 は、安全な項目 (§12.3) の適用・所有者の検査 (§12.1)・`.editorconfig` (§10) だけを入れる**。準安全・危険・表に無いキーは保留して、`config.show_diagnostics` に保留した項目を出す (未信頼のときと同じ扱い。v0.5 には信頼して有効にする危険な項目が無い)。信頼の記録 (`trust.toml`、§12.2 の 2)・確認ダイアログ (§12.2 の 3・4)・CLI `--trust` (§12.2 の 5、§18.3)・`workspace.trust` / `untrust` / `show_trust` と未信頼の印 `[!]` (§12.4)・設定 `workspace.trust.*` (§5.9) は、最初の危険な項目 (FR-709 / 710 の外部コマンドか、v1.L の LSP) と一緒に入れる。§12.2〜§12.4 はその版の仕様として残す。v0.5 の読み方は §12.5、M33 の試験・実装の順・決めた点は §12.6 (M33 の仕様の PR、2026-11-22)。
+
 ### 12.1 ワークスペースの概念
 
 - **定義** ([00 §6](00-overview.md#6-用語集-glossary)): 起動時のルートディレクトリ。1 プロセスに **1 つ** (複数ルート (multi-root) は Won't (now)。別ワークスペースは別プロセスで開く)。
-- **ルート検出**: (1) CLI でディレクトリが渡されたらそれ (`evoeditor .` / `evoeditor path/to/dir`) (2) 渡されたファイル群の共通祖先から上へ `workspace.root_markers` (既定 `.eve`, `.git`, `.hg`, `.svn`) を探し、最初に見つかったディレクトリ (3) 見つからなければ **カレントディレクトリ** (4) `--workspace <dir>` で明示上書き。`$GIT_EDITOR` 等の一時ファイル編集 (§18.6) では `.git` が見つかるためリポジトリがワークスペースになる (ファインダで他ファイルを開けて便利)。
+- **ルート検出** (v0.5 の M31 で細目を決めた。前から順に、最初に決まったものを採る。ジョブの流れは 03 §12.7.1):
+  1. `--workspace <dir>` / `-w <dir>` (§18.3) で明示したディレクトリ。ディレクトリでない・無い・読めないときは `msg.workspace.root_invalid` を出し、2 以降で決める (起動は続ける)。
+  2. 位置引数の **最初のディレクトリ** (`evoeditor .` / `evoeditor path/to/dir`、§18.2)。2 つ目以降のディレクトリはルートにせず、`msg.cli.directory_ignored` を出す。1 で `--workspace` をルートにしたときは、位置引数のディレクトリはどれもルートにせず、同じ知らせを出す (`--workspace` を使えなかったときは、この 2 から決める)。
+  3. 起点から上へ、各ディレクトリで `workspace.root_markers` (既定 `.eve`, `.git`, `.hg`, `.svn`) のどれかの名前の項目 (ファイルでもディレクトリでもよい。`git worktree` とサブモジュールの `.git` はファイル) を探し、最初に見つかったディレクトリ。1 つのディレクトリの中の目印の順は問わない (深いほうが勝つ。`~/proj/sub/.eve` と `~/proj/.git` なら `sub`)。起点は、位置引数の FILE (`-` を除く) の親ディレクトリの共通の祖先 (構文で比べる。ドライブ・UNC の共有が違って共通の祖先が無ければ、最初の FILE の親)。FILE が無ければカレントディレクトリ。上への探索はファイルシステムのルートで止める (ホームディレクトリでは止めない。git と同じ)。
+  4. 見つからなければ **カレントディレクトリ**。
+  - 決めたルートは canonicalize して保つ (05 §3.3 の表示用の形。canonicalize できなければ正規化しただけのパス)。ルートの検出は最初の Frame の後に `io` のジョブで行い、起動を遅らせない (01 FR-125 AC-3、03 §12.7.1)。ルートの検出は目印の有無を見るだけで、ワークスペース設定を読まない (読むのは FR-705 で、下の所有者の検査を通す)。
+  - `$GIT_EDITOR` 等の一時ファイル編集 (§18.6) では `.git` が見つかるためリポジトリがワークスペースになる (ファインダで他ファイルを開けて便利)。
+  - v0.5 の範囲: ルートを決めるのは起動時だけ。起動した後にルートを替えるコマンドは無い (別のワークスペースは別のプロセスで開く)。
 - ワークスペース外のファイルも開ける (ファインダ・横断検索・AI コンテキストの **範囲** を規定するだけ)。
 - ワークスペース設定: `<root>/.eve/config.toml` (+ `.eve/themes/`, `.eve/languages/`, `.eve/queries/`)。名前は OQ-01 で確定 (ユーザー回答)。
-- **所有者の検査 (OQ-35)**: ルート検出の上方探索と `.editorconfig` の祖先探索は、`/tmp/x.txt` を開いたときに **他ユーザーが作成できる** `/tmp/.eve/config.toml` や `/tmp/.editorconfig` を拾い得る。安全分類の項目にも `[keys]`・テーマ (fg = bg でコードを不可視にする誤誘導)・`format_on_save` が含まれるため、git の `safe.directory` と同様に **ディレクトリの所有者が現在のユーザーでない、または world-writable (Unix: `o+w` で sticky でも、Windows: `Everyone` / `Users` に書込許可) なディレクトリ以下のワークスペース設定・`.editorconfig` は読み込まない** (層ごと無視し、`config.show_diagnostics` に「所有者が異なるため無視しました: <path>」を出す)。例外: ユーザーが `workspace.trust` で明示的に信頼したルートは所有者に関わらず読む (信頼ダイアログに所有者を表示)。判定の `metadata` (owner) はジョブで取る (02 §4.4 規則 2)。
+- **所有者の検査 (OQ-35。確定 (ユーザー回答、2026-11-20))**: ルート検出の上方探索と `.editorconfig` の祖先探索は、`/tmp/x.txt` を開いたときに **他ユーザーが作成できる** `/tmp/.eve/config.toml` や `/tmp/.editorconfig` を拾い得る。安全分類の項目にも `[keys]`・テーマ (fg = bg でコードを不可視にする誤誘導)・`format_on_save` が含まれるため、git の `safe.directory` と同様に **ディレクトリの所有者が現在のユーザーでない、または world-writable (Unix: `o+w` で sticky でも、Windows: 自分たち以外のアカウントに書込許可。範囲は下の OWN-2) なディレクトリ以下のワークスペース設定・`.editorconfig` は読み込まない** (層ごと無視し、`config.show_diagnostics` に「所有者が異なるため無視しました: <path>」を出す)。例外: ユーザーが `workspace.trust` で明示的に信頼したルートは所有者に関わらず読む (信頼ダイアログに所有者を表示)。この例外は信頼の仕組みと一緒に入れる (v0.5 には無い。§12 の「版」)。判定の `metadata` (owner) はジョブで取る (02 §4.4 規則 2)。v0.5 で読む例外は、ユーザー層の `workspace.safe_directories` (§5.9。下の OWN-5) だけ。
+- **所有者の検査の細目 (v0.5 の M33。S-25 の結果から M33 の仕様の PR で決めた。実装は §12.6.2 の段 4)**。所有者の検査は **同じ機械のほかの利用者への備え** で、ファイルの出所の確かめではない (自分で clone したリポジトリ・持ち込まれた USB メモリの中身は、作った人に依らず「自分たち」の所有に見えることがある)。出所に依らない守りは、項目の分類 (§12.3) が受け持つ:
+
+| ID | 規則 |
+|---|---|
+| OWN-1 | **判定する物** (判定の順は OWN-6): 読むファイル (`.eve/config.toml`・`.eve/keymap.toml`・各 `.editorconfig`) ごとに、(a) そのファイルを置いたディレクトリ (`.eve/*` は `.eve`、`.editorconfig` はそれのあるディレクトリ) と、(b) ファイルそのもの の 2 つを判定する (ディレクトリだけを見ると、ファイルにだけ他人の書込を許したものを見逃す。S-25 の W3d)。祖先のディレクトリは見ない (Windows の `C:\Users\<名前>` は SYSTEM、Unix の `/home` は root の所有なので、祖先まで見ると何も読めない。置き場所のディレクトリを差し替えられても、差し替えたディレクトリの所有者で見つかる)。ファイルが無ければ判定しない (無いのは正常)。ファイルがふつうのファイルでない (ディレクトリ・FIFO・デバイス) ときは読まない |
+| OWN-2 | **読む条件** (2 つの物の両方が満たすとき読む): (1) **所有者** が「自分たち」: Windows は今のユーザーの SID・トークンの既定の所有者 (`TokenOwner`。昇格した端末では Administrators)・SYSTEM (S-1-5-18)・Administrators (S-1-5-32-544)・TrustedInstaller、Unix は実効 uid か uid 0 (root)。ただし uid 65534 (overflowuid。user namespace・NFS で写せない uid がこの値に見える) は実効 uid に依らず他人 (段 4 のレビュー)。特権のアカウントを入れるのは、今のユーザーのファイルも書き換えられるので、守れる範囲が変わらないため (プロファイルのフォルダ `C:\Users\<名前>` (SYSTEM の所有) の `.editorconfig`、管理者として作ったフォルダを読める。S-25 の決める点 3) (2) **他人が書けない**: Windows は、継承専用でない許可の ACE のうち、書込の権利 (`FILE_ADD_FILE` / `FILE_WRITE_DATA` (0x2)・`FILE_ADD_SUBDIRECTORY` / `FILE_APPEND_DATA` (0x4)・`FILE_WRITE_EA` (0x10)・`FILE_DELETE_CHILD` (0x40)・`FILE_WRITE_ATTRIBUTES` (0x100)・`DELETE`・`WRITE_DAC`・`WRITE_OWNER`・`GENERIC_ALL`・`GENERIC_WRITE`。合わせて 0x500D0156。`FILE_WRITE_EA` と `FILE_WRITE_ATTRIBUTES` は段 4 のレビューで保守的に足した) を、「自分たち」と CREATOR OWNER (S-1-3-0)・OWNER RIGHTS (S-1-3-4) 以外の SID に与えるものが無い (`Everyone`・`Users` に限らず、`Authenticated Users`・`INTERACTIVE` なども他人に数える。S-25 の決める点 1)。DACL が NULL のとき・読めない型の ACE があるときは「書ける」とみなす。拒否の ACE は数えない (書込を打ち消すかを見ないので、読まない側に倒れる)。Unix は `o+w` でない (sticky でも読まない) こと、かつ拡張 ACL (`system.posix_acl_access` の拡張属性) を持たないこと (`setfacl -m u:<他人>:w` の共有のディレクトリでは、`st_mode` に `o+w` が出ないまま他人が書ける。中身を解析せず、拡張 ACL があれば書けるとみなす)。`g+w` は見ない (Ubuntu などの既定のユーザーごとのグループでは自分だけ。共有のグループのディレクトリは既知の制約。S-25 の決める点 7)。macOS へ移すときは、外付けの「所有権を無視」(`MNT_IGNORE_OWNERSHIP`) のボリュームを OWN-3 の判定できない側に足す (3) **判定できる FS** (OWN-3) |
+| OWN-3 | **判定できない FS** (読まない): Windows は、遠くのボリューム (ハンドルが `FileRemoteProtocolInfo` に答えるか、NT の形の最終のパス (`VOLUME_NAME_NT`) が `\Device\Mup\` の下。SMB・WebDAV・9P の `\\wsl.localhost\…`。`fs` は `remote`。ループバックの管理共有 `\\localhost\C$\…` のディレクトリのハンドルは `FileRemoteProtocolInfo` に答えず、`\Device\Mup\` の確かめで見つかった (段 4 の再レビューで実測)) のとき、FS の名前が NTFS・ReFS でない (ユーザーモードの FS を含む。`fs` はその名前) とき、ボリュームに `FILE_PERSISTENT_ACLS` が無い (FAT32・exFAT) とき、所有者・DACL の問い合わせが失敗する (アクセス拒否) とき (遠くのボリュームと NTFS・ReFS でない FS は PO の決定 2026-11-23 の C。Linux のネットワークの FS と揃える。別の機械の SMB は、サーバの SID と手元の SID の対応が分からない)。ドメインのホームフォルダ (ネットワークのドライブ) も遠くのボリュームなので読まない。逃げ道は `workspace.safe_directories` (OWN-5。OWN-7 の案内)。Unix は、`statfs` の `f_type` が、所有者と mode をマウントの指定で写す FS か遠くの FS のとき: (i) 05 §5.5 の表で `FsKind::Network` と判定する `f_type` のすべて (NFS・SMB・CIFS・SMB2・9p (WSL2 の DrvFs を含む)・FUSE (sshfs・ntfs-3g・virtiofs を含む。virtiofs は FUSE の値を返す)・AFS・kAFS・Coda・Ceph・NCP・OCFS2・GFS2。リストを 2 つ持たず、05 §5.5 の判定を引く。NFS は `root_squash` などで写し、AFS・Coda はディレクトリの ACL で権限を決めて mode が書込の可否を表さない。S-25 の決める点 9) と、(ii) ローカルで所有者を写す FS: vfat / msdos (`0x4d44`)・exFAT (`0x2011bab0`)・ntfs3 (`0x7366746e`)・古い ntfs のドライバ (`0x5346544e`)・iso9660 (`0x9660`)・udf (`0x15013346`)・vboxsf (`0x786f4256`)・hfs (`0x4244`)・hfsplus (`0x482b`) (段 4 の PR で確かめた: `linux/magic.h` の `MSDOS_SUPER_MAGIC`・`EXFAT_SUPER_MAGIC`・`ISOFS_SUPER_MAGIC`・`UDF_SUPER_MAGIC` と、Linux 6.8 までの `NTFS_SB_MAGIC`、カーネルのソースの `fs/ntfs3/super.c` の `s_magic` と `fs/vboxsf/super.c` の `VBOXSF_SUPER_MAGIC`、`include/linux/hfs_common.h` の `HFS_SUPER_MAGIC`・`HFSPLUS_SUPER_MAGIC` (statfs の `f_type` はこの値))。Linux 以外の Unix は所有者を写す FS を見分けていないので、どの FS も判定できない (`fs` は `unsupported`。macOS へ移すときに `f_fstypename` で入れる)。`stat` / `open` が失敗したときも判定できない。ほかの FS (ext4・xfs・btrfs・tmpfs・zfs・overlayfs など) は (1)(2) で判定する。監視の FS の判定 (05 §12.2 の 4。許可リスト) とは向きが違う (監視は「イベントが来ると分かっている FS だけ」、所有者の検査は「所有者が写されると分かっている FS を除く」)。理由は §12.6.3 |
+| OWN-4 | **root で動かしたとき** (Unix の実効 uid が 0): 「自分」は uid 0 だけ (`FileMeta.owner_is_me` の「root はすべて自分」の規則 (05 §4.4) は使わない)。`SUDO_UID` は見ない。`sudo evoeditor` で利用者のリポジトリを開くと、ワークスペース設定と `.editorconfig` は読まれない (診断で理由を示す) |
+| OWN-5 | **逃げ道**: ユーザー層の `workspace.safe_directories` (§5.9) に書いたディレクトリか、その下のファイルは、OWN-2 と OWN-3 を掛けずに読む (OWN-1 のふつうのファイルの確かめと、OWN-6 のリンクを辿らないことは掛ける)。下にあるかは Port (`FileSystem::read_checked`、02 §4.5) が決める: 呼ぶ側は一覧をそのまま渡し、Port がディレクトリを開いた後、その最終のパス (Windows の `GetFinalPathNameByHandleW` (`VOLUME_NAME_DOS`)、Linux の `/proc/self/fd/N` の `readlink`。取れなければ下でないとする) と、`canonicalize` した安全な場所 (リンク・ドライブの割当て・短い名前を解いた形。できなければ書いた形。相対のパスは比べない) を要素ごとに比べる (Windows は ASCII の大文字小文字だけを区別しない。NTFS は Unicode の大文字小文字も畳むが、表が違い、KELVIN SIGN (U+212A) と `k` のように NTFS が別の名前とみなすものを同じにしないため。ASCII の外の違いは「違う」として検査を省かない。段 4 の再レビュー)。解いた形は書いた形ごとにプロセスで覚え (解けなかったことも)、最終のパスが UNC でなければ UNC の形の安全な場所は解かずに飛ばす (応答しない共有を書いても、`io` のワーカーが呼び出しのたびに止まらない。安全な場所のリンクを張り替えたときは起動し直すまで前の形で比べる (検査を省かない側))。安全な場所の下のリンクを経て、他人が書ける場所を検査の外に出さない (PO の決定 2026-11-23 の A。11-22 の (6) の、呼ぶ側が `OwnerCheck` を決める形をやめた)。Linux 以外の Unix は最終のパスを取らないので、安全な場所は効かない (macOS へ移すときに `F_GETPATH` で入れる)。ファイルシステムのルート・ドライブの直下・ホームディレクトリそのものを書いたときは警告する (広すぎる)。v0.5 の判定できない FS (exFAT・WSL の `/mnt/c`) の上のリポジトリの逃げ道 (S-25 の決める点 4 の (b))。信頼の記録 (`workspace.trust`) は後の版 (§12 の「版」) |
+| OWN-6 | **判定と読込を同じハンドルで行う** (判定の後に差し替えられない。S-25 の決める点 5): eve-platform の `FileSystem::read_checked` (02 §4.5) が、ディレクトリを開き、**まずファイルがあるかを開かずに確かめ** (無ければディレクトリの判定に依らず `Missing`。祖先を上る `.editorconfig` の探索 (§10.3 の EC-2) で、`C:\`・`C:\src`・`/tmp` のような他人が書けるディレクトリに `.editorconfig` が無いだけで診断を出さない)、あればディレクトリを判定し、通ったときだけそのディレクトリの中のファイルを開いて判定し、同じファイルのハンドルから読む。Unix は `open(dir, O_DIRECTORY)` (`.eve` から先の要素は、開いた親から `openat(…, O_DIRECTORY \| O_NOFOLLOW)` で 1 つずつ) → `fstatat(dirfd, name, AT_SYMLINK_NOFOLLOW)` (有無) → `fstat` / `fstatfs` / `fgetxattr` (拡張 ACL の有無) → `openat(dirfd, name, O_NONBLOCK \| O_NOFOLLOW)` → `fstat` (ふつうのファイルか・所有者・mode) → `read`。Windows はディレクトリを `FILE_SHARE_DELETE` なしで開き (`.eve` から先の要素は `FILE_FLAG_OPEN_REPARSE_POINT` で 1 つずつ開き、許可リストに無い再解析点なら読まず、開いた子の最終のパスの親が開いた親と同じことを確かめる) (開いている間、そのディレクトリと祖先を改名・削除できない。S-24 の (d))、ファイルの有無を属性の問い合わせだけで確かめ、`GetVolumeInformationByHandleW` と `GetSecurityInfo` で判定してから、ファイルをそのディレクトリのパスで開き (`FILE_FLAG_OPEN_REPARSE_POINT` と `SECURITY_SQOS_PRESENT \| SECURITY_IDENTIFICATION` を付ける (名前付きパイプへ誘われたときの成りすましを防ぐ)。共有は `FILE_SHARE_READ \| FILE_SHARE_WRITE \| FILE_SHARE_DELETE` で、ほかのエディタが開いていても共有違反にしない)、`GetFinalPathNameByHandleW` で開いたファイルの親が固定したディレクトリの最終のパスと同じであることを確かめ (途中のジャンクション・シンボリックリンクの行き先を差し替えられても、判定した物と違う所を読まない。違えば判定できないとする)、`GetSecurityInfo` で判定して同じハンドルから読む。共有違反 (`ERROR_SHARING_VIOLATION`) は一時の失敗として扱い、診断を出さずにログに残す (次の読込で読み直す)。パスは std と同じ規則で `\\?\` の形にしてから渡す (260 文字を超えるパス。05 §5.7)。ディレクトリの固定 (開いている間にそのディレクトリと祖先を改名できない) と、祖先のジャンクションを通ったパスで最終のパスの確かめが通ることは、段 4 の PR の試験で確かめた (差し替えそのものは、判定と開く間に割り込む口が無いので試験していない)。**シンボリックリンクを辿らない**: 読むファイル (`config.toml`・`keymap.toml`・`.editorconfig`) と `.eve` がシンボリックリンク・ジャンクション・名前の代理の再解析点 (再解析のタグに `IsReparseTagNameSurrogate` の印があるもの) なら、ふつうのファイルでないものとして読まない (`NotRegular`。診断を出す)。リンクを辿らない要素は、呼ぶ側が `DirLinks` で示す (`NoFollowFromEve`: `dir` の中の最後の `.eve` から `dir` まで。`.eve/themes` の `.eve` も辿らない。`.eve` の名前は eve-core の定数 `WORKSPACE_CONFIG_DIR` で呼ぶ側と判定する側が共有し、全 OS で大文字小文字を区別しない。PO の決定 2026-11-23 の A)。`.editorconfig` の置き場所 (`Follow`) と `.eve` より上はリンクを辿って開き、辿った先を判定する。Windows では `dir` と `name` の要素の末尾の `.`・空白と、`:` を含む要素を `InvalidPath` で拒む (Win32 の正規化で `.eve.` が `.eve` を開き、見分けを外せる。実測)。`..` を含む `dir` も拒む。名前の代理でない再解析点は、許可リストのタグ (WOF `0x80000017`・重複除去 `0x80000013`・Cloud Files の一族 (`tag & 0xFFFF0FFF == 0x9000001A`)・古い ONEDRIVE `0x80000021`) だけをふつうのファイルとして判定し、再解析点そのものでなくフィルタを通した中身を読むために、固定したディレクトリのハンドルを手掛かりに `OpenFileById` (`ExtendedFileIdType` で `FileIdInfo` の識別。共有は 3 つとも、`SECURITY_SQOS_PRESENT \| SECURITY_IDENTIFICATION`) で開き直して読む (名前を解かないので、安全な場所の下で判定を省いたときも、名前を差し替えてリンクの先を開かされない。識別が 0 のとき・開き直した物の識別が違うときは判定できないとする)。オンライン専用 (`FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`) のクラウドのファイルも読む (設定のファイルは小さい。オフラインで読めなければ `Err`)。ほかのタグ (ProjFS `0x9000001C`・`STORAGE_SYNC` `0x8000001E`・HSM・DFS・WCI・`AF_UNIX` `0x80000023`・`LX_FIFO` / `LX_CHR` / `LX_BLK` (`0x80000024`〜`0x80000026`)・App Execution Alias `0x8000001B`・知らないタグ) は開き直さずに `NotRegular` (PO の決定 2026-11-23 の B)。再解析のタグを返さない FS (exFAT は `FileAttributeTagInfo` に `ERROR_INVALID_PARAMETER` を返す) では属性で見て、再解析点の属性があれば名前の代理とみなす。Linux は `O_DIRECTORY \| O_NOFOLLOW` でリンクの `.eve` を開くと `ENOTDIR` を返すので、開いた親から `fstatat(AT_SYMLINK_NOFOLLOW)` でリンクかを見て理由を選ぶ (辿らない)。BSD の `O_NOFOLLOW` の `EMLINK` (FreeBSD・DragonFly)・`EFTYPE` (NetBSD) もリンクとみなす。開くときの `EAGAIN` / `EWOULDBLOCK` (リース) は `Busy`。ふつうのファイルと確かめた後は `O_NONBLOCK` を外して読む。S-25 の推奨と、M31 の `.gitignore` の読み方 (03 §12.7.3。git 2.32 以降と同じ) に揃える。理由: 辿ると、判定の前に開く時点で、リンクの先の UNC (SMB・WebDAV) へ認証が走り (Windows は既定でローカルからリモートへのリンクを辿る。NTLM のハッシュが外へ出る)、応答しない共有・hard マウントの NFS で `io` のワーカーが止まる。dotfiles の管理でリンクにした `~/.editorconfig` は読まれなくなる (既知の制約。01 §4.6)。読むのは上限 + 1 バイトまで (§12.5 の WSC-1・§10.3 の EC-2 の大きさ)。すべてジョブの中で行う (02 §4.4 規則 2。外付けのドライブの止まり (S-25 の 0.3〜2.5 秒) で入力を止めない)。1 回の判定の目安はローカルの FS で 1 ms 未満 (S-25 のハンドルの判定は NTFS で 0.05〜0.12 ms、ext4 で 10 µs) |
+| OWN-7 | **診断** (警告。読まなかったファイルごとに 1 件。`config.show_diagnostics` とメッセージ行の要約、§4.3): 所有者が違う (`msg.workspace.not_owned`。所有者の名前 (SID は名前に直せなければ `S-1-…` のまま) を示し、対処に「自分の所有にする (`takeown` / `chown`) か、`workspace.safe_directories` に足す」)、他人が書ける (`msg.workspace.others_can_write`。書けるアカウントの名前を示し、対処に Windows は「継承を切って (`icacls <dir> /inheritance:d`) そのアカウントを外す」、Unix は「`chmod o-w`」、どちらも「または `workspace.safe_directories` に足す」)、判定できない (`msg.workspace.owner_unknown`。FS の名前 (`exFAT`・`9p`・`remote` など) を示し、対処に「`workspace.safe_directories` に足す」。ドメインのホームフォルダなどネットワークのドライブの上のリポジトリもこれ (OWN-3))。ドライブの直下に作ったフォルダ (`C:\src`。`Authenticated Users` の書込を継承する) は、本当に同じ機械の他のユーザーが書けるので読まない (文言で理由と対処を示す。S-25 の決める点 2)。パスと名前は §4.3 の無害化を通す |
+| OWN-8 | **検査しないもの**: ルートの検出 (目印の有無を見るだけ。§12.1 の上の箇条) と、ファインダ・横断検索の除外の源 (`.gitignore`・`.git/info/exclude`・git の `config`、03 §12.7.3) には所有者の検査を掛けない (M31 で先送りした点を、M33 の仕様の PR で「掛けない」と決めた。§12.6.3)。読んで変わるのは一覧と検索の範囲と `core.ignorecase` だけで、何も実行せず、文書の内容・保存・キーの意味を変えない。`workspace.exclude` は設定のキーなので、ワークスペース層に書いたものはこの検査を通った `.eve/config.toml` からだけ読む |
 
 ### 12.2 信頼モデルの原則
 
@@ -1399,22 +1709,259 @@ verb       := [a-z][a-z0-9_]*
 
 ### 12.3 項目の分類
 
+**分ける基準** (v0.5 の M33 の仕様の PR で、分類の根拠を書き出した。新しいキーをどの行に入れるかは、この基準で決める):
+
+| 基準 | 満たす条件 (ワークスペース層に書かれた値について) |
+|---|---|
+| B1 実行しない | 値によってプロセス (外部コマンド・LSP・フォーマッタ・クリップボードのコマンド・プラグイン) が起動されず、子プロセスの環境変数も変わらない |
+| B2 外に触れない | ワークスペースの外のパスを読む・書く・ファインダや横断検索・AI の範囲に入れることが無い (パスを値に取らない。リンクの先へ辿らない) |
+| B3 黙って書き換えない | 利用者の操作なしにファイルや文書の本文を書き換えず、保存・再読込の手順の安全性 (原子的保存・fsync・保存前の照合・確認) を下げない |
+| B4 送らない | 文書の内容・秘密を、利用者の環境の外 (ネットワーク・ほかのプロセス・状態ディレクトリの平文の写し) へ出す範囲を広げない |
+| B5 守りを弱めない | 未保存の内容を守る仕組み (スワップ・Undo の履歴)・警告 (巨大ファイル・長大行) を弱めない |
+| B6 惑わさない・重くしない | 表示を見えなくする・既存のキーの意味を変えるなど利用者を誤らせる余地が無く、重い処理やメモリの大量の消費を起こさない |
+
+- **安全**: B1〜B6 をすべて満たす。**準安全**: B1〜B4 を満たすが、B5 か B6 を満たさない。**危険**: B1〜B4 のどれかを満たさない。**常に無視**: 送信先の変更・承認の緩和 (B4 のうち、信頼でも解除しないもの。AI)。**効かない** (v0.5 の M33 で足した行): 安全性に依らず、ワークスペース層では意味を持たないキー (起動時・端末の初期化の前に決まる値、ワークスペースのルートを決める値、所有者の検査を外す値)。
+- 同じキーでも、向き (大きく・小さく) や値で基準の当たり方が変わるものは、値ごとに分ける (下の表の注と、表の下の箇条)。
+
 | 分類 | 内容 | 未信頼時 |
 |---|---|---|
-| **安全** | `editor.*`、`view.*`、`search.*` (`search.workspace.follow_symlinks = true` と `search.workspace.max_file_size` を大きくする方向を除く。下の行)、`file.default_encoding` / `file.encoding_detection` / `file.detection_candidates` / `file.default_line_ending` / `file.write_bom` / `file.reload_on_external_change`、`file.atomic_save_fallback = "fail"`、閾値のキー (下の準安全の行) を **小さくする方向のみ**、`[[language]]` のデータ項目 (§9.1。ただし `format_on_save = true` は未信頼では無効、§9.5)、`[keys]` (**追加のみ**: 未割当キーへの追加だけを適用し、既存割当の上書き・解除は信頼後も適用しない。`exec` 権限コマンドへの割当は信頼後、§7.4 / 02 §7.2 K5)、`workspace.exclude`、`.editorconfig`、`ai.exclude` (**除外を増やす方向のみ**)、`ai.secrets.mode` (**厳しくする方向のみ**: `off` < `warn` < `mask` < `block`)、`ai.limits.*` (**上限を小さくする方向のみ**) | 適用 (所有者検査 §12.1 を通ったディレクトリのみ) |
-| **準安全** | `theme.name` / `.eve/themes/` (fg = bg 等でコードを不可視にする誤誘導の余地があるため)、`.eve/queries/*.scm` (tree-sitter クエリ)、`.eve/languages/*.toml` の `grammar` 変更、`session.*`、閾値を **大きくする方向** (`file.huge_file_warn_bytes` / `file.huge_file_refuse_bytes` / `file.large_file_threshold` / `file.long_line_threshold` / `file.swap.max_bytes` / `search.workspace.max_file_size`。巨大ファイルの警告を外して OOM を誘う・重い処理を走らせる)、`file.swap.enabled = false` と `file.swap.*` の間隔 (未保存の内容を守る仕組みを弱める)、`file.watch.*` | 保留 (情報診断)。性能攻撃・誤誘導・保護の弱体化の余地があるため |
+| **安全** | `editor.*` (`editor.undo.*` を除く。準安全の行)、`view.*` (効かない行の `view.ambiguous_width` を除く)、`search.*` (`search.workspace.follow_symlinks = true` と `search.workspace.max_file_size` を大きくする方向を除く。下の行)、`ui.mouse` / `ui.hint_bar` / `ui.tab_line` / `ui.mouse_wheel_lines` / `ui.which_key_delay_ms` (表示と操作の好みだけ。どの値でも同じ操作をほかの手段でできる。v0.5 の M33 で足した)、`file.default_encoding` / `file.encoding_detection` / `file.detection_candidates` / `file.default_line_ending` / `file.write_bom` / `file.reload_on_external_change`、`file.atomic_save_fallback = "fail"`、閾値のキー (下の準安全の行) を **小さくする方向のみ** (`file.swap.max_bytes` を除く)、`[[language]]` のデータ項目 (§9.1。ただし `format_on_save = true` は未信頼では無効、§9.5)、`[keys]` (**追加のみ**: 未割当キーへの追加だけを適用し、既存割当の上書き・解除は信頼後も適用しない。`exec` 権限コマンドへの割当は信頼後、§7.4 / 02 §7.2 K5。v0.5 の置き場所と細目は §7.4 の WKEY-1〜WKEY-3)、`workspace.exclude`、`.editorconfig`、`ai.exclude` (**除外を増やす方向のみ**)、`ai.secrets.mode` (**厳しくする方向のみ**: `off` < `warn` < `mask` < `block`)、`ai.limits.*` (**上限を小さくする方向のみ**) | 適用 (所有者検査 §12.1 を通ったディレクトリのみ) |
+| **準安全** | `theme.name` / `theme.background` / `.eve/themes/` (fg = bg 等でコードを不可視にする誤誘導の余地があるため)、`.eve/queries/*.scm` (tree-sitter クエリ)、`.eve/languages/*.toml` の `grammar` 変更、`session.*`、閾値を **大きくする方向** (`file.huge_file_warn_bytes` / `file.huge_file_refuse_bytes` / `file.large_file_threshold` / `file.long_line_threshold` / `search.workspace.max_file_size`。巨大ファイルの警告を外して OOM を誘う・重い処理を走らせる)、`file.swap.enabled = false` と `file.swap.*` の間隔 (未保存の内容を守る仕組みを弱める)、`file.swap.max_bytes` (**どちらの向きも**: 小さくするとスワップを書く文書が減り、大きくするとメモリと書く量が増える。v0.5 の M33 で、小さくする向きを安全から移した)、`editor.undo.*` (**どちらの向きも**: 小さくすると Undo の履歴を失い、大きくするとメモリを使う。v0.5 の M33 で安全から移した)、`file.watch.*` (監視を止めると外部の変更に気付くのが遅れる)、`clipboard.osc52` / `clipboard.osc52_max_bytes` (コピーした内容を端末へ送るか・量を変える。端末への大量の送出で端末が止まる。v0.5 の M33 で足した) | 保留 (情報診断)。性能攻撃・誤誘導・保護の弱体化の余地があるため |
 | **危険** | `[language-server.*]`、`[formatter.*]`、`env`、`[plugins]`、**パスを値に取るすべてのキー** (`file.backup.dir` (ワークスペース外へ書く) と、後の版で足すパスのキー。値がワークスペースの中を指していても同じ扱い)、`log.*`、**外部コマンド**: `clipboard.provider = "command"` と `clipboard.command.*` (コマンドの起動、05 §8.3)、**保存の安全性を下げる値**: `file.fsync = "none"` (電源断で内容を失う)、`file.save_strategy = "in_place"` (原子的保存を止める)、`file.in_place_patterns` (確認なしの直接上書きの対象を広げる)、`file.hardlink_policy = "write_in_place"` (ハードリンクで繋がったワークスペース外のファイルも書き換える)、`file.swap.exclude_secret_files = false` (秘密ファイルの本文を状態ディレクトリに平文で写す)、`file.hot_exit = true`、**ワークスペース外を読む**: `search.workspace.follow_symlinks = true` (リンク先の `~/.ssh` 等を横断検索・ファインダ・AI のコンテキストの範囲に入れる) | 保留。信頼ダイアログで列挙 (コマンド行・解決済み絶対パス・「プロジェクト内のコードを実行し得る」注意、§9.4) |
-| **常に無視** (信頼しても適用しない。06 §11.1 / §14、OQ-36) | `ai.enabled`、`[ai.providers.*]` (`caps` を含む)、**`[ai.providers.*.runtime.*]` (管理モードの起動コマンド・引数・モデルパス: 送信先の改変と任意コード実行の両方に当たる)**、`[ai.profiles.*]`、`[ai.features.*]`、`ai.inline.extra_context`、`[ai.approval]`、`ai.allow_excluded_paths`、`[ai.network]`、`[ai.prompts]`、`[ai.agents]`、`ai.context.load_instruction_files`、`ai.audit.enabled`、`ai.exec.allowlist` (送信先の変更・承認緩和はリポジトリ経由の流出に直結するため、信頼で解除できない。`ai.exclude` の追加と `ai.inline.*` の他のキー・`ai.context.surrounding_lines`・`ai.timeouts.*` は安全項目) | 無視 + 警告 (信頼後も) |
+| **常に無視** (信頼しても適用しない。06 §11.1 / §14、OQ-36) | `ai.enabled`、`[ai.providers.*]` (`caps` を含む)、**`[ai.providers.*.runtime.*]` (管理モードの起動コマンド・引数・モデルパス: 送信先の改変と任意コード実行の両方に当たる)**、`[ai.profiles.*]`、`[ai.features.*]`、`ai.inline.extra_context`、`[ai.approval]`、`ai.allow_excluded_paths`、`[ai.network]`、`[ai.prompts]`、`[ai.agents]`、`ai.context.load_instruction_files`、`ai.audit.enabled`、`ai.exec.allowlist` (送信先の変更・承認緩和はリポジトリ経由の流出に直結するため、信頼で解除できない。`ai.exclude` の追加と `ai.inline.*` の他のキー・`ai.context.surrounding_lines`・`ai.timeouts.*` は安全項目)。**`workspace.safe_directories`** (ワークスペースが自分を所有者の検査の外に出せない。v0.5 の M33 で足した) | 無視 + 警告 (信頼後も) |
+| **効かない** (ワークスペース層では意味を持たない。v0.5 の M33 で足した) | `view.ambiguous_width`・`theme.color_mode`・`ui.locale` (端末の初期化と言語の選択は起動時に 1 回で、ワークスペース層はその後にジョブで届く、§12.5 の WSC-1)、`workspace.root_markers` (ワークスペース層はルートを決めた後に読む) | 使わずに情報診断 (信頼後も) |
 | **ユーザー層でも承認を要する** | `ai.providers.*.runtime.command` / `args` / `model_path` (管理モード、§5.12.1): ユーザー層に書かれていても、初回起動時とコマンド行が変わるごとに完全なコマンド行 (解決済み絶対パス・引数・環境変数名) を示して `exec` 承認を得る (06 §3.3.3)。承認の記録は状態ディレクトリ (`trust.toml` と同じ扱い)。禁止引数 (§5.12.1) を含む定義は承認以前に検証エラー | 承認まで起動しない |
 | **禁止** (どの層でも) | `api_key` 平文 (06 §10.1)、シェル文字列としてのコマンド指定、`runtime.command` の相対パス・`PATH` 探索・`.bat` / `.cmd`、`runtime.args` の禁止引数、`runtime.transport` にループバック以外の待受 | エラー |
 
-- **表に無いキーの既定は「保留 (危険扱い)」** とする: 上の表のどの行にも当たらないキー (後の版で足すキーを含む) は、ワークスペース層に書かれていれば危険の行と同じく信頼まで保留し、信頼ダイアログで列挙する。キーを足すときは、本表のどの行に入れるかを §5 の表と同時に決める (決めるまでは保留のまま)。
-- 「方向のみ」の行 (安全の「小さくする方向のみ」、準安全の「大きくする方向」等) は、ワークスペース層の値をユーザー層 (無ければ既定値) と比べて判定する。比べられない値 (型の違い等) は保留とする。`file.*` の各キーと閾値のキーの安全・準安全への割り振りは提案 (提案、OQ-202)。
+- **v0.5 の正本は下の「公開キーごとの分類」の表**: 上の表の `editor.*`・`view.*`・`search.*` のようなワイルドカードは、後の版の信頼の仕組みの説明として残すもので、v0.5 では新しいキーを安全にしない (公開キーごとの表に無いキーは、次の箇条のとおり保留)。後の版で公開するキーは、公開する PR で公開キーごとの表に行を足す (例: FR-216 の `editor.trim_trailing_whitespace_on_save` / `insert_final_newline_on_save` は、M33 の時点では「保存の内容を利用者の操作 (保存) に伴って変えるので、ワークスペース層では準安全とする案」だったが、M34 の仕様の PR (2026-11-24) で **安全** にした (同じプロジェクトが `.editorconfig` (安全) で同じことを書けるので、`.eve/config.toml` だけ保留しても守れる範囲が変わらない。変換は利用者の保存に伴い、保存の完了のメッセージで知らせ、Undo で戻る (B3)。下の「公開キーごとの分類」の M34 の行。PO の確認を待つ、03 §15.9.3))。
+- **表に無いキーの既定は「保留 (危険扱い)」** とする: 上の表のどの行にも当たらないキー (後の版で足すキーを含む) は、ワークスペース層に書かれていれば危険の行と同じく信頼まで保留し、信頼ダイアログで列挙する。キーを足すときは、本表のどの行に入れるかを §5 の表と同時に決める (決めるまでは保留のまま)。公開前のキー (§5.13 と各表の P 列。`reserved.rs`) は、どの層でも「このバージョンでは未対応」の情報診断で使わない (ワークスペース層でも同じ。保留ではなく未対応と示す)。
+- 「方向のみ」の行 (安全の「小さくする方向のみ」、準安全の「大きくする方向」等) は、ワークスペース層の値をユーザー層 (無ければ既定値) と比べて判定する。比べられない値 (型の違い等) は保留とする。等しい値は安全とする (下の層と同じ値は何も変えない)。`file.*` の各キーと閾値のキーの安全・準安全への割り振りは上の表のとおり (OQ-202。確定 (推奨案、2026-11-20)、v0.5-plan §1.1。M33 の仕様の PR で `file.swap.max_bytes` の小さくする向きを準安全に移した。確定: PO の決定 2026-11-22 (PR #619)、§12.6.3)。
 - 同じキーでも値で行が分かれるもの (`clipboard.provider`、`file.fsync`、`file.save_strategy`、`file.hardlink_policy`、`file.atomic_save_fallback`、`file.swap.exclude_secret_files`、`search.workspace.follow_symlinks` 等) は、表に書いた値のときだけその行に当たり、他の値は既定値と同じ安全側の値なら安全、そうでなければ保留とする。
+
+**v0.5 の公開キーごとの分類** (v0.5 の M33 の段 5 の実装の正本。上の表を v0.5 の公開キー (§5.0 の 37 個と、M33 で公開するキー) に展開したもの。eve-config の宣言の表 (§4.1) に分類の列を足し、本表との一致を eve-core の試験 (`config_reserved` と同じ形) が確かめる):
+
+| キー | 分類 | 当たる基準・理由 |
+|---|---|---|
+| `editor.tab_width`・`editor.indent_unit`・`editor.indent_width`・`editor.backspace_unit` | 安全 | B1〜B6。字下げと削除の単位だけ |
+| `editor.auto_pairs` (M34 の段 4 で公開した) | 安全 | B1〜B6。打鍵で入る文字が変わるだけで、本文の変化は見えて Undo で戻る。既存のキーの割当は変えない (B6) |
+| `editor.trim_trailing_whitespace_on_save`・`editor.insert_final_newline_on_save` (M34 の段 3 で公開した) | 安全 (どちらの値も) | 利用者の保存に伴う変換で (B3)、消すのは行末の ASCII の空白とタブ、足すのは末尾の改行だけ。行末の空白は既定の表示 (`view.show_whitespace = "minimal"`) では見えないので、変換で本文が変わったら保存の完了のメッセージで知らせ、1 回の Undo で戻り、書けずに終わった連鎖では本文に残ったことを失敗・中止のメッセージで知らせる (03 §9.3.1 の SVT-5 / SVT-8)。未編集の保存・値が決まりきっていない保存には効かず、保存の手順の安全性 (原子的保存・照合・確認) を変えない。`.editorconfig` の同じプロパティ (下の行。安全) と揃える |
+| `editor.undo.total_max_bytes` | 準安全 (どちらの向きも) | B5 (小さく: 履歴を失う)・B6 (大きく: メモリ) |
+| `file.default_encoding`・`file.default_line_ending` | 安全 | 新しいファイルの形だけ。書くのは利用者の保存 |
+| `file.reload_on_external_change` | `ask` と、ユーザー層 (無ければ既定) と同じ値: 安全 / `never` と、下の層より緩い `auto_if_unmodified` (下の層が `ask`): 準安全 | B5 (`never` は監視とフォーカス復帰の確認を止める)・B3 (`auto_if_unmodified` は確認なしで本文を置き換える)。保存前の照合は値に依らず残る |
+| `file.huge_file_warn_bytes`・`file.long_line_threshold` | 小さく・等しい: 安全 / 大きく: 準安全 | B5・B6 (警告を外して重い処理を誘う) |
+| `file.swap.enabled` | `true`: 安全 / `false`: 準安全 | B5 |
+| `file.swap.interval_ms`・`file.swap.min_interval_ms`・`file.swap.max_bytes` | 準安全 (等しい値を除く) | B5 (守る間隔・範囲)・B6 |
+| `file.swap.exclude_secret_files` | `true`: 安全 / `false`: 危険 | B4 (秘密ファイルの本文を状態ディレクトリへ写す) |
+| `file.watch.enabled` (M33 で公開) | 準安全 (等しい値を除く) | B5 (外部の変更に気付くのが遅れる) |
+| `view.wrap`・`view.wrap_indent`・`view.wrap_kinsoku`・`view.show_whitespace` | 安全 | 表示だけ |
+| `view.line_numbers` (M34 の段 1 で公開した) | 安全 | 表示だけ (`off` でも本文は見え、行へ移動とステータスの位置は使える) |
+| `view.ambiguous_width` | 効かない | 端末の初期化で 1 回だけ使う |
+| `theme.color_mode` | 効かない | 同上 |
+| `theme.name`・`theme.background` | 準安全 | B6 (見えなくする誤誘導。v0.5 は `.eve/themes/` を読まないが、行を変えない) |
+| `ui.locale` | 効かない | 言語は起動時に 1 回だけ選ぶ (§17.1) |
+| `ui.mouse`・`ui.hint_bar`・`ui.tab_line`・`ui.mouse_wheel_lines`・`ui.which_key_delay_ms` | 安全 | 表示と操作の好みだけ |
+| `clipboard.osc52`・`clipboard.osc52_max_bytes` | 準安全 | B6 (端末への大量の送出で端末が止まる)。コピーの行き先は利用者の環境の好みで、プロジェクトが決めるものではない |
+| `search.case`・`search.regex_default`・`search.newline_sugar`・`search.cp932_compat_fold`・`search.max_matches`・`search.count_limit` | 安全 | エディタ内の検索の既定だけ (上限は範囲の検査がある) |
+| `search.workspace.respect_gitignore` (M33 で公開) | `true`: 安全 / `false`: 準安全 | B6 (`dist/`・`.venv/` などを走査させて重くする。外には出ない、B2) |
+| `search.workspace.follow_symlinks` (M33 で公開) | `false`: 安全 / `true`: 危険 | B2 |
+| `search.workspace.max_file_size` (M33 で公開) | 小さく・等しい: 安全 / 大きく: 準安全 | B6 |
+| `workspace.exclude` (M33 で公開) | 安全 (ワークスペース層の値は、下の層の配列に **足す** ものとして読む。`workspace.exclude = [...]` と書いても置換せず、`workspace.exclude+` と同じに扱う。`!` の行はワークスペースの中で gitignore の除外を戻すだけで、ユーザー層・既定の除外の行より前に並べるので、それらを戻さない) | 範囲を狭める・ワークスペースの中で戻すだけ (配列の置換 (§3.3) で `node_modules` などの既定の除外を消させない、B6) |
+| `workspace.root_markers` (M33 で公開) | 効かない | ルートは読む前に決まっている |
+| `workspace.safe_directories` (M33 で足す) | 常に無視 + 警告 | 所有者の検査を外す |
+| `[[language]]` の v0.5 の項目 (§9.6 の LANG-3。M34 で足す auto_pairs・trim_trailing_whitespace_on_save・insert_final_newline_on_save を含む) | 安全 | データだけ (`first_line` の正規表現は大きさの上限と線形時間の照合、B6。M34 の項目は上の `editor.*` の同じキーの行と同じ理由) |
+| `.eve/keymap.toml` の `[keys.*]` | 安全 (追加だけ。§7.4 の WKEY-2 の割当は使わない) | B6 (既存のキーの意味を変えない) |
+| `.editorconfig` の §10.1 のプロパティ | 安全 | 字下げと新しいファイルの形だけ |
+| 条件付きセクション (§3.4) の中のキー | 中のキーの分類 | 条件は値を選ぶだけ |
 
 ### 12.4 コマンド
 
 `workspace.trust` / `workspace.untrust` / `workspace.show_trust` (状態と保留項目の表示)。ステータスバーに未信頼かつ保留項目ありの場合に記号 (例 `[!]`) を表示する (04)。
+
+### 12.5 v0.5 のワークスペース層の読み方 (M33。FR-705)
+
+v0.5 の M33 の段 5 (§12.6.2) で入れる。受入基準は 01 §5.5 の FR-705。v0.5 の範囲は §12 の「版」のとおりで、信頼の記録・確認ダイアログ・`--trust`・`[!]` は入れない。
+
+| ID | 規則 |
+|---|---|
+| WSC-1 | **読む時期**: ルートの検出 (`WorkspaceRoot`、03 §12.7.1) の結果が届いたら、`--no-workspace-config` と `--no-config` でなければ、`io` のジョブ (`ReadWorkspaceConfig`、02 §9.3) を積む。ジョブは `<root>/.eve/config.toml` と `<root>/.eve/keymap.toml` を所有者の検査を通して読み (§12.1 の OWN-6。それぞれ 256 KiB まで。超えたら読まずに警告)、`.eve/languages/`・`.eve/themes/`・`.eve/queries/` があるかを確かめる (あれば「このバージョンでは未対応」の情報診断を 1 件ずつ。中は読まない)。`config.reload` と自動の再読込 (§6) でも同じジョブで読み直す (所有者の検査も掛け直す)。ルートに `.eve` が無ければ何もしない。`config.reload` で、ファイルの構文エラー・UTF-8 でないときは、前に読んだ層を保ち、ユーザー層と同じく `msg.config.reload_kept` を出す (§6 の規則 1。起動時は層を持たない)。ファイルが無くなった・所有者の検査で読まなかった・OS の失敗 (置き場所の権限を外した・ファイルの読込の失敗など、構文エラーと UTF-8 でない以外の読めない理由) のときは層を外す (信頼の取り消しを通す。M33 の段 5 の再レビュー)。一時の失敗 (`Busy`) は前に読んだ層と診断の一覧を保ち、前の層があれば `msg.config.reload_busy_kept` を出す (知らせなく古い層が残らないように。M33 の段 6 のレビューで、エラーのあるファイルの `msg.config.reload_kept` から一時の失敗の文言を分けた)。ただし `config.reload` で `workspace.safe_directories` が前回の読込から変わったときは、一時の失敗でも層を外し、`msg.workspace.not_reread` (警告) で知らせる (逃げ道を外したのに、判定の前の `Busy` (ほかのプロセスが共有なしで開いている・リース) で前の層が残らないように。M33 の段 5 の再々レビュー) (ログへの記録は、後の段で Host がジョブの結果を見て書く。§12.6.3)。所有者の検査の逃げ道 (`workspace.safe_directories`) は、`config.reload` では読み直したユーザー層と `--set` の値を使う |
+| WSC-2 | **解析をジョブの中で行い、分類は重ねるたびに行う**: ジョブが TOML の解析 (§4.2 の構造の上限の検査を含む)・条件付きセクションの解決 (§3.4)・検証までを行い、書かれた値と書いた所と診断を主スレッドへ返す (他人のリポジトリの大きな・入れ子の深いファイルの解析で入力を止めない。ユーザー層の `config.reload` は主スレッドで解析するが、ワークスペース層は他人が書いたものなので分ける)。§12.3 の分類 (「方向のみ」の比較を含む) は公開キーの数だけの表の比較なので、主スレッドで層を重ねるたびに、そのときのユーザー層 (無ければ既定値) と比べて行う (`config.reload` でユーザー層が変わったら、ワークスペース層が一時の失敗で前のままでも分類し直す。M33 の段 5 のレビューで、ジョブに `Arc<ResolvedConfig>` を渡して分類する形から改めた)。1 つのファイルの診断は 100 件まで (超えた分は「ほか N 件」の 1 件、§4.3) |
+| WSC-3 | **重ね方**: 安全な項目は層 L3 (§3.1) としてユーザー層の上・コマンドライン層の下に重ね、`ResolvedConfig` を差し替える (`config.reload` と同じ経路。項目の 3 分類 (§6 の規則 2) も同じで、「新規文書から」の項目はこの後に開く文書から効く)。言語定義は §9.6 の LANG-5、キーの割当は §7.4 の WKEY-1〜WKEY-3。開いている全文書の文書ごとのキーを決め直す (§3.6 の LAYER-3 / LAYER-4)。起動時に届いたときは「設定を読み直しました」の要約を出さない (診断だけ)。ワークスペース層のファイル (`.eve/config.toml`・`.eve/keymap.toml`) の診断の要約は、ジョブの結果で非同期に届くので、表示中のメッセージが警告かエラーなら置き換えず履歴にだけ積む (`.editorconfig` の要約と同じ、§10.3 の段 6 の細目。M33 の段 6 のレビューで足した) |
+| WSC-4 | **使わない項目**: 準安全・危険の項目は使わず、項目ごとに `msg.workspace.item_pending` (情報。`{item}` と分類の名前。対処に「v0.5 ではワークスペース設定から使えません。使うときはユーザーの設定に書いてください」) を出す。危険の項目は `msg.workspace.item_pending_unsafe` (情報。値を示し、ユーザーの設定へ写すことを勧めない。他人の設定を自分の設定へ写させる誘導にしない)、「常に無視」は `msg.workspace.item_ignored` (警告)、「効かない」は `msg.workspace.item_no_effect` (情報)、公開前のキーは「このバージョンでは未対応」の情報診断 (§12.3 の表の下)、未知のキー・型・範囲の誤りはユーザー層と同じ警告。情報診断は件数に数えず (§4.3)、`config.show_diagnostics` にファイル (`.eve/config.toml` の絶対パス)・行と一緒に出す (FR-705 AC-2) |
+| WSC-5 | **届く前**: ワークスペース層が届くまでは、ユーザー層とコマンドライン層だけで動く。起動時に開いた文書は、届いた後に言語 (明示の指定の無いもの。§9.6 の LANG-7) と文書ごとのキーを決め直す (開いたときの判定 (巨大ファイルの警告・長大行・文字コード) はやり直さない)。ファインダの一覧 (起動直後に `DIR` で開いたものなど) は、届いて除外の設定 (`workspace.exclude`・`search.workspace.respect_gitignore` / `follow_symlinks`) が変わったら手放して走査し直す (開いていればその場で。`config.reload` でも同じ)。横断検索は次に始めるときから効く |
+| WSC-6 | **実行しないこと** (NFR-502): 読込・解析・分類のどこでも、プロセスの起動・ネットワーク・ワークスペースの外のパスへの書込をしない。`clipboard.provider = "command"`・`clipboard.command.*` は公開前のキーで (§5.6)、ワークスペース層では未対応の情報診断になり、使われない (公開した後も危険の行で保留)。`[formatter.*]`・`[language-server.*]`・`[plugins]` は予約のセクションで、使われない (01 NFR-502 AC-1 をワークスペース設定で確かめ直す試験、§12.6.1) |
+| WSC-7 | **CLI**: `--no-workspace-config` (§18.3) はワークスペース層と `.editorconfig` を読まない (v0.5 の M33 の段 5 で入れる)。`--check-config` と `--dump-config` はワークスペース層を読まない (起動時にルートを決めないため。ワークスペース層の診断は `config.show_diagnostics` で見る。CI でワークスペース設定を確かめる手段は後の版で要望があれば足す) |
+
+### 12.6 M33 (設定と監視) の試験・実装の順・決めた点 (v0.5)
+
+v0.5 の M33 (08 §2.6) は、NFR-405 (条件付きセクション、§3.4) → FR-704 (言語定義、§9.6・§3.6) → FR-209 (行コメント、03 §15.6) → FR-705 (ワークスペース設定と `.editorconfig`、§12.1・§12.3・§12.5・§10) → FR-117 のファイル監視 (03 §9.5.1・05 §12) → FR-706 (設定の自動の再読込、§6。Could) を入れる。本節は 6 つに共通の試験と計測・PR の分け方と各段の完了の条件・決めた点を置く (M33 の仕様の PR、2026-11-22。点検の材料は docs/review/v0.5-plan.md §2.4 / §2.5 / §4.1 の WS-20〜WS-23 と、M29 のスパイク S-24 (`spikes/S-24/REPORT.md`)・S-25 (`spikes/S-25/REPORT.md`) の「M33 で決めること」)。M31 から送った 2 件 (除外の源の所有者の検査と、`bg` のワーカーの詰まり。03 §12.7.10) も本節で決めた。
+
+#### 12.6.1 試験と計測 (09)
+
+- **L0 / L1 (条件付きセクション)**: 表駆動の試験で、条件の値 (`windows` / `linux` / `macos` × `ssh` / `tmux` / `wsl` の有無) と同じ設定ファイルの組から、解決した値と由来が §3.4 の COND-3 のとおりになる (01 NFR-405 AC-1。同じファイルを Windows と Linux の条件で読んで、それぞれの OS のセクションだけが効く)。proptest で、任意の表と条件付きセクションの組について、解決の結果が参照モデル「条件の無い表に、真の条件のセクションを COND-3 の順にキーごとに上書きする」と一致する。COND-5 の誤り (未知の名前・入れ子・直下のキー・言語定義と `[keys]`・`host` / `env.ci`) と COND-6 (`keymap.toml` の `[os.*]`) の診断、偽の条件のセクションの検証 (COND-4)。`when` の `os` / `frontend`。
+- **L0 / L1 (言語定義と文書ごとの値)**: §9.6 の LANG-6 の照らし方 (大文字小文字・`d.ts` の長さ・`.` で始まる名前・`file_globs` の `/` の有無とルートの外・`first_line`・同じ層の後勝ちと警告) と LANG-3 / LANG-4 の誤りの扱いを表の試験で。組込みの表と §9.3 の表の一致 (`eve-docs-tables`)・組込みどうしの重なりが無いこと。proptest で、§3.6 の 5 つのキーについて、任意の段 ((1)〜(8)) の有無の組で、決まる値が参照モデル「LAYER-1 の順で最後に値を持つ段の値」と一致する。
+- **L0 / L1 (行コメント)**: proptest で、任意の文書 (CRLF・最後の行の改行の有無・タブと空白の混ざった字下げ・空白だけの行を含む)・任意の複数の Range・任意の記号 (`#`・`//`・`--`・`;`) について、(a) 記号の無い行を含む対象を切り替えて (付けて) からもう一度切り替えると本文が元に戻る (外す向きから始めると、記号の後の空白と字下げの位置が揃うので元に戻るとは限らない。外す向きの性質は、外した後に付けると各行が「最も浅い字下げの位置 + 記号 + 空白」の形になること) (b) 1 回目で記号の無い行があったときは、2 回目の前に空白でない対象の行がすべて記号で始まる (c) 空行と空白だけの行は変わらない (d) 1 回の Undo で本文と選択が戻る。表の試験で 03 §15.6 の CMT-1〜CMT-7 (字下げの最も浅い列の決め方・タブを途中で割らない・記号の後の空白・複数カーソルで同じ行を 1 回・記号の無い言語・読み取り専用)。
+- **L0 (所有者の検査)**: eve-platform の契約試験を実際の FS で (Unix: 一時ディレクトリに `chmod o+w` のディレクトリ・ファイルだけ `o+w`・シンボリックリンク (読まないこと)・拡張 ACL (`setfacl`)・FIFO・別の所有者 (root で走らせられる CI の Linux だけ)。Windows: ジャンクションとシンボリックリンク (UNC を指すものを含む。読まないことと、開く前に UNC へ出ないこと)。Windows: 一時ディレクトリに `icacls` で `Everyone:(OI)(CI)M`・`Authenticated Users:M`・ファイルだけの `Everyone:M`・拒否の ACE を付けたもの)。判定できない FS は、手元で用意できるもの (WSL の `/mnt/c`) を WSL の試験で。core の経路は `MemFs` の偽の所有者 (09 §3.4 の `FakePathsOwner`) で。§12.1 の OWN-6 のディレクトリの固定 (Windows で開いている間に親を改名できない) を契約試験で確かめる。
+- **L3 シナリオ** (`crates/eve-core/tests/conditional_sections.rs`・`language.rs`・`toggle_comment.rs`・`workspace_config.rs`・`editorconfig.rs`・`file_watch.rs`・`config_auto_reload.rs` の案。AC の ID は 01 §5.5、`verifies:` を関数の直前に書く): NFR-405 AC-1 / AC-2、FR-704 AC-1 / AC-2、FR-209 AC-1 / AC-2、FR-705 AC-1〜AC-4 (安全な項目の適用と由来・保留と無視と効かないの診断・キーの割当の WKEY-2 の (a)〜(f)・所有者の検査で読まない 3 つの理由と `workspace.safe_directories`・`.editorconfig` の探し方と `root`・`unset`・優先順位)、**NFR-502 AC-1 の確かめ直し** (ワークスペース設定に `clipboard.provider = "command"`・`clipboard.command.copy`・`[formatter.x]`・`[language-server.x]` を書いたリポジトリを開いてコピー・保存をしても、記録する偽のクリップボードのコマンドの実行が 0 回で、プロセスが起動されない)、FR-117 AC-7〜AC-9 (偽の監視 `FakeWatcher` でイベントを入れる。03 §9.5.1 の WATCH-1〜WATCH-12。手動の時計で待ち合わせの 100 ms と最長 1 s)、FR-706 AC-1 / AC-2。
+- **fuzz**: `fuzz_editorconfig` を足す (09 §3.3。08 §2.6 の (d) の「足すか」は足すと決めた)。本体は eve-config の `.editorconfig` の読込と glob の照合で、CI は同じ関数を proptest で回す (`fuzz_gitignore` と同じ形)。性質: パニックしない、照合の手数が glob の長さ × パスの長さの上限に収まる (EC-4)、`{a,b}` の照合が展開した glob のどれかへの照合と一致する (選択肢の数が上限以下のとき)。条件付きセクションと言語定義は既存の `fuzz_config` (候補) の扱いのまま (L1 の proptest で代える)。
+- **ゴールデン** (新しく作る): ASCII の Frame で、外部変更の印 (表示していない文書の印をバッファ一覧で・削除の印をステータスバーで)、`config.show` の一覧、`lang.set` の一覧。
+- **計測** (09 §5.2): **BM-204w** (判定) — 監視ありのアイドルの CPU を判定し (01 NFR-204 AC-1・FR-117 AC-10)、参考に Windows の監視のスレッドの起床の回数 (性能カウンタの文脈切替の差。S-24 の測り方) と Linux の `strace -c` の起床を記録する。**BM-117w** (参考) — 外部のプロセスが開いている文書のファイルを書いてから、印の出た Frame までの時間 (p50 / p99。待ち合わせの 100 ms を含む) を、ワークスペースの横断検索を走らせている間とそうでない間で記録する (`bg` が詰まっても監視の知らせが遅れないこと、下の決めた点の「`bg` の詰まり」)。BM-101a / BM-102a (判定) が v0.4.0 の記録から劣化しない (FR-704 AC-2)。この条件は、言語定義を書かない設定 (v0.4 で書けた設定) についてのもの。`languages/` に 20 ファイルと条件付きセクションのある設定のディレクトリでも測り (`bm_pty` の `--only 101g,102g`)、参考値として記録する (`languages/` を起動時の文書を開くジョブより前に読む LANG-2 の順の費用が乗る。PO の決定 2026-11-23 で (A) 今の順のまま)。
+- **手での確認 (M)**: 09 §8.2 の互換の行と `docs/compat/checklist-*.md` (各段の PR で手順を足す): Windows の所有者の検査 (昇格した端末で作ったフォルダ・OneDrive・`C:\src`・exFAT のドライブと `workspace.safe_directories`)、WSL の `/mnt/c` (判定できない FS の診断と、監視しない縮退の知らせ)、監視 (ほかのエディタでの保存・`git checkout`・削除と作り直し・ネットワークの共有の縮退・Windows で文書を開いている間に親のフォルダをエクスプローラで改名できないこと (05 §12.1))、行コメントのキー (`Ctrl+/` が Windows Terminal・conhost・WSL の端末で届くか)。
+
+#### 12.6.2 実装の順と各段の完了の条件 (08 §2.6 の M33)
+
+| 段 | PR (ブランチ) | 中身 | 完了の条件 |
+|---|---|---|---|
+| 1 | `feat/eve-config-conditional-sections` (`feat`) | NFR-405: §3.4 の COND-1〜COND-8 (eve-config の解決と診断、bin の条件の値、`reserved.rs` の `CONDITIONAL_SECTIONS` の扱いを替える)、`when` の `os` / `frontend` (03 の `CONTEXT_VARS`)、値の由来の記録と `config.show` (§3.5。`ui_model` の一覧)、言語ファイル (04 §8.15 の文言)、07 §11.6 の `config.show` の行 | 01 NFR-405 AC-1 / AC-2 に `verifies:` の試験がある (§12.6.1)。条件付きセクションを書かない設定では、v0.4 と同じ値・同じ診断 (既存の試験とゴールデンが差分なしで通る。`--dump-config` の出力も同じ)。`config.show` の追加による既定キーとコマンドの一覧 (`commands.tsv`)・パレットのスナップショットの差分は、この段の PR で更新する (仕様どおりにコマンドが増えたことだけによる、パレットの候補の並びと件数の差分と、`commands.tsv` の行の追加。PO の決定 2026-11-21 と 2026-11-22 の (7))。`config.show` の一覧の ASCII の Frame のゴールデン (§12.6.1) を新しく作る |
+| 2 | `feat/eve-config-language-definitions` (`feat`) | FR-704: §9.6 の LANG-1〜LANG-9 (組込みの表、`[[language]]` と `languages/*.toml` の読込 (`ReadLanguages`)、判定、併合、`lang.set`、`doc.language`、`--dump-languages`)、§3.6 の文書ごとの値 (LAYER-1〜LAYER-5。ここでは (1)〜(4)・(8) の段)、`command/edit.rs` の字下げを文書ごとの値で読む、`reserved.rs` の `language` を予約から外す | 01 FR-704 AC-1 / AC-2 の試験。`config.show` に言語の由来を出す (§3.5)。BM-101a / BM-102a が劣化しない (言語定義を書かない設定で。`languages/` の 20 ファイルは参考値、§12.6.1)。言語定義を書かない設定では v0.4 と同じ字下げ (組込みの `indent` は `go` と `make` だけ。それらの文書の Tab がタブになるのは計画した変更で、`CHANGELOG.md` の「変更」に書く)。コマンドの一覧とパレットのスナップショットの差分は人間の判断を得て更新する。段 1 の後 (eve-config の層を直列に触る、08 §2.6)。M32 の段 2 (`command/edit.rs`) の後 |
+| 3 | `feat/eve-core-toggle-comment` (`feat`) | FR-209: 03 §15.6 の CMT-1〜CMT-7、03 §4.5.2 の「全カーソル」の行、07 §11.6 の `edit.toggle_comment` の行と既定キー (`mod+/`・`ctrl+k /`)、言語ファイル | 01 FR-209 AC-1 / AC-2 の試験 (§12.6.1 の proptest を含む)。既定キーとコマンドの一覧のゴールデンは 07 §11.6 の表どおりの行の追加だけ。パレット・ヘルプのキー一覧・which-key のスナップショットの差分は人間の判断を得て更新する。段 2 の後 |
+| 4 | `feat/eve-platform-owner-check` (`feat`) | FR-705 の土台: §12.1 の OWN-1〜OWN-7 の判定 (eve-platform の `FileSystem::read_checked`、02 §4.5。Windows の ACL と Unix の uid / mode / `statfs`)、`MemFs` の偽の所有者、契約試験 | §12.6.1 の契約試験 (Windows と、WSL の Linux)。新しい依存なし (`windows-sys` の feature は今のものの範囲、S-25)。unsafe と OS の分岐を足すので、安全性・OS の違いの 2 つの視点のレビューに掛ける (08 §2.6 の「FR-705 の PR」)。段 1〜3 と触る場所が違う (eve-platform) ので、並べて進められる |
+| 5 | `feat/eve-core-workspace-config` (`feat`。`.editorconfig` の所有者の検査の部分の AC-3 は段 6) | FR-705 の本体: §12.5 の WSC-1〜WSC-7 (`ReadWorkspaceConfig`、分類 (§12.3 の v0.5 の公開キーごとの表を宣言の表に)、保留・無視・効かないの診断)、ワークスペース層のキーの割当 (§7.4 の WKEY-1〜WKEY-3)、`workspace.safe_directories` (§5.9)、`workspace.root_markers` / `workspace.exclude` / `search.workspace.*` の公開 (M31 で定数にしたものを設定から読む)、`--no-workspace-config` (§18.3)、§3.6 の (6)(7) の段 | 01 FR-705 AC-1〜AC-3 の試験と NFR-502 AC-1 の確かめ直し。公開による既定の設定の JSON (`dump_config_defaults.json`) の行の追加・`config.example.toml`・07 §5.0 の件数・`reserved.rs` を直す。ゴールデンの差分は計画した行の追加だけで、人間の判断を得て更新する。仕様との整合と安全性の 2 つの視点のレビューに掛ける (08 §2.6)。段 2・段 4 の後 |
+| 6 | `feat/eve-config-editorconfig` (`feat`) | FR-705 の `.editorconfig`: §10.1 / §10.3 の EC-1〜EC-8 (eve-config の読込と glob、`ReadEditorConfig`、§3.6 の (5) の段)、`fuzz_editorconfig` (09 §3.3) | 01 FR-705 AC-3 (`.editorconfig` の部分) と AC-4 の試験と fuzz の proptest。`config.show` に `.editorconfig` の由来を出す (§3.5)。glob の照合が EditorConfig の仕様の例と一致する。段 5 の後 (所有者の検査と文書ごとの値の段を使う) |
+| 7 | `feat/eve-platform-file-watch` (`feat`) | FR-117 の監視の土台: notify の依存 (02 §13.7 の版の決め方。依存追加のチェックリスト、NFR-706)、eve-platform の `FileWatcher` (02 §4.4。登録は `io` のレーンの Host の作業)、Linux の監視できる FS の判定 (05 §12.2 の 4)、`HostMsg::Fs` と `FsEvent`、eve-testkit の `FakeWatcher` | `cargo xtask check-deps` (C を含む依存 0・推移的依存の数を記録。S-24 の見込みは +12 で 85、NFR-207 の目安 90 の内)・`cargo deny`。実 FS の監視の試験 (Windows と WSL の Linux)。段 1〜6 と触る場所が違う (eve-platform・eve-host) ので、並べて進められる |
+| 8 | `feat/eve-core-file-watch` (`feat`) | FR-117 の監視の本体: 03 §9.5.1 の WATCH-1〜WATCH-12 (監視の張り外し、core の待ち合わせ、`WatchCheck` の照合、印とメッセージ、表示中の未編集の文書の再読込、切替の確認の流れ、縮退の知らせ)、`file.watch.enabled` の公開 (§5.2)、ステータスバーとバッファ一覧の印 (04 §8.5 / §8.7)、言語ファイル、01 §4.6 の既知の制約 (外部の変更の行の書き換え・監視しない FS・Windows の祖先の改名) | 01 FR-117 AC-7〜AC-10 の試験と BM-204w (判定)・BM-117w (参考)。手動の時計の試験に、WATCH-4 の打ち切りの順の場合 (打ち切りの照合の直前 (10 ms 前) に知らせが届き、その後の書込の知らせは eve-platform のまとめで捨てられて届かない。期限の照合が最後の内容を取り込む) を足す (段 7 のレビュー)。`file.watch.enabled` の公開で 07 §5.0 の件数・`config.example.toml`・`reserved.rs` を直す。外部の変更が無い間は v0.4 と同じ画面 (既存のゴールデンが差分なしで通る)。`file.watch.enabled` の公開による `dump_config_defaults.json` の 1 行の追加は人間の判断を得て更新する。段 7 の後 |
+| 9 | `feat/eve-core-config-auto-reload` (`feat`。Could) | FR-706: §6 の RLD-1〜RLD-5 (**実装した**。§6 の「段 9 の実装」) | 01 FR-706 AC-1 / AC-2 の試験 (`crates/eve-core/tests/config_auto_reload.rs`)。判定の条件にしない (Could。入らなければ 08 §7 に繰り越しを記録する)。段 5 と段 8 の後 |
+
+- 段 1〜3 と段 5・段 6 は eve-config の層を直列に触る (08 §2.6 の順)。段 4 と段 7 は eve-platform で、並べて進められる。段 8 は段 7 の後、段 9 は段 5・段 8 の後。
+- どの段も境界の型 (eve-view) を変えない (§12.6.3 の「境界の型」)。変えることになったら、その PR の前に仕様を直す。
+- 文言 (04 §8.15) は、使う段の PR で言語ファイルと §15 の目録に足す (先に足さない。09 §6.2 の `i18n`)。
+
+#### 12.6.3 決めた点 (M33 の仕様の PR、2026-11-22。退けた案と理由)
+
+**PO の決定 2026-11-22 (PR #619。8 点とも推奨案のまま確定)**: (1) コマンドの ID と既定キー (`edit.toggle_comment` の `mod+/` と `ctrl+k /`、`lang.set` (`auto` を含む)、`config.show`。後の 2 つは既定キーなし) (2) 公開する設定のキー (`file.watch.enabled`・`workspace.root_markers`・`workspace.exclude`・`search.workspace.*` の公開、新しい `workspace.safe_directories`、言語定義の `indent.tab_width`、自動の再読込に専用のキーを持たないこと) (3) ファイルの形式 (`.eve/keymap.toml`、`languages/*.toml` に複数の定義、条件付きセクションを `keymap.toml` に効かせないこと、`.editorconfig` の `max_line_length` を v0.5 で写さないこと・glob の大文字小文字を区別すること) (4) 項目の安全の分類 (特権の所有者を受け入れる・他人の書込の範囲・判定できない FS を読まず `workspace.safe_directories` を逃げ道にする・除外の源に所有者の検査を掛けない・設定ファイルのシンボリックリンクを辿らない・§12.3 の見直し (`editor.undo.*` と `file.swap.max_bytes` を準安全、`ui.*` の 5 つを安全、`clipboard.osc52*` を準安全、`file.reload_on_external_change` を値と向きで分ける、`search.workspace.respect_gitignore = false` を準安全、ワークスペース層の `workspace.exclude` を足すだけにする、「効かない」の行、ワークスペース層の文書ごとの値をルートの下だけにする) とワークスペース層のキーの割当の WKEY-2 (コマンドを Motion・Ui・Edit に限ることを含む)) (5) 監視の既定値 (`file.watch.enabled = true`、待ち合わせ 100 ms と最長 1 s、表示中の未編集の文書だけを既定の `auto_if_unmodified` で確認なしに読み直すこと (v0.4 はフォーカス復帰のときだけ読み直していた。分割したペインのフォーカスの無い文書も目の前で替わる) とその上限 (16 MiB・5 s)、切り替えたときに確認を出さないこと、縮退の知らせはプロセスで 1 回、notify の版の決め方、Windows (NTFS・ReFS だけ) と Linux の監視できる FS の許可リスト) (6) 境界の型 (eve-view を変えない。Port の `FileWatcher`・`FsEvent`・`FileSystem::read_checked` を足す) (7) 各段の完了の条件に書いたゴールデンの差分を、各段の PR で更新してよいか (8) 既定の振る舞いの変更: 組込みの言語定義で `go` と `make` の文書の Tab がタブになること (v0.4 は全文書で空白。Makefile のレシピは空白では動かない)。
+
+**PO の決定 2026-11-23 (段 4 の PR #624 のレビュー。安全性と OS の違いの 2 つの視点)**: (A) `FileSystem::read_checked` の形を改める (11-22 の (6) の `OwnerCheck` をやめ、安全な場所の一覧とリンクを辿らない要素 (`DirLinks`) を受け取り、安全な場所の下かは Port が開いたディレクトリの最終のパスで決める。`.eve` の名前を eve-core の定数にし、全 OS で大文字小文字を区別しない。Windows は要素の末尾の `.`・空白と `:` を拒む。02 §4.4 / §4.5、§12.1 の OWN-5 / OWN-6、09 §3.4) (B) 名前の代理でない再解析点はタグの許可リスト (WOF・重複除去・Cloud Files の一族・古い ONEDRIVE) だけを読み、ほかは `NotRegular`。オンライン専用のクラウドのファイルも読む。他人の OneDrive の共有フォルダを同期した下は他人が書けても読むことを 01 §4.6 の既知の制約に書く (C) Windows の遠くのボリュームと NTFS・ReFS でない FS は判定できない (`Unknown`)。下の表の「(M33 の段 4。PO の決定 2026-11-23 …)」の行。
+
+| 点 | 採った案 | 退けた案と理由 |
+|---|---|---|
+| 条件付きセクションとキーマップ | `keymap.toml` には効かせず、`when` の `os` で書く (COND-6) | `keymap.toml` にも `[os.macos.keys.editor]` を効かせる: 同じことを 2 通りに書け、ユーザー層とワークスペース層のキーの併合 (WKEY) に条件の段が増える。§3.4 の「設定値の切替は条件付きセクション、同じキーを OS で別コマンドにするのは `when`」の使い分けとも合う |
+| 偽の条件のセクションの検証 | 検証して診断を出す (COND-4) | 読み飛ばす: ほかの OS のセクションの綴りの誤りが、その OS で起動するまで分からない (共有する設定の目的に反する) |
+| 条件の値の時期 | 起動時に 1 回 (COND-2) | 読み直しのたびに環境変数を見る: Host の環境変数は起動の後に変わらないので結果は同じで、`env` だけ時期が違う説明が要る |
+| 値の由来の見せ方 | `config.show` の一覧を足す (§3.5)。`--dump-config` の形は変えない | `--dump-config` に由来を注釈で出す: 出力の形 (ゴールデンと、設定ファイルとしてそのまま読めること) が変わる。由来は文書ごとに違う (§3.6) ので、文書を知らない CLI では出せない |
+| 条件付きセクションの中の診断の示し方 (M33 の段 1) | 診断の `key` は条件の中の名前 (`editor.tab_witdh`) のままにし、条件は診断の別の欄に持って本文の後ろに `[os.linux]` を添える (COND-4) | キーを `os.linux.editor.tab_witdh` と書く: 綴りの候補・既定値の文 (`default_display`) が公開キーで引けなくなり、条件の無い表と同じ検証の文言にならない |
+| 真の条件のセクションの検証の回数 (M33 の段 1) | 表を読む順 (条件の無い表と同じ) に 1 回だけ検証して診断を積み、重ねるときの診断は捨てる | 重ねるときにも検証する: 真の条件のセクションの誤りが 2 回出る。重ねる順 (COND-3) で検証する: 診断の並びが条件の無い表と違う順になる |
+| `config.show` の `Enter` の由来の無い行 (M33 の段 1) | 何もしない (一覧を開いたまま) | 閉じて `info.config.diagnostic_no_file` を出す: 既定の値は「ファイルが無い」の知らせの対象でなく、一覧を開き直す手間が増える |
+| `config.show` の見出しの言語 (M33 の段 1) | `plain` (段 2 で文書の言語にする) | 見出しから言語を外す文言を段 1 だけ足す: 段 2 で消す文言を言語ファイルと目録に足すことになる |
+| 文書ごとの値の順 | 利用者の範囲 (言語が一般に勝つ) < `.editorconfig` < ワークスペース層 (言語が一般に勝つ) < `--set` (LAYER-1) | 言語の値を層に依らず一般の値より強くする (VS Code の言語ごとの設定): ワークスペースの `[editor]` が利用者の `[[language]]` に負け、プロジェクトの規約が効かない。層の順だけで決める: 組込みの Makefile のタブが利用者の `editor.indent_unit = "space"` に負けて、Makefile が壊れる |
+| 組込みの言語定義の持ち方 | 静的な表 (LANG-1) | バイナリ内の TOML を起動時に解析する (v0.4 までの §9.1): BM-102a と同じく起動の時間を使う |
+| `languages/` の読み方 | 起動時に `io` のジョブで全部を読む (LANG-2) | 索引だけ先に読み、本体を遅延で読む (v0.4 までの §3.2): 索引を作るにも全ファイルを解析する |
+| ワークスペース層の言語定義 | `.eve/config.toml` の `[[language]]` だけ。`.eve/languages/` は読まない | `.eve/languages/` も読む: 所有者の検査の対象と診断の場所が増え、`[[language]]` で同じことが書ける |
+| 言語の判定の大文字小文字 | ASCII の大文字小文字を区別しない (LANG-6) | OS に合わせる: 同じリポジトリを Windows と Linux で開いて言語が変わる |
+| 判定し直す手段 | `lang.set` に `auto` を含める (LANG-8) | `lang.redetect` を別に足す: コマンドが増える。`auto` は一覧の先頭で見つけやすい |
+| ステータスバーの言語 | v0.5 では出さない (LANG-9) | 出す: 04 §8.7 の項目の幅の割り振りと、ステータスバーを含む全画面のゴールデンが変わる。字下げの違いの原因は `config.show` で分かる |
+| 行コメントの付け方 | 対象の空白でない行の最も浅い字下げの位置 (表示の列で比べ、タブを割らない) に `記号 + 空白` を付ける。全部がコメントなら外す (03 §15.6) | 行ごとに切り替える: 一部がコメントの範囲で、コメントとコードが入れ替わるだけになる。行頭 (列 0) に付ける: 字下げが崩れて見え、Python のブロックの見た目が変わる |
+| 行コメントのキー | `mod+/` と `ctrl+k /` | `ctrl+k ctrl+c` / `ctrl+k ctrl+u` (VS Code の付ける・外すの別のキー): 切替の 1 つのコマンドの AC に対して 2 つのキーが要り、`ctrl` を離さずに打つチョードは誤操作しやすい (§11.6 のペインの「キーの選び方」と同じ理由) |
+| 特権の所有者 | 受け入れる (OWN-2 の (1)) | git の `safe.directory` と同じく自分だけ: プロファイルのフォルダ (`C:\Users\<名前>`、SYSTEM の所有) の `.editorconfig`・管理者として作ったフォルダが読めない。特権のアカウントは今のユーザーのファイルも書き換えられるので、守れる範囲は変わらない (反対の論点: git と挙動が違う。共有の PC のほかの管理者の置いた設定も読む) |
+| 他人の書込の範囲 (Windows) | 「自分たち」以外のどの SID への書込の許可も数える (OWN-2 の (2)) | `Everyone` / `Users` だけ (v0.4 までの §12.1): ドライブの直下から継承する `Authenticated Users` の書込を見逃す (S-25 の W7) |
+| 判定できない FS | 読まずに診断し、ユーザー層の `workspace.safe_directories` を逃げ道にする (OWN-3 / OWN-5) | 逃げ道なし (既知の制約): exFAT のドライブ・WSL の `/mnt/c` の上のリポジトリで、ワークスペース設定も `.editorconfig` も使えない (開発機の作業ツリーそのものが当たる、S-25)。`workspace.trust` を v0.5 に入れる: 信頼の記録と UI を先に固めることになり、PO の決定 (§12 の「版」) に反する |
+| Unix の判定できない FS の決め方 | 所有者を写す FS の否定のリスト (OWN-3) | 許可リスト (ext4 などだけを判定する): zfs・ecryptfs (暗号化したホーム)・overlayfs (コンテナ) の利用者のワークスペース設定が読まれない。否定のリストの外で所有者を写す FS は、写す先が利用者自身なので、他人の設定を読むことにはならない見込み (反対の論点に残す) |
+| 判定と読込 | 同じハンドルで行う (OWN-6) | パスで判定してから開き直す: 判定と読込の間に差し替えられる (S-25 の決める点 5) |
+| 設定ファイルのシンボリックリンク | 辿らない (OWN-6。`.gitignore` の読み方と揃える) | 辿って辿った先を判定する: 判定の前に開く時点で、リンクの先の UNC へ認証が走り (資格情報の漏れ)、応答しない共有で `io` が止まる。失うのは dotfiles の管理でリンクにした `~/.editorconfig` を読む使い方 (既知の制約) |
+| 再解析点のうち読むもの (M33 の段 4。PO の決定 2026-11-23 の B) | 名前の代理でないもののうち、タグの許可リスト (WOF・重複除去・Cloud Files の一族・古い ONEDRIVE) だけを判定して、`OpenFileById` で開き直して読む。オンライン専用のクラウドのファイルも読む (OWN-6) | すべての再解析点を読まない (OWN-6 の段 4 の前の文言): OneDrive の同期フォルダの `.eve` と `.editorconfig` (S-25 の W8 で「読む」と判定したもの) が、所有者に依らず読まれない。名前の代理でないものをすべて読む (段 4 の最初の PR): ProjFS・`AF_UNIX`・`LX_*`・App Execution Alias・知らないタグは、中身が別の所から来るか、ふつうのファイルでない。名前で開き直す (段 4 の最初の PR): 安全な場所の下で判定を省いたとき、名前を差し替えてリンクの先を開かされ得る。反対の論点: 他人の OneDrive の共有フォルダを同期した下は、他人が書けても (同期で他人の変更が届いても) 読む (01 §4.6 の既知の制約) |
+| Port の形 (M33 の段 4。PO の決定 2026-11-23 の A。11-22 の (6) を改めた) | `read_checked` は安全な場所の一覧 (`safe_dirs`) とリンクを辿らない要素 (`DirLinks::NoFollowFromEve`) を受け取り、開いたディレクトリの最終のパスで安全な場所の下かを Port が決める。`.eve` の名前は eve-core の定数 `WORKSPACE_CONFIG_DIR` で、全 OS で大文字小文字を区別しない。Windows は要素の末尾の `.`・空白と `:` を拒む (OWN-5 / OWN-6) | 呼ぶ側が `OwnerCheck::{Check, Skip}` を決める (11-22 の (6)): 呼ぶ側が比べられるのは開く前のパスなので、安全な場所の下のリンクを経て他人が書ける場所が検査の外に出る。`.eve` を `dir` の最後の要素の名前で決める (段 4 の最初の PR): `.eve/themes` などを読むときに `.eve` のリンクを辿る。Windows の `.eve.` は正規化で `.eve` を開くのに名前が違って見え、辿らない側から外れる (実測) |
+| 開いたファイルの親が固定したディレクトリと違うとき (M33 の段 4) | 判定できない (`Unknown`、`fs` は `query_failed`。OWN-6) | `NotRegular`: リンクを置いたのではなく、途中の行き先が変わったことによるので、文言 (「ふつうのファイルでない」) が誤る |
+| Unix の拡張 ACL の `who` (M33 の段 4) | `"acl"` (02 §4.5) | `"others"`: 対処が `chmod o-w` でなく `setfacl -b` なので、診断の文言を出し分けられない |
+| Windows の遠くのボリュームと NTFS・ReFS でない FS (M33 の段 4。PO の決定 2026-11-23 の C) | 判定できない (`Unknown`。`fs` は `remote` か FS の名前。OWN-3) | 所有者と DACL で判定する (段 4 の最初の PR): 別の機械の SMB はサーバの SID と手元の SID の対応が分からず、ユーザーモードの FS は ACL を作って返し得る。Linux のネットワークの FS (判定できない) とも食い違う。ドメインのホームフォルダの上のリポジトリは `workspace.safe_directories` で読む |
+| 書込の権利の範囲 (Windows、M33 の段 4 のレビュー) | `FILE_WRITE_EA` (0x10)・`FILE_WRITE_ATTRIBUTES` (0x100) も数える (0x500D0156。OWN-2) | 数えない (S-25 の `WRITE_MASK`): 中身は変えられないが、保守的に読まない側に倒す |
+| overflowuid (Unix、M33 の段 4 のレビュー) | uid 65534 は実効 uid に依らず他人 (OWN-2) | 実効 uid と比べるだけ: `nobody` で動くプロセス (まれ) では、写せなかった誰かの物を自分の物とみなす |
+| SID の名前を引く回数 (Windows、M33 の段 4 のレビュー) | SID ごとにプロセスで覚え、引くのは 64 個まで (超えたら `S-1-…` のまま) | 毎回引く: 孤立した SID (消えたドメインのアカウント) で DC を待ち続け、`io` のジョブが止まる |
+| CI で走らない試験 (M33 の段 4) | root で動かしたとき (OWN-4) と exFAT (`EVE_TEST_NOACL_DIR`)・クラウドのファイル (`EVE_TEST_CLOUD_FILE`) の試験は CI で走らない。09 §8.2 の手の確認 (段 5 で `docs/compat/checklist.md` に足す) で確かめる | CI に root の段・exFAT のボリュームを足す: この PR の範囲を超える (後の版で考える) |
+| 段 5・段 6 へ送った点 (M33 の段 4 のレビュー) | (1) `.editorconfig` の祖先探索で開けない祖先 (`PermissionDenied`) は黙って次へ進む (2) 安全な場所の下で出た `Unknown { query_failed }` (開いた物が判定した場所と違う・識別で開き直せない) は、対処の文言を「`workspace.safe_directories` に足す」から出し分ける (Port は安全な場所の下かを結果に持たせていないので、要れば段 5 で `CheckedRead` に足す) (3) `Busy` が続くときのログ (4) `\\wsl.localhost` の上のリポジトリを段 5 の手の確認に入れる | — |
+| 段 4 から送った点の段 5 での扱い (M33 の段 5) | (2) は段 5 で入れた: 開いた物を確かめられなかった (`Unknown { query_failed }`) とき、読む置き場所 (`<root>/.eve`) が書いた形で `workspace.safe_directories` の下なら `msg.workspace.opened_elsewhere` (安全な場所へ足すことを勧めない) を出す。`CheckedRead` に印は足さない。(4) は `docs/compat/checklist.md` の W4 に入れた。(3) の `Busy` は、診断を出さずに前に読んだ層と診断の一覧を使い続ける (次の読込で読み直す)。core にはログへ書く経路が無いので、ログへの記録は後の段 (段 9 の自動の再読込で `Busy` が続き得るので、その段) で Host がジョブの結果を見て書く (PO の決定 2026-11-23、段 5 のレビュー)。(1) は `.editorconfig` の段 6 | `CheckedRead::Rejected` に「安全な場所の下で判定を省いた」の印を足す (段 4 の決定で許した形): Port の 3 つの実装 (Windows・Unix・`MemFs`) と契約試験の `Rejected` の形を全部変えることになり、文言を選ぶだけのために境界の型を広げる。書いた形と最終のパスが違う (安全な場所をリンクで書いた) ときは、文言が「足してください」の側になるだけで、検査を省くかどうかには関わらない |
+| ワークスペース層の分類の持ち方 (M33 の段 5) | 宣言の表 (`config_keys!`) に分類の決め方の列 (`WorkspacePolicy`: 安全・安全で足す・準安全・等しい値を除いて準安全・小さく等しければ安全・値で決める (`true` / `false`)・`file.reload_on_external_change` の規則・効かない・常に無視) を足し、§12.3 の公開キーごとの表と eve-core の試験 (`config_reserved`) で一致を確かめる。分類は、主スレッドで層を重ねるたびに今のユーザー層と比べて行う (WSC-2。段 5 のレビューで、ジョブで 1 回だけ分類する形から改めた: `config.reload` でユーザー層が変わり、ワークスペース層が一時の失敗で前のままのとき、古いユーザー層と比べた分類で準安全の値が効いていた)。「等しい値は安全」(§12.3 の表の下) は、表に「等しい値を除く」と書いた行と方向の行 (小さく・等しい) だけに掛け、準安全の行 (`theme.name`・`editor.undo.total_max_bytes` など) と値の行 (`true` / `false`) は、下の層と等しくても表に書いた値なら保留する | 公開キーごとに別の表 (`match`) で持つ: 宣言の表と二重になり、キーを足したときに分類を書き忘れても試験でしか分からない。すべての行で等しい値を安全にする: 表の文と合わず、`theme.name` を下の層と同じ値で書いたときの「使いません」の情報が出なくなるだけで、守りの差は無い (PO に確かめる点) |
+| 配列の `+` 接尾辞 (M33 の段 5) | 配列の公開キー (`workspace.root_markers`・`workspace.exclude`・`workspace.safe_directories`) で、ユーザー層・ワークスペース層・`--set` のどれでも `"exclude+" = [...]` を読む (§3.3)。TOML では `+` を含むキーを引用符で囲むので、v0.4 までの §3.3 の例 (`workspace.exclude+ = [...]`) を `workspace."exclude+"` に直した。ワークスペース層の `workspace.exclude` は、置換の書き方でも下の層に足す (§12.3) | ワークスペース層だけで `+` を読む: ユーザー層の設定で既定の除外に足す書き方が無くなる |
+| `workspace.safe_directories` の要素 (M33 の段 5) | 空の要素・`*` を含む要素・相対パス (`~` を含む) は警告して捨てる。ファイルシステムのルート (`/`)・ドライブの直下 (`D:\`)・UNC の共有の直下 (`\\server\share`) は警告 (`msg.config.broad_safe_directory`) して使う。ホームディレクトリそのもの (OWN-5) は、bin が環境変数 (Windows は `USERPROFILE`、Unix は `HOME`) から決めたホームを eve-config の `resolve_home` に渡し、読むときに同じ警告を書いた所に出す (起動時・`config.reload`・`--check-config` で同じ。今の環境で使う値だけを比べる。PO の決定 2026-11-23、段 5 のレビューと再レビュー)。ワークスペース層に書いた `safe_directories` には要素の警告を出さない (使わないので、「常に無視」の 1 件だけ) | 広すぎる場所を捨てる: OWN-5 は「警告する」で、捨てると書いた利用者が理由を探すことになる |
+| `config.reload` とワークスペース層 (M33 の段 5) | ユーザー層 (設定ファイルとキーマップ) を解析した後に `ReadWorkspaceConfig` を積み、届いてから 3 つの層を重ね直して全体を差し替え、要約 (`info.config.reloaded`) を 1 回出す。ユーザー層にエラーがあって前の設定を保つときは、ワークスペース層も読み直さない | ユーザー層を先に当て、ワークスペース層が届いたら重ね直す: 要約が 2 回出るか、ワークスペース層の変わった項目が要約に入らない。ワークスペース層の解析を `ReadConfig` のジョブに入れる: ユーザー層の値 (方向の比較の下の層) は主スレッドで解析するまで分からない |
+| ワークスペース層を読む条件 (M33 の段 5) | `--no-workspace-config` でも `--no-config` でもなく、ルートが決まったとき (起動時はルートの検出の結果が届いたとき) に読む (WSC-1)。注: 実装は、Host が設定の読込元 (`ConfigSources`) を渡した起動だけで読む。読込元を渡さない起動は試験の Harness だけで、既存の試験の起動のジョブを変えないため (規範ではない) | — |
+| 文書ごとの値のワークスペース層の段の範囲 (M33 の段 5) | ルートの下のパスの文書と、無題の文書に (6) を効かせる (無題は LAYER-4 の (1)(2)(6)(8) に揃え、字下げも同じ。言語は `plain` なので (7) は無い)。標準入力の文書には効かせない。ワークスペース層の言語定義は、組込みにユーザー層を重ねた集まりと、さらにワークスペース層を重ねた集まりの 2 つを持ち、ルートの下の文書だけ後者で判定する。ワークスペース層の `indent` は言語の別の段 (`ws_*`) に置き、(6) の一般の値より強く、(3)(4) の言語定義より強い | 1 つの集まりにワークスペース層を重ねる: ルートの外の文書の判定にもワークスペース層の言語定義が効き、(6) の一般の値と (3)(4) の言語定義の順 (LAYER-1) を表せない |
+| 新しいファイルの改行と文字コード (M33 の段 5。LAYER-4) | ディスクに無いパスで開いた文書は、パスを付けた後に文書ごとの値で決める。ワークスペース層が届いた後、まだ編集していない (Revision が最初のまま) その文書は決め直す。既存のファイルの改行の判定 (`file.default_line_ending` の既定) は、ワークスペース層を除いた値 ((1)(2)(8)) を使う | 層を重ねた値をいつも使う: ルートの外の新しいファイルと既存のファイルの判定に、ワークスペース層の値が効く |
+| 診断の表示名と由来の書き方 (M33 の段 5) | 診断の一覧のファイルは `.eve/config.toml`・`.eve/keymap.toml` の絶対パス (WSC-4。`Enter` でそのファイルを開く)。`config.show` の由来は `ワークスペース: .eve/config.toml:<行>`・`言語 rust: .eve/config.toml:<行>` (§3.5) で、`Enter` は絶対パスのファイルを開く。`.eve/languages/`・`.eve/themes/`・`.eve/queries/` の未対応の情報診断は `.eve/config.toml` の名前で出し、`.eve` を所有者の検査で信用できたとき (読込が置き場所のディレクトリで落ちなかったとき) だけ一覧する | 由来に絶対パスを出す: 一覧の右の列が長くなり、§3.5 の書き方と違う。`.eve` の中を `metadata` で確かめる: リンクの子を辿る |
+| ワークスペース層のキーの割当で足した理由の語 (M33 の段 5) | WKEY-2 の (g) (kind が Motion・Ui・Edit でないコマンドと `app.*`) に `ui.workspace.key_reason.command` を足した (04 §8.15 の案は (a)〜(f) の 6 つだけだった) | (g) を (f) の `exec` の語で出す: 外部コマンドでないコマンドに「外部コマンドのため」と出て誤る |
+| ワークスペース層のキーの割当の細目 (M33 の段 5。WKEY-2 / WKEY-3) | (c) の `enter`・`tab`・`backspace`・`delete`・`esc` は、修飾なしに加えて `shift` だけのときも使わない (印字可能キーの規則に揃える。`shift+enter` は端末によって修飾なしで届く)。(a)(b) で数える下の層の割当は、`"none"`・`when` 付き・遮蔽されたものも含める (利用者が `"none"` で空けたキーもワークスペースから埋めさせない)。ワークスペース層の中のチョードの衝突は、ユーザー層と同じ警告にしてチョードを勝たせる (02 §7.2 K3)。1,000 件の上限と診断の並びは、書いた位置 (行・桁) の順で数える (表のキーの順で届くため)。`args` は空の表でも使わない。キーの一覧 (`help.keys`) は `Ctrl+Alt+J (workspace)` のように層の名前を訳さずに添える (`--dump-keymap` の層の名前と同じ語)。層の優先は ワークスペース > ユーザー > 既定 (§7.4) | (c) を修飾なしだけにする: `shift+enter` が端末によって `enter` として届き、確定のキーを奪える。下の層の `"none"` を数えない: 利用者が意図して空けたキーに、知らないコマンドが付く |
+| ワークスペース層のキーの割当のコマンド | Motion・Ui・Edit だけ (WKEY-2 の (g)) | 制限しない (`args` だけを禁じる): 知らないキーで `app.save_and_quit` や `file.save_all` を起こせる |
+| `file.reload_on_external_change` の分類 | 値と向きで分ける (`never` と緩める向きは準安全、§12.3) | 一律に安全 (v0.4 までの表): `never` で監視とフォーカス復帰の確認を止められ、準安全の `file.watch.enabled = false` より強いことが安全でできる |
+| ワークスペース層の `workspace.exclude` | 下の層に足す (§12.3 の公開キーごとの表) | 配列の置換のまま: `workspace.exclude = []` で既定の除外が消え、`node_modules` を走査させられる |
+| ワークスペース層の文書ごとの値の範囲 | ルートの下の文書だけ (LAYER-1) | すべての文書: ワークスペースの外のファイル (`~/notes.md`) にプロジェクトの字下げが効く |
+| 切り替えたときの外部変更の確認 | 確認のダイアログを出さず、印とメッセージで知らせる (未編集なら読み直す。WATCH-8) | 今のフォーカス復帰と同じく確認を出す: 切り替えた直後に打った文字が、非同期に出たダイアログの 1 文字のアクセラレータ (`[L]` 再読込 (自分の変更を破棄)) に当たり、編集を失う (読み直した内容が読み取り専用になると Undo もできない)。フォーカス復帰のダイアログの同じ危険は v0.2 からで、後の版で扱う (下の行) |
+| 利用者の操作に直接応えないダイアログのアクセラレータ | v0.5 では変えない (フォーカス復帰の `ui.confirm.external_modified` は今のまま) | M33 で直す: 04 §8.3 のダイアログの部品と既存のゴールデンを変え、M33 の範囲を超える。起票して後の版で扱う (PR の本文に書く) |
+| 除外の源の所有者の検査 (M31 から送った件) | 掛けない (OWN-8) | 掛ける: 読んで変わるのは一覧と検索の範囲だけで何も実行しないのに、所有者を判定できない FS (WSL の `/mnt/c`・exFAT) の上のリポジトリで `.gitignore` が効かなくなり、ファインダに `node_modules` などが並ぶ。所有者の検査は「文書の内容・保存・キーの意味を変える源」に掛ける、と線を引いた |
+| ワークスペース層のキーの割当の置き場所 | `.eve/keymap.toml` (WKEY-1) | `.eve/config.toml` の `[keys]`: ユーザー層の入口を `keymap.toml` にした決定 (PO の決定 2026-11-21) と食い違い、2 つのファイルの併合が要る |
+| ワークスペース層のキーの割当の `args` | 持たせない (WKEY-2 の (d)) | 持たせる: `file.save_as` にパスを付けたキーで、知らないキーを押すとワークスペースの外へ書く操作を作れる (B2) |
+| ワークスペース設定の解析の場所 | ジョブの中 (WSC-2) | 主スレッド (ユーザー層の `config.reload` と同じ): 他人のリポジトリの大きな・入れ子の深いファイルで入力が止まる |
+| 分類の見直し | `editor.undo.*` と `file.swap.max_bytes` の両方の向きを準安全、`ui.*` の表示の 5 つを安全、`clipboard.osc52*` を準安全、「効かない」の行を足す (§12.3) | v0.4 までの表のまま: `editor.*` を一律に安全とすると Undo の履歴を小さくして守りを弱められ、`file.swap.max_bytes` を小さくする向きが安全に入っていて (閾値のキーの「小さくする方向のみ」の一律の扱い) スワップを止められる。`ui.*` は表に無く、保留 (危険扱い) になっていた |
+| `--check-config` とワークスペース層 | 読まない (WSC-7) | 読む: CLI で起動時にルートを決める手順と所有者の検査が要り、出力が置き場所で変わる (ゴールデンに向かない)。要望があれば後の版で `--workspace` と組む |
+| `.editorconfig` のキャッシュ | 持たない。開くたびに読む (EC-1) | ディレクトリごとにキャッシュし、監視で無効にする (v0.4 までの §10.3): 祖先のディレクトリを全部監視することになり、監視しない FS では古いまま残る。ローカルの FS では読む費用が小さい (EC-8) |
+| `.editorconfig` の glob の大文字小文字 | 区別する (仕様どおり。EC-4) | Windows で区別しない: 同じリポジトリで OS によって当たるセクションが変わる。EditorConfig のほかの実装とも違う |
+| `max_line_length` | v0.5 では写さず未対応の情報診断 (§10.1) | `view.rulers` を M33 で入れる: AC に無く、表示の機能を足すことになる |
+| 既存のファイルの `charset` の不一致 | 知らせない (§10.1) | 知らせる (v0.4 までの §10.1): 開くたびに情報メッセージが出て煩わしく、文書の文字コードは判定値を保つので害も無い |
+| `.editorconfig` の fuzz | `fuzz_editorconfig` を足す (§12.6.1) | proptest だけ: 他人のリポジトリから来る非信頼のデータの読込と、展開の爆発を起こし得る glob の照合 |
+| `.editorconfig` の一時の失敗 (M33 の段 6。§10.3 の段 6 の細目) | そこで探すのをやめ、前に当てた値を保つ (`config.reload` は `msg.config.reload_busy_kept`、`workspace.safe_directories` が変わっていれば外して `msg.workspace.not_reread`。§12.5 の WSC-1 と同じ。知らせは 1 回の `config.reload` で同じファイルごとに 1 回)。値を持たない文書なら 1 回だけ積み直す (段 6 のレビュー) | そのファイルだけを飛ばして上へ続ける: `root` を知らないまま上のファイルを読み、止まるはずの所より上の値が効く。前の値を外す: 共有違反のたびに字下げが既定に戻り、知らせなく変わる |
+| 名前を付けて保存の読み直し (M33 の段 6。確定 (推奨案、2026-11-24)) | パスが変わったら (名前だけでも) 読み直し、前のパスの値はすぐ外す | ディレクトリが変わったときだけ (段 6 の前の EC-1): `a.txt` を `a.py` にすると当たるセクション (`[*.py]`) が変わるのに古い値が残る。届くまで前の値を使う: 前のパスのプロジェクトの規約で編集させる |
+| `config.reload` の読み直しの間の値 (M33 の段 6) | 届くまで前の値を使う | 外してから読み直す: 全文書の字下げが一瞬既定に戻り、届く前に打った Tab が違う形になる |
+| 写せない `charset` (M33 の段 6) | `unset` と同じく、それまでに重ねた `charset` を取り消す (§10.1) | 値を使わないだけ (遠いファイルの `charset` が残る): `latin1` を求めた近いファイルの下で、遠いファイルの `utf-16le` で作る (`msg.editorconfig.charset_unmapped` の「今の既定の文字コード」と食い違う) (確定 (推奨案、2026-11-24)) |
+| 誤った値 (M33 の段 6 のレビュー) | `unset` と同じく、それまでに重ねた `.editorconfig` の値を取り消す (警告は出す。§10.1) | その値だけを使わない (前の値のまま。段 6 の PR の最初の形): EditorConfig の流れ (core が後勝ちで値を決め、plugin が使えない値を捨てる) と違い、近いファイルで誤った値を書いたのに遠いファイルの値が効く。写せない `charset` (`unset` と同じ) と扱いが分かれる |
+| 合計の上限の数え方 (M33 の段 6 のレビュー) | 大きすぎる・UTF-8 でないファイルも、読んだバイト数を合計に数える (EC-2) | 使ったファイルだけを数える: 各段に 256 KiB + 1 バイトのファイルや UTF-8 でないファイルを置くと、64 段のすべてを読ませて `io` を使い続けさせられる (EC-2 の上限の目的に反する) |
+| 標準入力の文書の `.editorconfig` (M33 の段 6 のレビュー) | パスの有無だけで決める (名前を付けて保存でパスを持ったら読む。EC-1) | 標準入力の文書には使わない (段 6 の PR の最初の形): `Document.stdin` は保存の後も残るので、保存した後も `config.reload` でも効かず、ワークスペース層 (パスで決める) と食い違う |
+| 「新しいファイルの文書」の見分け方 (M33 の段 6 のレビュー。§3.6 の LAYER-4) | 作ったときの経路 (存在しないパス・無題) で印を立て、保存で外す | ディスクとの照合の Stamp が無いこと: 外部で消えたファイルを「新規として保持」した文書も当たり、読んだ本文の改行・BOM が、後から届いた `.editorconfig` やワークスペース層の値で黙って変わる |
+| `ReadEditorConfig` の区切り (M33 の段 6 のレビュー。EC-8) | 祖先 1 段ごとに区切って譲り、`io` に置く | 区切らない: 遅い共有の 64 段の探索の間、保存・読込が待たされる。`bg` に移す: 横断検索・ワークスペースの走査の後ろで、開いた文書の字下げが遅れる |
+| 値を持たない文書の一時の失敗 (M33 の段 6 のレビュー。開いたとき・名前を付けて保存・開いた直後に置き換わった `config.reload`) | 1 回だけ、待たずに積み直す (EC-2 の段 6 の細目) | 値を持たないまま次の `config.reload` を待つ: 一瞬のロックで字下げが既定のまま残る。何度も積み直す: ロックが続くと `io` を使い続ける。間を置いて積み直す: core に時計の待ちの仕組みが要る |
+| 非同期の要約と表示中の警告 (M33 の段 6 のレビュー) | 表示中の警告・エラーを置き換えず、履歴に積む (`.editorconfig` とワークスペース層の要約。監視の知らせと同じ) | 置き換える (設定ファイルの要約と同じ): 保存の失敗などの読まれていない警告が、開いた後に届いた `.editorconfig` の要約で消える |
+| `config.reload` の一時の失敗の文言 (M33 の段 6 のレビュー) | `msg.config.reload_busy_kept` を足し、`.editorconfig` とワークスペース層の一時の失敗に使う。同じファイルごとに 1 回 | `msg.config.reload_kept` を使う: 文言が「エラーがあるため」で、共有違反と合わない。文書ごとに出す: 同じディレクトリの文書の数だけ同じ知らせが出る |
+| 長すぎるセクションの見出し (M33 の段 6) | 続くプロパティも使わないセクションにする (診断なし) | 行を飛ばすだけ (EC-3 の字面): 続くプロパティが前のセクションの値になる |
+| 資源の上限を超える glob の診断 (M33 の段 6) | `msg.editorconfig.bad_glob` を足した (04 §8.15) | `msg.editorconfig.invalid_value` で出す: glob は値ではなく、許される値を示せない。言語定義の `msg.language.bad_glob` を使う: 文言が `file_globs` の項目の形 (`{item} の glob {value}`) |
+| `.editorconfig` の診断の要約の回数 (M33 の段 6) | (ファイル, 中身) ごとにセッションで 1 回。一覧はファイルごとに最後に読んだ中身に置き換える | ファイルごとに 1 回: 直した後に入った新しい誤りを知らせない。開くたびに出す: 同じディレクトリのファイルを開くたびに同じ警告が出る (EC-6 に反する) |
+| Windows のディスクの上の名前の直し方 (M33 の段 6) | ジョブの中で canonicalize し、末尾から揃えた要素のうち、大文字小文字の違いと 8.3 の短い名前の形の名前だけを直す (§10.3 の段 6 の細目) | 開くジョブが返す canonical のパスを渡す: 新しいファイル・名前を付けて保存の後は持っていない。canonical の末尾をそのまま使う: ジャンクション・シンボリックリンクを経て開いた文書で、リンクの先の名前で当たり方が変わる。`~` を含む名前をすべて直す (段 6 の PR の最初の形): `my~notes` のような長い名前の要素が、ジャンクションの先の名前に替わる (段 6 のレビューで 8.3 の形に狭めた) |
+| `indent_size = tab` の幅 (M33 の段 6。段 6 のレビューで改めた) | 文書の最終のタブの幅 ((6)(8) を含む。`.editorconfig` の `tab_width` は (5) の段として入る) | (1)〜(4) の段の `editor.tab_width` (段 6 の PR の最初の形) / `.editorconfig` の `tab_width` があればそれを優先: どちらも、ワークスペース層・`--set` の `editor.tab_width` があると、Tab で入れる空白の数が表示のタブの幅と食い違う。EditorConfig の仕様の「`tab_width`、無ければエディタのタブの幅」の「エディタのタブの幅」は、エディタが表示に使う最終の値 |
+| fuzz の時間 (M33 の段 6) | 7 つのターゲットで合計 80 分以内 (既定 685 秒ずつ、09 §6.3) | 合計を延ばす: 夜間の段の時間の配分 (ジョブの上限 240 分) の余裕を減らす |
+| notify の版 | 段 7 の PR の時点で 9.0 の安定版が出ていればそれを使う。出ていなければ **9.0.0-rc を `=` で固定** して入れ、安定版が出たら上げる。v0.5.0 の凍結の時点で rc の不具合が見つかったら 8.2.x に戻し、Windows の 100 ms の起床を既知の制約にして FR-117 AC-10 を Windows では CPU 使用率だけにする (02 §13.7) | 8.2.2 で入れる: Windows で監視のスレッドが 100 ms ごとに起き、FR-117 AC-10 と NFR-204 の「不要なタイマ起床をしない」に反する (S-24)。`ReadDirectoryChangesW` と inotify を自前で呼ぶ: unsafe と OS の分岐を持ち、macOS の FSEvents も後で要る (S-24 の反対の論点)。rc の API は試作の範囲で 8.2 と同じ |
+| Linux の監視できる FS | `statfs` の `f_type` の許可リスト (ext2/3/4・xfs・btrfs・tmpfs・f2fs、M33 の段 7 で試して足した overlayfs。05 §12.2 の 4) | `FsKind::Network` の否定のリスト: 知らない FS (virtiofs・overlayfs・FUSE の新しいもの) を監視したつもりになり、イベントが来ないのに縮退を知らせない (S-24 の (3) の「判定できない FS は監視しない側に倒す」) |
+| notify の版の結果 (M33 の段 7) | 9.0.0 の安定版があったので `9.0.0` を入れた (`=` で固定しない)。推移的依存は 73 → 85 (S-24 の見込みどおり)、C を含む依存 0 (02 §13.7) | 9.0.0-rc を `=` で固定する: 安定版がある (上の「notify の版」の行の条件) |
+| overlayfs と zfs (M33 の段 7。05 §12.2 の 4 の「試して決める」) | overlayfs は許可リストに入れる。zfs は入れない (試せる環境が無い) | overlayfs も入れない: マウントを通した書込は copy-up を含めて知らせが届いた (WSL2 で試した) のに、コンテナ・devcontainer の中の文書が監視されない。届かないのはマウントの外から層を直に書いた変更だけで、overlayfs はそれを未定義の操作としている。zfs を入れる: 確かめずに監視したつもりになる (S-24 の (3)) |
+| 続けて同じ (監視, 名前) の知らせのまとめ方 (M33 の段 7。05 §12.2 の 2) | 前に送った `Changed` と同じものを、送ってから 50 ms (core の `WATCH_SETTLE` より短い) の内なら捨てる。根拠: 03 §9.5.1 の WATCH-4 の「届けた知らせ e ごとに、e の 100 ms (`WATCH_SETTLE`) 後以降に照合が必ず 1 回ある」 (1 s の打ち切りの照合は待ち合わせの期限を消さず、期限が後ならもう 1 回照合する。段 7 のレビューで足した。段 8 で core が持つ)。捨てた知らせの元の書込は、届けた知らせから 50 ms の内に済んでいるので、その照合が取り込む。同じディレクトリに要求が 2 つある間はまとまらない (まれ) | 同じものが続く間はすべて捨てる: 間の空いた次の書込 (core が照合した後のもの) も捨て、照合が起きない。1 つの notify のイベントの中だけでまとめる: Windows は 1 回の書込の `Modified` が別々のイベントで届く (05 §12.1) ので、まとまらない。後ろの端で送る (最後の 1 つを送る): 待つための時計 (スレッドの起床) が要る (NFR-204) |
+| 監視の誤り (`Err`) の扱い (M33 の段 7。05 §12.2 の 10) | パスが監視しているディレクトリなら `Lost`、パスが無ければすべての監視の `Rescan` | すべて `Rescan` (段 7 の前の 05 §12.2 の 10): notify 9.0 の Windows は読取の失敗の後にその監視を外すので、`Rescan` では監視が黙って止まり、張り直さない |
+| 監視しているディレクトリそのものの知らせ (M33 の段 7。05 §12.2 の 10) | 削除・改名 (`Remove`・`Modify(Name)`) は `Lost`、変更 (`Modify(*)`)・開閉 (`Access`)・作成 (`Create`) は捨て、種類の分からないもの (`Any`・`Other`) は `Rescan` | 作成を `Lost` にする (段 7 のレビューの案): 親と子のディレクトリの両方を監視するとき、子を頼む前の子の作成の知らせ (親の監視が届ける) が、子を監視の表に載せた後に届き、張ったばかりの監視を失効にする (WSL の Linux の試験で実測)。消して作り直したときは、消したときの削除で `Lost` が出ているので要らない。`Modify` を `Rescan` にする (段 7 の最初の PR): Windows で親と子のディレクトリの両方を監視すると、親の監視が子のディレクトリの更新時刻の変化を `Modify(Any)` で子のパスとして届け、子の中の原子的保存のたびに子の全文書を照合する (レビューで実測)。すべて `Lost` (段 7 の前の 05 §12.2 の 10 の書き方): `chmod` や `touch` をしたディレクトリで、そのたびに監視を張り直す。すべて捨てる: 種類の分からないもので取りこぼす |
+| 読むだけの開閉の購読 (M33 の段 7。05 §12.2 の 8) | watcher を `Config::with_event_kinds(CORE \| ACCESS_CLOSE)` で作り、`IN_OPEN`・`IN_CLOSE_NOWRITE` を購読しない (コールバックの `Access` の捨て方も残す) | 既定の Config (読むだけの開く (`IN_OPEN`) を購読する) のままコールバックで捨てる: ほかのプログラムが監視中のディレクトリのファイルを読むたびに監視のスレッドが起きる (FR-117 AC-10、NFR-204)。反対の論点: 9.0 の API なので、8.2.x に戻すときはこの指定を外す |
+| 知らせとディレクトリの対応 (M33 の段 7) | イベントのパス (直下の項目なら親、ディレクトリそのものならそのもの) で監視の表を引く | notify 9.0 の `watch_with` の `user_data` (イベントに要求の識別が付く) を使う: あふれの `Rescan` をディレクトリごとに送れるが、9.0 の API で 8.2.x へ戻す道 (02 §13.7) が無くなる。パスの無い `Rescan` はすべての監視へ送る (あふれはまれ) |
+| 監視できる FS の判定で `io` を止めない (M33 の段 7 のレビュー。05 §12.2 の 4) | Windows はパスの形とドライブの種類 (I/O の要らない判定) で遠くのものを開く前に除く。Linux の応答しない hard マウントの NFS の `statfs` は既知の制約にし、段 8 で core が `FsKind::Network` と分かった文書のディレクトリを `FileWatcher` に頼まずに (I/O なしで) `Unsupported` として扱う | `statfs` を別のスレッドで時間を区切って呼ぶ: 監視のためにスレッドを足すことになり (02 §9.1 の R11)、止まったスレッドは残る。Host の作業にも `io` の監視時間 (OQ-179) を掛ける: OQ-179 は未実装で、段 7 の範囲を超える |
+| `Ports.watcher` を足す時期 (M33 の段 7) | 段 8 (core の最初の利用者と同時。02 §4.4 の規則 6) | 段 7: core が使わないフィールドを 16 か所の `Ports` の組み立てに足し、`Ports` の `Clone` との兼ね合い (02 §4.4 の「段 8 で足すもの」) を使い方の分からないまま決めることになる |
+| Windows の監視しない FS の `fs` の名前 (M33 の段 7) | 遠くのものは `network`、ほかは FS の名前の小文字 (`exfat`・`fat32`。ユーザーモードの FS は名乗った名前) | 判定の理由ごとの語 (`usermode` など): 文言 (段 8 の `info.watch.unavailable` の `{reason}`) は理由の種類で分けるので、名前は診断に使うだけで足りる |
+| 待ち合わせの置き場所 | core の期限 (`next_deadline`)。Host は待つだけ (WATCH-4) | Host で待ち合わせる (v0.4 までの 05 §12.2 の 2): Host は文書とパスの対応を知らず、手動の時計での試験 (`ManualClock`) が Host の試験になる |
+| 待ち合わせの上限 | 最初のイベントから最長 1 s (WATCH-4) | 上限なし: 書き続けるログのファイルでは期限が延び続け、知らせが出ない (S-24 の決めること 3) |
+| 自分の保存の抑え方 | 保存などのジョブの間は照合を延ばし、終わった後に文書の `disk_stamp` と比べる (WATCH-5) | 一時ファイルの名前で抑える: 自分の保存の直後のほかのプログラムの書込を隠す (S-24 の own-then-ext)。最後の保存の stamp と比べる: 再読込や同期ソフトの属性の変更を外部の変更と見る |
+| 監視のイベントで読み直す文書 | 表示している未編集の文書だけ (`auto_if_unmodified` のとき)。ほかは印だけで、切り替えたときに今の確認の流れ (WATCH-6 / WATCH-8) | 未編集なら全部を読み直す: `git checkout` で開いている多数の文書を一度に読み、再読込ごとに旧全文を Undo に持つのでメモリが増える (03 §7.5)。どれも読み直さない: 表示中の文書が古いまま、フォーカス復帰を知らせない端末では保存まで気付かない |
+| 監視するディレクトリ | 文書の canonical のパスの親 (WATCH-1) | 開いたパスの親: シンボリックリンクで開いた文書 (dotfiles の管理など) の変更はリンク先のディレクトリで起き、イベントが来ない |
+| 登録の呼び出し | `io` のレーンの Host の作業 (05 §12.2 の 9) | 主スレッドで `watch()` を呼ぶ: notify は監視のスレッドの応答を待つので、主スレッドが OS の呼出しを待つ (02 §4.4 規則 2)。登録の専用のスレッド: スレッドが増える (ADR-0006) |
+| 縮退の知らせ | 理由ごとにプロセスで 1 回 (WATCH-2) | 文書ごと: ネットワークの共有の文書を開くたびに同じ知らせが出る |
+| タブラインの外部変更の印 | 付けない (ステータスバーとバッファ一覧だけ。01 FR-117 AC-7) | `TabItem` に印を足す: 境界の型 (eve-view) を変える。AC に無い |
+| 自動の再読込の契機 | 自分の保存も契機にする。`.editorconfig` は見ない (RLD-1 / RLD-2) | 自分の保存を抑える: evoeditor で設定ファイルを直して保存しても効かない。`.editorconfig` も見る: 祖先のディレクトリをすべて監視することになる |
+| 自動の再読込の設定 | 専用のキーを持たず `file.watch.enabled` に従う | `config.auto_reload` を足す: 公開するキーが増え、監視を止める理由 (監視できない FS・資源) は文書と設定で同じ |
+| `bg` の詰まり (OQ-103 の後に残った件) | M33 のジョブはすべて `io` に置き (設定・言語・`.editorconfig` の読込、所有者の検査、監視の照合、監視の登録)、`bg` を使わない。走査と横断検索が `bg` を長く使っても、監視の知らせと設定の読込は遅れない (BM-117w で記録する)。`bg` の OS の呼出しの止まり (ネットワークの共有の `read_dir`) で文書の中の検索が遅れることは、M31 の既知の制約のまま (03 §12.7.10) | 監視の照合を `bg` に置く: 走査の区切り (8 ms) と OS の呼出しの止まりの後ろで待つ。監視の専用のレーンを足す: ADR-0006 の固定 2 本を変える理由が無い (`io` のジョブは短い) |
+| インデントの自動検出 (03 §15.1 の v0.5 の記述) | v0.5 では入れない (03 §15.1 を直した) | 入れる: 01 に要件と AC が無く、`.editorconfig` と言語定義との優先の順を決め直すことになる |
+| 境界の型 | eve-view を変えない (`CONTRACT_VERSION` は 0 のまま)。`config.show`・`lang.set` は今の `List` の一覧、外部変更の印は今の `StatusItem` とバッファ一覧の行の文字列。Port (eve-core の `FileWatcher`・`FsEvent`・`FileSystem::read_checked`) を足す (02 §4.4 / §4.5) | `Frame` に言語や外部変更の印の欄を足す: AC に無く、M30 / M32 で計画した追加の外 |
+| `Ports.watcher` の持たせ方 (M33 の段 8。02 §4.4) | `Option<Rc<dyn FileWatcher>>` にし、trait のメソッドを `&self` に改める (`JobSpawner` と同じ。採番は実装の内部可変性) | `Option<Rc<RefCell<dyn FileWatcher>>>`: 公開の型に `RefCell` が出て、借用の失敗を実行時に持つ。`Editor` が `Ports` から箱を取り出して持つ: `Ports` の `Clone` のたびに箱を作れず、`Ports` の外に別の入口が要る。反対の論点: 段 7 で決めた trait の形 (`&mut self`) を変える (eve-platform・eve-testkit・eve-host の実装と試験を直した) |
+| 「同じ `step` の中で」のまとめ方 (M33 の段 8。WATCH-6。段 8 のレビューで改めた) | 照合の回の結果がすべて返ったとき、ほかの文書の待ち合わせの期限が `WATCH_SETTLE` の内なら知らせを保留し、次の回の印と合わせて 1 件にする (保留は最長 `WATCH_SETTLE`。照合の回が残っていれば、その回の結果まで。照合は早めない。03 §9.5.1 の WATCH-6) | 同じ `step` でまとめる (段 8 の前の WATCH-6): core は Host の `step` の区切りを知らず、予算 (8 ms) で区切りが変わり、手動の時計の試験で決まらない。同じ回だけでまとめる (段 8 の最初の PR): `git checkout` の知らせは数 ms ずれて届き、期限が 1 ms ずれると別の回になってまとまらない。照合を早めて回を揃える: 待ち合わせ (WATCH-4) の約束が崩れる。反対の論点: 保留の間 (最長 100 ms) メッセージが遅れる |
+| 照合の失敗のやり直しの間隔 (M33 の段 8。WATCH-5 の「0.5 s と 2 s の後」) | 1 回目の失敗の 0.5 s 後と、2 回目の失敗の 2 s 後 (03 §9.5.1 の段 8 の細目 (1)) | 最初の失敗から 0.5 s と 2 s: 0.5 s 後の照合が `io` で待たされると、2 回目が 1 回目の直後になる |
+| 最短の間隔の内の変更の読み直し (M33 の段 8。WATCH-6 の (b)) | 印を付け、最後に読み直した 5 s 後に照合を 1 回積む (03 §9.5.1 の段 8 の細目 (2)) | 次の知らせを待つ (WATCH-6 の書き方どおり): 書き終えた後に知らせが来なければ、表示中の未編集の文書が印のまま残り、読み直されない。反対の論点: 5 s 後に一回きりの期限が増える (一定の間隔ではないので NFR-204 には触れない) |
+| ネットワークの FS と分かった文書 (M33 の段 8。05 §12.2 の 4) | 開くジョブ・再読込の `FileMeta.fs_kind` が `Network` なら、`FileWatcher` に頼まずに `Unsupported { fs: "network" }` として縮退を知らせる | 頼んで Port に判定させる: 応答しない hard マウントの NFS の `statfs` で `io` のワーカーが止まる (段 7 の既知の制約) |
+| 登録の失敗の頼み直し (M33 の段 8。WATCH-1) | 失効 (`Lost`) とディレクトリが無い (`NotFound`) だけを、保存・再読込の確かめで頼み直す (03 §9.5.1 の段 8 の細目 (4)) | 失敗をすべて頼み直す: 監視しない FS・上限・権限の失敗を保存のたびに繰り返し、`io` に作業を積む。どれも頼み直さない: 開いた後にフォルダが作られた新規ファイルを監視できない |
+| 監視からの再読込で開く前の確認が要るとき (M33 の段 8。WATCH-6) | 新しい `OpenKind::WatchReload` で読み、`NeedsConfirm`・失敗・取消しは旧本文のまま `Ready` に戻して印とメッセージにする | `OpenKind::Reload` のまま、結果の宛先の記録で分ける: `NeedsConfirm` の確認を出す今の経路と分けるのに、同じ分岐が要る |
+| 切替の見つけ方 (M33 の段 8。WATCH-8 の (a)) | `tick` ごとにアクティブな文書が変わったかを見る | 切替の経路 (`buffer.*`・タブ・ファインダ・横断検索・ペインのフォーカス・閉じた後の表示) ごとに入口を足す: 経路を足すたびに漏れる |
+| 監視のイベントで確認を出さないこと と Issue #626 (M33 の段 8) | 監視の経路は確認のダイアログを一度も開かない (切替も含めて、印とメッセージだけ。WATCH-6 / WATCH-8)。フォーカス復帰の確認 (#626 の場面) は今のまま | 監視で確認を開く: #626 (直前に打っていた文字のキーが、非同期に出た確認のアクセラレータに当たる) の場面が増える。#626 そのものは範囲外 (上の「利用者の操作に直接応えないダイアログのアクセラレータ」の行) |
+| 書き続けるファイルの知らせ (M33 の段 8 のレビュー。WATCH-7) | 印が既に変更なら stamp だけを黙って新しくし、メッセージは印が付いたとき・変更と削除が入れ替わったとき・切替のときだけ出す。監視の知らせ (情報) は表示中の未読の警告・エラーを置き換えず履歴にだけ積む | stamp が変わるたびに知らせる (段 8 の最初の PR): 書き続けるログのファイルで、打ち切りの照合のたびに (約 1 秒ごとに) 知らせが出続け、ほかのメッセージを読めない |
+| 照合の途中に届いた知らせ (M33 の段 8 のレビュー。WATCH-5) | 照合の後に知らせが届いていれば、その結果は当てずに次の照合に任せる。打ち切りの照合の結果は捨てない (段 8 の再レビュー。捨てると書き続けるファイルの最初の知らせが約 2 s に延び、WATCH-4 の最長 1 s を守れない)。続けても捨てない | いつも当てる: 古い結果で印と知らせを出した直後に、新しい結果でもう一度出す。いつも捨てる: 書き続けるファイルで、打ち切りの照合の結果がいつまでも当たらない |
+| 監視を入れ直したとき (M33 の段 8 の再レビュー。WATCH-1) | 登録した文書を 1 回ずつ照合する回を積む (03 §9.5.1 の段 8 の細目 (16)) | 照合しない: 止めていた間の変更に、次の知らせ・切替・フォーカス復帰まで気付かない。反対の論点: 文書の数だけ照合を `io` に積む (入れ直しはまれ) |
+| 監視を止めたときの印 (M33 の段 8 のレビュー。WATCH-1) | 監視で付けた印をすべて外し、監視の覚えを捨てる。止めた後に届いた照合の結果と切替では何もしない | 印を残す: 監視していないのに印が残り、外す手段が保存・再読込だけになる |
+| フォーカス復帰とジョブ (M33 の段 8 のレビュー。WATCH-8 の (b)) | その文書のジョブ (監視の照合を含む) の間のフォーカス復帰は、ジョブの後に確かめ直す | 黙って飛ばす (v0.2 からの書き方): 監視の照合が走っている間に戻ると、確認が出ない |
+| 短い名前の判定 (M33 の段 8 のレビュー。WATCH-3) | 8.3 の形 (6 文字以下・`~`・数字、拡張子 3 文字以下) だけを `Rescan` にする | `~` を含む名前をすべて (段 8 の最初の PR): Office の `~$x.docx`・エディタの `a.txt~` の書込のたびにフォルダの全文書を照合する |
+| WSL の `/mnt/c` の理由の語 (M33 の段 8 のレビュー) | `ui.watch.reason.network` を「ネットワークや仮想の FS (WSL の /mnt/c など)」にする (05 §5.5 で 9p は `FsKind::Network`) | 「ネットワークの共有」: `/mnt/c` の文書で誤解させる。9p を別の理由に分ける: 開くジョブの `FsKind` に FS の名前が無い |
+| ステータスバーの削除の印の英語 (M33 の段 8。04 §15.2) | `[Deleted on disk]` / `Deleted` (v0.3 からの `[Changed on disk]` / `Changed` に揃える。04 §15.2 を直した) | `[deleted outside]` / `deleted` (M33 の仕様の PR の案): 同じ欄の変更の印と書き方が揃わない |
+| 文書の監視とのディレクトリの共有 (M33 の段 9。WATCH-12) | 文書の監視の表 (`DirWatch`) に設定の印を足し、同じディレクトリの文書と設定で 1 つの要求を共有する。文書の監視を止める (`never`) と文書の登録だけを外し、最後の文書を閉じても設定の印があれば外さない | 文書と設定で別の要求にする: eve-platform の backend は同じパスの要求を数えて最後の要求で OS の監視を外すので壊れはしないが、02 §4.4 の「同じディレクトリを 2 回頼まない数え上げは呼び出し側が持つ」に反し、続けて届く同じ名前の知らせのまとめ (05 §12.2 の 2) が要求を交互に送るので効かず、縮退の知らせの経路が 2 つになる。反対の論点: 文書の監視の止め方・外し方に設定の印の場合分けが入る |
+| 設定のディレクトリの形 (M33 の段 9。RLD-1) | `io` のジョブで canonical の形に解いてから頼む (無いディレクトリは頼まない。リンクで置いたファイルはリンクの先のディレクトリも見る) | 主スレッドで読込元のパスをそのまま頼む: 文書の canonical のパスと形が揃わず、リンクで置いた設定 (dotfiles の管理) を evoeditor で開いて保存しても、リンクの先のディレクトリの知らせが来ない。無いディレクトリは `Failed { NotFound }` で分かるが、起動のたびに失敗の要求を積む。反対の論点: 読み直しのたびに小さな `io` のジョブが 1 つ増える |
+| 読み直しの最中に来た契機 (M33 の段 9。RLD-2) | 期限が来たときに連鎖 (設定ファイル・ワークスペース層・テーマ・言語定義の読込) の最中なら、期限を持たずに待ち、連鎖のジョブの結果で始める | 捨てる: 連鎖が読み終えた後の書込を取り込まない。期限を残す: 過去の期限で Host が空回りする。今の連鎖に混ぜる: どの読込が新しい内容を読んだか分からない |
+| 読む間に変わったときのやり直し (M33 の段 9。RLD-3) | 当てずに捨て、待ち合わせ (100 ms) からやり直す | 次の知らせだけを待つ (RLD-3 の書き方どおり): 書込の知らせが読む前に届いて既に消費されていると、読み直されないまま古い設定が残る。反対の論点: 書き続けるファイルでは、書き終えるまで 100 ms ごとに読む (知らせが続く間は待ち合わせが延びるので、実際は書き終えた後の 1 回) |
+| テーマファイル・言語定義だけの変化の知らせ (M33 の段 9。RLD-2) | 当てるが知らせない (手動の `config.reload` が `reload_unchanged` を出すのと同じ扱いで、自動では「変わったキーが無い」) | 「テーマファイルが変わりました」を足す: 文言キーが増え、テーマは画面で、言語定義は字下げで変化が見える。手動でも知らせていない |
+| `editor.undo.total_max_bytes` を下げる変化 (M33 の段 9。RLD-3) | 自動の読み直しでは前の値のまま当て、変わった項目に数えない (次の手動の `config.reload` で効く) | 知らせを足す: 文言キーが増える。上げる変化も止める: 履歴を失う向きではないので止める理由が無い |
+| 診断の要約の比べ方 (M33 の段 9 のレビュー。RLD-3) | 自動の読み直しの連鎖を始める前の一覧を 1 回だけ写し、連鎖が終わるまでその一覧と比べる (段ごとのスコープは、表示中の警告を置き換えるかの判定にだけ使う) | 段ごとに一覧を写す (段 9 の最初の PR): 設定ファイルの段がテーマ・言語定義の診断を消してから後の段が出し直すので、同じ診断が新しく見え、読み直すたびに要約が出直した |
+| 失効したディレクトリの張り直し (M33 の段 9 のレビュー。RLD-1) | 設定だけのディレクトリは、前の張り直しから 5 s の内は張り直さない (次の読み直しで張り直す) | 読み直しのたびに張り直す: 張り直してすぐ失効するディレクトリで、100 ms ごとに読み直しと張り直しを繰り返し得る。一定の間隔で張り直す: 時計で起きることになる (NFR-204) |
 
 ---
 
@@ -1425,7 +1972,7 @@ verb       := [a-z][a-z0-9_]*
 | Stage | 版 | 内容 | 拡張の「作者」 |
 |---|---|---|---|
 | **0: 設定による拡張** | v0.1〜v0.6 | キーマップ・テーマ・言語定義・フォーマッタ/外部フィルタ (`ProcessRunner`、FR-709)・コマンド alias。**「宣言 + 既存コマンドの組合せ」で届く範囲** | 全ユーザー |
-| **D: 駆動 API (ヘッドレス RPC)** | v0.2 以降 (dev feature `headless`。v0.1 はメソッド名と Frame JSON の形の予約のみ。配布同梱は OQ-120) | `evoeditor --headless --rpc stdio [--fake-ports] [--allow-write]` で **エディタ自身を JSON-RPC 2.0 (Content-Length フレーミング) のサーバ** にする。メソッド (`initialize` / `editor/input` / `editor/execute` / `editor/query` / `editor/frame{json\|ascii}` / 通知 `editor/events` / `edit/propose` / 駆動モード限定 `host/*`) の正本は [02 §10.5](02-architecture.md#105-駆動-api-stage-d)。主体は External (X16)、権限は read + propose + ui、`exec` / `net` は常に拒否、保存は `--allow-write` 時のみ。動作中のエディタへ接続する **sidecar モード** (ローカルソケット、所有者のみ) は v1.L-b 候補で、MCP サーバ (06 §3.5) の土台。使い方は 11-dev-workflow | テストハーネス、AI コーディングエージェント、将来のスクリプト |
+| **D: 駆動 API (ヘッドレス RPC)** | v0.2 以降 (dev feature `headless`。v0.1 はメソッド名と Frame JSON の形の予約のみ。v0.x の配布ビルドには同梱しない、OQ-120) | `evoeditor --headless --rpc stdio [--fake-ports] [--allow-write]` で **エディタ自身を JSON-RPC 2.0 (Content-Length フレーミング) のサーバ** にする。メソッド (`initialize` / `editor/input` / `editor/execute` / `editor/query` / `editor/frame{json\|ascii}` / 通知 `editor/events` / `edit/propose` / 駆動モード限定 `host/*`) の正本は [02 §10.5](02-architecture.md#105-駆動-api-stage-d)。主体は External (X16)、権限は read + propose + ui、`exec` / `net` は常に拒否、保存は `--allow-write` 時のみ。動作中のエディタへ接続する **sidecar モード** (ローカルソケット、所有者のみ) は v1.L-b 候補で、MCP サーバ (06 §3.5) の土台。使い方は 11-dev-workflow | テストハーネス、AI コーディングエージェント、将来のスクリプト |
 | **1: 専用プロトコル** | v0.6〜v1.L | tree-sitter 文法/クエリの追加 (OQ-22)、LSP (eve-lsp)、AI プロバイダ (eve-ai)。それぞれ既存の標準プロトコル・形式を使う。汎用プラグイン API は作らない | 言語サーバ作者など外部エコシステム |
 | **2: 汎用プラグイン (外部プロセス)** | v1.X | 駆動 API と同じ crate `eve-protocol` に足すプラグインのプロトコル (JSON-RPC 2.0 over stdio、LSP と同じフレーミング `Content-Length`。プラグイン専用の crate は作らない、02 §4.1 / §10.3)。manifest、権限、Command 登録、Proposal、Decoration、UI モデル。Stage D の駆動 API と **同じ JSON-RPC 配管・同じメソッド系統** を使い、プラグインは駆動 API のメソッドを権限付きで呼べるようにする (Stage D のメソッドが Stage 2 の下位集合になる) | サードパーティ |
 | **3: 軽量同期拡張 (WASM)** | v1.X 以降、要望と計測で判断 | キー入力に同期する処理 (入力補助・テキスト変換・独自 Decoration) が外部プロセスでは遅い場合に限り、extism/wasmtime を **cargo feature** で追加。本体既定ビルドには含めない | — |
@@ -1600,11 +2147,11 @@ Stage 3 (WASM、§13.1) に移行した場合は `declares.*` を能力ベース
 ### 17.1 方針 ([OQ-21](10-decisions.md#oq-21-ui-文言の国際化) の具体化)
 
 - 文言はすべて **MessageKey** 経由。コードに英語文字列を直接書かない (lint で検出、09)。
-- **v0.1 の UI 文言は日本語 (`ja`) のみ** (OQ-21、確定 (ユーザー回答))。言語ファイル `locales/ja.toml` をソースツリーに置き、`include_str!` で埋め込む (実行時のファイル読込なし)。**MessageKey による外部化は v0.1 から行う** (コードに文言を直接書かない) ので、後の版で言語を足すときにコードを変えずに済む。キー集合の正は「コードの MessageKey 一覧」で、`ja` はそれと過不足なく一致させる (§17.3)。
+- **v0.1 の UI 文言は日本語 (`ja`) のみ** (OQ-21、確定 (ユーザー回答))。言語ファイル `locales/ja.toml` をソースツリーに置き、実行ファイルに埋め込む (実行時のファイル読込なし。v0.4 までは `include_str!` で原文を埋め込んで起動時に解析した。v0.5 の M29 からは下の「サイズと起動時間」の静的な表)。**MessageKey による外部化は v0.1 から行う** (コードに文言を直接書かない) ので、後の版で言語を足すときにコードを変えずに済む。キー集合の正は「コードの MessageKey 一覧」で、`ja` はそれと過不足なく一致させる (§17.3)。
 - **言語ファイルに入れる文言** (その版に存在するもの): コマンドの名前と説明 (`cmd.*`)、エラー・警告・情報のメッセージ (`msg.*` の `text` と `hint`、`info.*`)、ヒントバー (`hint.*`)、ステータスバー (`status.*`)、ダイアログ・ラベル (`ui.*`)。設定項目の説明 (`config.*`) とヘルプ画面 (`help.*` の見出しと説明) は、それを画面に出す版 (v0.2 以降) で加える。**言語ファイルに入れないもの**: 識別子 (CommandId、CLI オプション名、設定キー名、テーマのロール名、MessageKey 自体)、ログ (英語のみ)、パレットの照合用の英語の title (定数表、§11.4)、`--help` / `--version` の出力、パニック時・起動前のメッセージと、端末を復元した後に stderr へ出す文言。最後の 3 つは **v0.1 は日本語の行だけ** を出し、**v0.2 (英語 UI と同時) から英語 (ASCII) の行と日本語の行を併記する** (確定 (ユーザー回答)、04 §14.4 / §15.2、OQ-67、01 §4.6)。日本語の行はコンソールなら `WriteConsoleW` (コードページに依らない)、リダイレクト先なら UTF-8 で書く (リダイレクト先を出力コードページ 932 で解釈する環境では化ける。v0.1 の既知の制約で、v0.2 の英語の行はコードページやリダイレクト先によらず読める)。これらも MessageKey (`stderr.*` / `panic.*` / `cli.*`) で識別し、eve-host / bin の定数表に置く (パニックの経路で言語ファイルを引かないため)。目録は 04 §15.2。core が出す stderr の行 (終了時の `Effect::Quit.stderr`) も core は文言を解決せず、キーと引数 (`StderrLine`) で eve-host に渡し、eve-host が定数表から解決する (02 §6.3)。v0.2 の英日併記も eve-host が 1 つの `StderrLine` から英語の行と日本語の行を引いて作る。
-- **v0.2** (確定 (ユーザー回答)、OQ-21。**`locales/en.toml` は M8 で同梱済み**: キー集合・プレースホルダ・`[X]` のアクセラレータ・`〔 〕` の有無が `ja` と一致し、`en` にかな・漢字が無いことを `cargo xtask i18n` が検査する): 英語 UI (`en`。`locales/en.toml` を `ja` と同じく `include_str!` で埋め込む)、言語の選択 (`--locale` > `ui.locale` > 環境変数 `EVE_LANG` > OS ロケール (05 §6.1) > 既定 `ja`。**M8 の 2 本目で実装済み**: 選択は `eve_config::select_locale`。`auto`・空の値は未指定として飛ばし、`--locale` と `EVE_LANG` が同梱の言語に当たらなければログに警告して次の段へ進む。OS ロケールの候補が当たらないときは黙って次の段へ進む。言語は起動時に 1 回だけ決める)、言語の切替、言語間のキー集合の差分の CI 検査 (§17.3)、設定項目の説明 (`config.*`)、起動前・パニック時の英語 (ASCII) の行の併記 (OQ-67)。**v0.4 (確定 (ユーザー回答、2026-11-11)、OQ-21)**: ユーザー層 `locales/<lang>.toml` による上書き・追加言語 (重ね方・実行時の検査・上書きできない名前空間などの細目は §17.4。OQ-220 (確定 (ユーザー回答、2026-11-14)。推す案のとおり) で決めた)。同梱の言語ファイルとユーザーの言語ファイルは同じ書式 (§17.2) なので、v0.1 で書式を確定する。v0.1 は `ui.locale`・`--locale`・`EVE_LANG` を持たず、`EVE_LANG` を設定しても読まなかった (`ui.locale` を書くと「このバージョンでは未対応」の情報診断)。
+- **v0.2** (確定 (ユーザー回答)、OQ-21。**`locales/en.toml` は M8 で同梱済み**: キー集合・プレースホルダ・`[X]` のアクセラレータ・`〔 〕` の有無が `ja` と一致し、`en` にかな・漢字が無いことを `cargo xtask i18n` が検査する): 英語 UI (`en`。`locales/en.toml` を `ja` と同じく埋め込む)、言語の選択 (`--locale` > `ui.locale` > 環境変数 `EVE_LANG` > OS ロケール (05 §6.1) > 既定 `ja`。**M8 の 2 本目で実装済み**: 選択は `eve_config::select_locale`。`auto`・空の値は未指定として飛ばし、`--locale` と `EVE_LANG` が同梱の言語に当たらなければログに警告して次の段へ進む。OS ロケールの候補が当たらないときは黙って次の段へ進む。言語は起動時に 1 回だけ決める)、言語の切替、言語間のキー集合の差分の CI 検査 (§17.3)、設定項目の説明 (`config.*`)、起動前・パニック時の英語 (ASCII) の行の併記 (OQ-67)。**v0.4 (確定 (ユーザー回答、2026-11-11)、OQ-21)**: ユーザー層 `locales/<lang>.toml` による上書き・追加言語 (重ね方・実行時の検査・上書きできない名前空間などの細目は §17.4。OQ-220 (確定 (ユーザー回答、2026-11-14)。推す案のとおり) で決めた)。同梱の言語ファイルとユーザーの言語ファイルは同じ書式 (§17.2) なので、v0.1 で書式を確定する。v0.1 は `ui.locale`・`--locale`・`EVE_LANG` を持たず、`EVE_LANG` を設定しても読まなかった (`ui.locale` を書くと「このバージョンでは未対応」の情報診断)。
 - フォールバック: `ja` にキーがなければ **キー名そのもの** を表示する (空白や例外にしない)。同梱の `ja` とコードの MessageKey 一覧の差分ゼロを CI で保証するので (09 §11)、この経路は開発中のビルドのためにある。開発ビルドでは欠落キーを警告ログ。
-- **サイズと起動時間**: 同梱分は `ja` で約 50 KB (TOML 原文。v0.1 の文言の規模から見込み) で、NFR-205 (8 MB) への影響は小さい。起動時のデシリアライズが NFR-101 の起動の予算 (プロセス内 8 ms) に入るかを BM-101a で確かめる (09 §5)。目安は 1 ms 以下。超えるならビルド時に TOML を静的な表 (キー → 文字列の配列) に変換して埋め込む方式に切り替える (書式は変えない)。
+- **サイズと起動時間**: 同梱分は `ja` で約 50 KB (TOML 原文。v0.1 の文言の規模から見込み) で、NFR-205 (8 MB) への影響は小さい。起動時のデシリアライズが NFR-101 の起動の予算 (プロセス内 8 ms) に入るかを BM-101a で確かめる (09 §5)。目安は 1 ms 以下。超えるならビルドの前に TOML を静的な表 (キー → 文字列の配列) に変換して埋め込む方式に切り替える (書式は変えない)。**v0.5 の M29 で切り替えた** (v0.4 の判定で同梱の `ja` の解析が約 1.33 ms と目安を超え、起動 (BM-102a) を遅くしていた。`docs/perf/0.4.0-rc.1/summary.md` の所見 1、08 §7): `cargo xtask gen-locales` が `locales/*.toml` を実行時のユーザーの言語ファイルと同じ平らにする規則 (`Catalog::parse`。`[meta]` を除き、入れ子の表のキーを `.` でつなぐ) で読み、言語ごとにキー → 文字列の、キーの昇順の静的な配列を `crates/eve-config/src/locales_gen.rs` に書く。文言は二分探索で引き、起動時には解析しない。eve-config は build.rs を使わない (§4.1) ので、生成物はコミットし、`cargo xtask check` が `gen-locales --check` で原文との一致を確かめる (09 §6.1・§11.2。言語ファイルを直して作り直し忘れると失敗する)。**手順**: 同梱の言語ファイルを直す PR では `cargo xtask gen-locales` を走らせ、生成物も同じ PR でコミットする (手で編集しない)。選んだ言語の表を `Arc` で持つ形と、ユーザーの言語ファイルの重ね方・検査・診断 (§17.4) は変えない (重ねた表は、上書きしない文言を静的な表から借りる)。
 
 ### 17.2 書式
 
@@ -1792,7 +2339,7 @@ evoeditor --headless --rpc stdio [--fake-ports] [--allow-write]              # d
 | 形 | 意味 | 備考 |
 |---|---|---|
 | `FILE` | ファイルを開く (存在しなければ新規、FR-101) | **v0.1 は 0 個か 1 個** (単一文書。2 つ以上渡すと TUI を始めずに stderr へ `stderr.usage.multiple_files` (04 §15.2) を出し、終了コード 2 (使い方の誤り) で終わる、01 FR-101 AC-1)。**v0.2 は複数** (FR-103): すべてを開いた順にバッファとして開き、最初のものを表示する。`--readonly` と `--encoding` は全 FILE に掛かる。同じパスは 1 つのバッファだけ開く。2 つ目以降は読込中のバッファとして足し、読込を待たない (03 §9.8) |
-| `DIR` | ワークスペースルートとして開き、ファインダを開く (v0.5) / v0.1 では無題の文書を開き、最初の Frame の後に `msg.cli.directory` (「フォルダなので開けません。無題の文書を開きました」、04 §15.2) を出す | 使い方の誤りにはしない (終了コード 0 の通常の起動)。ファイルを開くプロンプト (`file.open`) でフォルダを指定した場合は `msg.open.not_a_file` |
+| `DIR` | ワークスペースルートとして開き、ファインダを開く (v0.5) / v0.1 では無題の文書を開き、最初の Frame の後に `msg.cli.directory` (「フォルダなので開けません。無題の文書を開きました」、04 §15.2) を出す | 使い方の誤りにはしない (終了コード 0 の通常の起動)。ファイルを開くプロンプト (`file.open`) でフォルダを指定した場合は `msg.open.not_a_file`。**v0.5 の M31 の細目** (03 §12.7.1、§12.1 のルート検出の 2): v0.4 までの実装は、フォルダの引数に `msg.cli.directory` ではなく `msg.open.not_a_file` を出していた (03 §12.7.1)。ディレクトリかどうかは起動時のパスを開くジョブで分かる (端末を始める前に `stat` しない) ので、使い方の誤り (終了コード 2) にはできない。ルートにするのは最初のディレクトリだけで、2 つ目以降と、`--workspace` があるときのディレクトリは `msg.cli.directory_ignored` を出して開かない。ルートにしたディレクトリがあれば、ルートの検出が終わった時点でファインダを開く。FILE と一緒に書ける (`evoeditor . src/main.rs` は `.` をルートにし、`src/main.rs` を開いて表示し、ファインダも開く)。`DIR` だけなら無題の文書 1 つとファインダ |
 | `-` | 標準入力を無題バッファとして読む (FR-120、v0.4 の M25) | §18.5。`-` は 1 つまで (2 つ以上は使い方の誤り、`stderr.usage.generic`、終了コード 2)。FILE と一緒に書ける (書いた順にバッファを足し、最初のものを表示する)。`--` の後ろの `-` も標準入力 (v0.3 までの CLI は `--` の後ろをすべて FILE として扱うので、v0.4 で変わる)。`-` という名前のファイルは `./-` (Windows は `.\-` も) と書く。`--readonly` / `--encoding` は標準入力の文書にも掛かり、`+LINE` は下の `+LINE` の行の FILE と同じく、直後の `-` に掛かる (後置 (`- +10`) なら直前の `-`。読み終えた時点で移る)。`--headless --rpc stdio` と `-` の併用は使い方の誤り (標準入力は RPC が使う。終了コード 2)。細目は 03 §9.2.2 |
 | `FILE:LINE[:COL]` | 開いてその位置へ (FR-102、**v0.2**。v0.1 は `FILE:LINE` の形の引数を常にファイル名として扱う) | **曖昧性の解消**: まず `FILE:LINE:COL` 全体が存在するファイルなら位置指定なしで開く → 末尾の `:数字(:数字)?` を剥がしたものが存在すれば位置指定とみなす → どちらも無ければ **全体を新規ファイル名** とする。Windows の `C:\path` はドライブレター (`^[A-Za-z]:[\\/]`) を先に除外 |
 | `+LINE` / `+LINE:COL` / `+` | **直後の** FILE に適用 (`+` 単独は末尾。Vim/nano 互換)。**v0.2** (FR-102) | `+LINE` が FILE より後に来た場合も直前の FILE に適用 (`evoeditor file +10` を許容)。v0.1 は `+` で始まる引数を「このバージョンでは未対応」(`info.cli.unsupported`) として無視し、ファイル名として開かない (v0.2 で意味が変わらないように) |
@@ -1812,21 +2359,21 @@ v0.1 の公開オプションは **5 個** (ADR-0028: 引数解析と `--help` �
 | `--config <file>` | `-c` | ユーザー層の `config.toml` を差し替える (複数可、順にマージ)。**v0.2 の M9c で実装した** (`keymap.toml` は設定ディレクトリのものを読む。読めない・構文エラーのファイルは重ねない) | v0.2 |
 | `--config-dir <dir>` | — | `EVE_CONFIG_DIR` と同じ (環境変数で代替可) | v0.5 |
 | `--no-config` | `-N` | ユーザー層・システム層・ワークスペース層を読まない (既定値のみ。トラブルシュート用。v0.1 は `EVE_CONFIG_DIR` を空のディレクトリに向けて代える)。**v0.2 の M9c で実装した** (v0.2 はユーザー層の `config.toml` と `keymap.toml` を読まない。テーマファイルと、v0.4 のユーザーの言語ファイル (§17.4) も読まない) | v0.2 |
-| `--no-workspace-config` | — | ワークスペース層のみ読まない | v0.5 |
+| `--no-workspace-config` | — | ワークスペース層のみ読まない (`.editorconfig` も読まない。§12.5 の WSC-7・§10.3 の EC-7) | v0.5 (**M33 の段 5 で入れた**。`--no-config` でもワークスペース層を読まない) |
 | `--set <key>=<value>` | `-s` | コマンドライン層で 1 項目上書き (TOML 値として解釈。`--set view.wrap=soft`)。**v0.2 の M9c で実装した**: 値を TOML の値として読めなければ文字列として読む (`soft` と書ける)。`=` が無い・キーが空は使い方の誤り (終了コード 2)。値の誤りは設定ファイルと同じ診断 (名前は `--set`)。複数可、後のものが優先 | v0.2 |
 | `--theme <name>` | — | `--set theme.name=` の短縮 | v0.5 |
 | `--keymap <preset>` | — | `--set keys.preset=` の短縮 | v0.5 |
 | `--locale <lang>` | — | UI 言語 (§17.1 の選択順の最上位)。値は `ja` / `en` (地域付きも可)。v0.4 から `locales/<lang>.toml` がある言語も (§17.4)。同梱していない言語名はログに警告を書いて次の段へ進む (使い方の誤りにはしない)。v0.4 からは、ユーザーの言語ファイルも無い言語名を警告の診断 (`msg.config.locale_not_found`。探した場所は一覧と `--check-config` に示す) にして画面にも出す (§17.4)。値の `.codeset` / `@modifier` は落としてから見る。値が無いときは使い方の誤り (終了コード 2)。M8 で実装した | v0.2 |
-| `--workspace <dir>` | `-w` | ワークスペースルートを明示 | v0.5 |
-| `--trust` | — | このワークスペースを信頼して起動 (スクリプト用。警告表示) | v0.5 |
+| `--workspace <dir>` | `-w` | ワークスペースルートを明示 (§12.1 のルート検出の 1。v0.5 の M31)。値は 1 つ (2 回書けば使い方の誤り `stderr.usage.generic`、終了コード 2)。値の無いときも使い方の誤り。ディレクトリかどうかは起動の後にジョブで確かめ、違えば `msg.workspace.root_invalid` を出して §12.1 の 2 以降で決める (使い方の誤りにはしない)。ルートを決めるだけで、ファインダは開かない (開くのは `DIR`) | v0.5 |
+| `--trust` | — | このワークスペースを信頼して起動 (スクリプト用。警告表示) | 信頼の仕組みと一緒 (最初の危険な項目の版。§12 の「版」。v0.5 では入れない) |
 | `--no-session` | — | セッション復元・保存をしない | v0.5 |
 | `--wait` | — | **受理して無視** (TUI は常にブロックする)。`$EDITOR="evoeditor --wait"` と書けるようにするための互換オプション | v0.1 (受理のみ) |
 | `--stdout` | — | 終了時に (最後にアクティブだった) バッファ内容を標準出力へ書き、ファイルには保存しない。`cmd \| evoeditor - --stdout \| next` のパイプフィルタ用 (Could、OQ-99) | v0.5 |
-| `--check-config` | — | 設定を読み診断を出力して終了 (端末初期化なし)。**v0.2 の M9c で実装した**: 診断ごとに `ファイル:行:桁: 本文` と対処の行を標準出力へ (選択中の言語。「未対応」の情報診断も出す)、最後に件数の 1 行 (英日)。エラーがあれば終了コード 3、警告だけなら 0。キーマップは書式だけを確かめる (コマンド名などの照合は起動時の診断)。v0.4 から、選ばれる言語のユーザーの言語ファイル (`locales/<lang>.toml`) も検査し (§17.4。`--locale` を併せて渡せる)、出力の先頭に言語の選択の結果を 1 行出す (使う言語・ユーザーの言語ファイルの絶対パス・補う言語)。出力する行の全体を §4.3 の無害化の関数に通す | v0.2 |
+| `--check-config` | — | 設定を読み診断を出力して終了 (端末初期化なし)。**v0.2 の M9c で実装した**: 診断ごとに `ファイル:行:桁: 本文` と対処の行を標準出力へ (選択中の言語。「未対応」の情報診断も出す)、最後に件数の 1 行 (英日)。エラーがあれば終了コード 3、警告だけなら 0。キーマップは、v0.4 までは書式だけを確かめていたが、**v0.5 の M29 から起動時と同じ検証** (コマンド名・`when`・`args`・衝突 (§7.6)・脱出キー) をする (組込みの既定キーマップに重ねて解決する。FR-608 AC-1)。v0.4 から、選ばれる言語のユーザーの言語ファイル (`locales/<lang>.toml`) も検査し (§17.4。`--locale` を併せて渡せる)、出力の先頭に言語の選択の結果を 1 行出す (使う言語・ユーザーの言語ファイルの絶対パス・補う言語)。出力する行の全体を §4.3 の無害化の関数に通す | v0.2 |
 | `--dump-config [--defaults] [--json]` | — | 解決済み設定 (または既定値) を出力。**v0.2 の M9c で実装した**: TOML はセクションごとの公開キーの全項目で、そのまま設定ファイルとして読める。`--json` は平らなキーの表。`--defaults` / `--json` は `--dump-config` の修飾で、単独では使い方の誤り。`--annotated` (注釈付き雛形) は v0.1 は同梱の `config.example.toml`、生成は v0.5 (§4.1) | v0.2 |
 | `--dump-schema` | — | JSON Schema (Could) | v0.5 |
-| `--list-commands [--json]` / `--dump-keymap [--json]` | — | §11.5 / §11.6 (CI 突合用)。**v0.3 の M18 で実装した** (案): 端末を始めずに標準出力へ出し、終了コード 0。`--list-commands` は組込みのコマンドを CommandId の順に、`--dump-keymap` は解決後のキーマップ (組込みの既定に `keymap.toml` のユーザー層を重ねたもの。`--no-config` なら既定だけ。診断は出さず、`--check-config` で見る) を §7.1 のコンテキストの順 (同じコンテキストの中は層の優先順・登録の順) に出す。タイトルは §17.1 の順で選んだ UI の言語 (`--locale` が最上位)。`--json` が無いときは、`--list-commands` は 1 行 1 コマンド (`ID` タブ タイトル タブ 既定キー)、`--dump-keymap` は `keymap.toml` の書式 (§7.5。割当ごとの行末の注釈にタイトルと層)。`--json` の形 (`format` = 1。項目を足すときは版を変えずに足し、意味を変えるときに版を上げる): `--list-commands` は `{ format, locale, commands: [ { id, title, description, kind, args: [ { name, type, required } ], when, permission, hidden, keys: [ { context, key, label, enhanced } ] } ] }`、`--dump-keymap` は `{ format, locale, bindings: [ { context, key, label, command, title, when, layer, enhanced } ] }`。`key` は設定の表記 (§7.2。小文字、`mod` は `ctrl` に解決)、`label` は画面の表記 (04 §7.8 の `key_notation`)、`type` は §11.2 の表記、`permission` は §11.6 の perm 列の表記 (`-` / `read` / `propose` / `ui`)、`when` の空文字列は常に真、`keys` は組込みの既定キーマップの割当。`--json` は `--dump-config` / `--list-commands` / `--dump-keymap` の修飾 (単独では使い方の誤り)。`--help` には出さない | v0.3 (隠し。v0.1 の予定から送った) |
-| `--dump-languages` | — | §9.1 | v0.5 |
+| `--list-commands [--json]` / `--dump-keymap [--json]` | — | §11.5 / §11.6 (CI 突合用)。**v0.3 の M18 で実装した** (案): 端末を始めずに標準出力へ出し、終了コード 0。`--list-commands` は組込みのコマンドを CommandId の順に、`--dump-keymap` は解決後のキーマップ (組込みの既定に `keymap.toml` のユーザー層を重ねたもの。`--no-config` なら既定だけ。診断は出さず、`--check-config` で見る) を §7.1 のコンテキストの順 (同じコンテキストの中は層の優先順・登録の順) に出す。タイトルは §17.1 の順で選んだ UI の言語 (`--locale` が最上位)。`--json` が無いときは、`--list-commands` は 1 行 1 コマンド (`ID` タブ タイトル タブ 既定キー)、`--dump-keymap` は `keymap.toml` の書式 (§7.5。割当ごとの行末の注釈にタイトルと層)。`--json` の形 (`format` = 1。項目を足すときは版を変えずに足し、意味を変えるときに版を上げる): `--list-commands` は `{ format, locale, commands: [ { id, title, description, kind, args: [ { name, type, required } ], when, permission, hidden, keys: [ { context, key, label, enhanced } ] } ] }`、`--dump-keymap` は `{ format, locale, bindings: [ { context, key, label, command, title, when, layer, enhanced, args, disabled_by } ] }` (`args` は割当の引数の表 (無ければ `{}`)、`disabled_by` はプレフィックスの衝突で使えなくなった割当を無効にしたチョードのキー (使える割当は空文字列)。どちらも v0.5 の M29 で足した。使えなくなった割当は、そのコンテキストの後ろに並ぶ)。`key` は設定の表記 (§7.2。小文字、`mod` は `ctrl` に解決)、`label` は画面の表記 (04 §7.8 の `key_notation`)、`type` は §11.2 の表記、`permission` は §11.6 の perm 列の表記 (`-` / `read` / `propose` / `ui`)、`when` の空文字列は常に真、`keys` は組込みの既定キーマップの割当。`--json` は `--dump-config` / `--list-commands` / `--dump-keymap` の修飾 (単独では使い方の誤り)。`--help` には出さない | v0.3 (隠し。v0.1 の予定から送った) |
+| `--dump-languages` | — | §9.1。組込みの言語定義にユーザー層の定義を重ねた結果を `[[language]]` の TOML で標準出力へ出して終了する (終了コード 0。`--no-config` なら組込みだけ。ワークスペース層は含めない。§9.6 の LANG-1)。出すのは v0.5 で効く項目 (`name`・`display_name`・`file_types`・`file_names`・`file_globs`・`first_line`・`indent`・`comment`) だけで、診断は出さない (`--check-config` で見る)。`--help` に出す (04 §15.2 の `cli.help.option.dump_languages`) | v0.5 (M33 の段 2 で入れた) |
 | `--log-level <level>` | — | `EVE_LOG` より優先。**v0.2 の M9c で実装した** (値は `error` / `warn` / `info` / `debug` / `trace`。それ以外・値なしは使い方の誤り、終了コード 2) | v0.2 |
 | `--log-file <path>` | — | ログ出力先の変更 | v0.5 |
 | `--debug-commands` | — | `debug.*` をパレットに出す | v0.5 |
@@ -1881,7 +2428,7 @@ v0.1 の 5 個: `--version` `--help` `--readonly` `--encoding` `--` (+ 受理の
 | 起動 | 1 ファイル・高速・即終了が最重要。NFR-101/112 がそのまま効く。設定読込に失敗しても起動する (FR-703) |
 | 判定 (v0.5。言語判定と同時) | 専用のフラグは不要。パス末尾 (`COMMIT_EDITMSG`, `git-rebase-todo`, `MERGE_MSG`, `/tmp/crontab.*`, `*.sudoers.tmp`) を `[[language]]` の `file_names`/`file_globs` で言語判定するだけ (gitcommit 等、§9.3)。v0.1 は判定しない (どのファイルも同じ扱い) |
 | セッション (v0.5。セッション復元 §16 と同時) | 復元しない・保存しない (位置記憶も `gitcommit` 等では無効。「前回のコミットメッセージの 3 行目」に飛ばれると困る)。`[[language]]` に `remember_cursor = false` を持たせる |
-| ワークスペース (v0.5。§12 と同時。v0.1 はワークスペース層を読まない) | `.git` からリポジトリをルートとして検出 (ファインダで他ファイルを参照できる)。ワークスペース層の設定は **安全な項目のみ** 適用 (信頼ダイアログで起動を邪魔しない: 未信頼かつ危険項目があってもダイアログは出さず、ステータス記号のみ) |
+| ワークスペース (v0.5。§12 と同時。v0.1 はワークスペース層を読まない) | `.git` からリポジトリをルートとして検出 (ファインダで他ファイルを参照できる)。ワークスペース層の設定は **安全な項目のみ** 適用 (信頼ダイアログで起動を邪魔しない: 未信頼かつ危険項目があってもダイアログは出さず、ステータス記号のみ。v0.5 は信頼の仕組みが無いので、保留した項目は診断に出すだけ、§12 の「版」) |
 | ヒントバー (v0.1) | 常時 Ctrl+S 保存 / Ctrl+Q 終了 を表示 (初見ユーザーの `git commit` 迷子対策、NFR-601) |
 | 終了 (v0.1) | 保存して終了 (`file.save` → `app.quit`) は 2 操作。未保存のまま Ctrl+Q は確認ダイアログ (FR-107)。「保存せず終了」= git 側は未変更として扱う。v0.1 でコミットを中止するにはメッセージを空にして保存・終了する (git が空のメッセージで中止する)。1 操作の `app.save_and_quit` と、終了コード 4 で中止させる `app.quit_with_error` (§18.4) は v0.3 で実装 (v0.2 の予定から送った、PO の決定 2026-11-07。既定のキーは無く、パレットから実行する)。`app.save_and_quit` は `file.save` → `app.quit` を 1 操作にしたもの: 表示中の文書を、終了の連鎖の「保存」と同じ経路 (03 §9.7) で保存し、成功したら `app.quit` と同じ終了へ進む (ほかに dirty な文書があれば終了の連鎖で確認する)。無題・読み取り専用の文書は名前を尋ね、保存の失敗・名前の入力のキャンセル・失敗の確認での中止では終了しない。表示中の文書が dirty でなければ保存せずに終了へ進む。終了コードは 0 |
 | `--wait` | §18.3。`$EDITOR="evoeditor --wait"` と書かれても TUI では無害 |
@@ -1960,13 +2507,13 @@ lexopt は補完スクリプトを生成しない。`evoeditor --list-commands` 
 | OQ | 件名 | 結論案 | 区分 / 影響 / 決定期限 |
 |---|---|---|---|
 | OQ-94 | システム層 (L1) を提供するか | v0.5 Could で提供 (組織共通の既定値を配る要望があれば。L1 は L2 より優先度が低いので値を固定できない)。`lock = true` で上位層による上書きを禁じる管理者機能 (AI の無効の固定等) は v1.X 以降 | 裁量 / 05, 07 / v1.0 リリース前 |
-| OQ-95 | `.editorconfig` の実装 | 自前 (約 200 行、glob は `globset` を再利用) を第一候補とし、v0.5 着手時に依存評価 ([02 §13.0](02-architecture.md#130-依存追加の評価基準)) で決める | 裁量 / eve-config の依存、09 fuzz / v0.5 着手前 |
-| OQ-35 | ワークスペース設定の安全性 (キーマップ・所有者検査) | キーマップは **追加のみ** (既存割当の上書き・`exec`・脱出キーは信頼後)。他者所有 / world-writable なディレクトリの設定は無視 (§7.4 / §12.1 / §12.3) | PO / 07 §7.4, §12 / v0.5 着手前 |
+| OQ-95 | `.editorconfig` の実装 | **確定 (推奨案、2026-11-20。v0.5-plan §1.1)**: 自前で実装する (依存 0)。glob の照合はワークスペースの gitignore の照合 (M31) と共通にする (§10.3) | 回答済み / eve-config の依存、09 fuzz |
+| OQ-35 | ワークスペース設定の安全性 (キーマップ・所有者検査) | キーマップは **追加のみ** (既存割当の上書き・`exec`・脱出キーは信頼後)。他者所有 / world-writable なディレクトリの設定は無視 (§7.4 / §12.1 / §12.3) | **確定 (ユーザー回答、2026-11-20)**。推奨案のとおり / 07 §7.4, §12 |
 | OQ-96 | モードラインのファイルタイプ名のみ対応 | 当面非対応。要望が出たら許可リスト方式で Could | 裁量 / 07 §9.2 / — |
 | OQ-43 | プラグイン権限の表示と強制 | 承認は「任意コード実行」の 1 点、`net` / `fs` は自己申告 (`[declares]`) として表示のみ (§13.3 / §14.3)。OS サンドボックス (seccomp/AppContainer/sandbox-exec) は Could。強制が要件化したら Stage 3 (WASM) を前倒し | PO / 07 §14, NFR-508 / v1.X 着手前 (OQ-12 と同時) |
 | OQ-98 | プラグイン署名方式 | minisign 鍵の TOFU (レジストリなしで運用可能) | 裁量 / 07 §19 / v1.X 着手前 |
 | OQ-99 | `--stdout` (パイプフィルタ) の提供 | v0.5 Could。stdin/stdout を両方使うため端末入出力を `/dev/tty` / `CONIN$` 固定にする設計が前提 (05) | 裁量 / 05, 07 §18.5 / v1.0 リリース前 |
 | OQ-141 | 管理モード (`ai.providers.*.runtime.*`) の承認の持ち方 (§12.3) | ユーザー層でも初回起動時とコマンド行が変わるごとに `exec` 承認を求める (設定ファイルは同期ツール・dotfiles 共有で他マシンから来ることがあり、「書いた = 承認した」とは限らない)。記録は状態ディレクトリ (`trust.toml` と同じ) で、設定ファイルには書き戻さない | 裁量 / 06 §3.3.3, 07 §12.3 / v1.L-b 着手前 |
 | OQ-142 | `ai.providers.*.kind` の `ollama` を独立した kind にするか (§5.12.1) | 独立 kind `ollama` (能力取得と FIM のネイティブ補助を明示し、設定を読む人に接続先の種類が見える。実装は 06 §3.3.4 のとおり `openai_compatible` のアダプタを共用) | 裁量 / 06, 07 / v1.L-a 着手前 |
-| OQ-120 | ヘッドレス RPC (駆動 API) を配布ビルドに同梱するか | v0.x は dev feature `headless` のみ。`--headless` 系オプションは §18.3 で予約 (隠し)。配布ビルドで予約名として受け付け終了コード 2 で終えることは確定 (ユーザー回答) | PO / 02 §10.5, 07 §18 / v0.5 着手前 |
+| OQ-120 | ヘッドレス RPC (駆動 API) を配布ビルドに同梱するか | v0.x は dev feature `headless` のみ。`--headless` 系オプションは §18.3 で予約 (隠し)。配布ビルドで予約名として受け付け終了コード 2 で終えることは確定 (ユーザー回答)。**v0.x の配布ビルドには同梱しないことも確定 (ユーザー回答、2026-11-20)**。1.0 以降は駆動 API の実装と S-21 の後に判断 | 確定 (v0.x) / 02 §10.5, 07 §18 |
 | OQ-124 | 背景色ヒント `COLORFGBG` の利用 | `theme.background = "auto"` のヒントとしてのみ使う (背景まで塗るテーマ、v0.2)。`default` は背景非依存 | 裁量 / 04 §5.2a, 07 §5.4 / v0.2 着手前 |

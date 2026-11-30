@@ -20,7 +20,7 @@ use eve_view::{
 };
 
 use crate::ascii::{AsciiOptions, render_ascii};
-use crate::{FixedPaths, ManualClock, ManualJobSpawner, MemFs};
+use crate::{FakeWatcher, FixedPaths, ManualClock, ManualJobSpawner, MemFs};
 
 /// `Editor` を偽 Port でヘッドレスに駆動する入口。入力を渡し、`Editor` の状態・`EditorEvent`・`Effect`・Frame を検査する。
 pub struct Harness {
@@ -31,6 +31,8 @@ pub struct Harness {
     /// 手動の時計 (`advance_ms` と同じものを直接進めることもできる)。
     pub clock: ManualClock,
     jobs: Rc<ManualJobSpawner>,
+    /// 偽のファイル監視 (`HarnessBuilder::watcher` で渡したとき。要求を見て知らせを積み、`pump_fs` で渡す)。
+    pub watcher: Option<FakeWatcher>,
     window: WindowId,
     /// 組み立てのときの画面の大きさ (`started` で渡す)。
     size: (u16, u16),
@@ -58,9 +60,17 @@ pub struct HarnessBuilder {
     dirs: Vec<String>,
     defer_start: bool,
     stdin: Option<Arc<dyn eve_core::StdinSource>>,
+    watcher: Option<FakeWatcher>,
 }
 
 impl HarnessBuilder {
+    /// 偽のファイル監視を `Ports.watcher` に渡す (03 §9.5.1 の試験。既定は監視なし)。`Harness::watcher` に同じ記録を指す
+    /// 複製が入る。
+    pub fn watcher(mut self, watcher: FakeWatcher) -> Self {
+        self.watcher = Some(watcher);
+        self
+    }
+
     /// 画面の大きさ (既定は 80×24)。
     pub fn size(mut self, cols: u16, rows: u16) -> Self {
         self.size = Some((cols, rows));
@@ -163,6 +173,7 @@ impl Harness {
             paths: paths.clone(),
         });
         let ports = Ports {
+            watcher: b.watcher.as_ref().map(FakeWatcher::shared),
             fs: fs.clone(),
             clock: Arc::new(clock.clone()),
             jobs: Rc::clone(&jobs) as Rc<dyn eve_core::JobSpawner>,
@@ -187,6 +198,7 @@ impl Harness {
             fs,
             clock,
             jobs,
+            watcher: b.watcher,
             window: WindowId::default(),
             size: b.size.unwrap_or((80, 24)),
             events: Vec::new(),
@@ -322,6 +334,19 @@ impl Harness {
             .first_window()
             .and_then(|w| self.editor.state().window_view(w))
             .expect("View がある");
+        self.mouse_in(view, kind, mods, row, col);
+    }
+
+    /// View `view` を表示するペインへのマウス操作 (`InputEvent::Mouse`)。`row` / `col` はそのペインの本文の左上を原点と
+    /// するセル (ペインが 2 つ以上のとき。docs/03 §9.9 の PANE-7)。
+    pub fn mouse_in(
+        &mut self,
+        view: eve_view::ViewId,
+        kind: eve_view::MouseKind,
+        mods: eve_view::Modifiers,
+        row: i32,
+        col: i32,
+    ) {
         self.input(InputEvent::Mouse(eve_view::MouseEvent {
             kind,
             mods,
@@ -329,8 +354,101 @@ impl Harness {
         }));
     }
 
-    /// 左クリック (押して離す)。
+    /// View `view` を表示するペインの見出しへのマウス操作 (`InputEvent::ChromeMouse`、`ChromeTarget::PaneBar`)。`col` は
+    /// 見出しの左端からのセル (docs/03 §9.9 の PANE-7 (d))。
+    pub fn pane_bar_mouse(
+        &mut self,
+        view: eve_view::ViewId,
+        kind: eve_view::MouseKind,
+        mods: eve_view::Modifiers,
+        col: i32,
+    ) {
+        self.input(InputEvent::ChromeMouse(eve_view::ChromeMouseEvent {
+            kind,
+            mods,
+            target: eve_view::ChromeTarget::PaneBar { view },
+            row: 0,
+            col,
+        }));
+    }
+
+    /// タブラインのタブへのマウス操作 (`InputEvent::ChromeMouse`、`ChromeTarget::Tab`。docs/03 §9.9 の PANE-7 (e) /
+    /// PANE-12 (g))。`doc` はタブの文書 (`TabItem.doc`)。
+    pub fn tab_mouse(
+        &mut self,
+        doc: DocumentId,
+        kind: eve_view::MouseKind,
+        mods: eve_view::Modifiers,
+    ) {
+        self.input(InputEvent::ChromeMouse(eve_view::ChromeMouseEvent {
+            kind,
+            mods,
+            target: eve_view::ChromeTarget::Tab { doc },
+            row: 0,
+            col: 1,
+        }));
+    }
+
+    /// タブの左クリック (押して離す)。
+    pub fn click_tab(&mut self, doc: DocumentId) {
+        use eve_view::{Modifiers, MouseButton, MouseKind};
+        self.tab_mouse(doc, MouseKind::Down(MouseButton::Left), Modifiers::NONE);
+        self.tab_mouse(doc, MouseKind::Up(MouseButton::Left), Modifiers::NONE);
+    }
+
+    /// 設定 `ui.tab_line` を替える (`config.reload` で読んだのと同じく即時に効く。docs/03 §9.9 の PANE-12 (f))。
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "設定の 1 キーだけを差し替える入口が無いので、testkit は EditorState に直接触れる (STR-B3)"
+    )]
+    pub fn set_tab_line(&mut self, mode: eve_config::TabLineMode) {
+        let config = eve_config::Config {
+            tab_line: mode,
+            ..self.editor.state().config().clone()
+        };
+        self.editor.state_mut().set_config(config);
+    }
+
+    /// 最初の Window の今の View に Selection を置く (正規化される)。複数カーソルを足すコマンドの無い段 (M32 の段 2) と
+    /// fuzz で、複数の Range を直接与える (docs/03 §4.7.2)。
+    ///
+    /// # Panics
+    ///
+    /// 最初の Window に View が無いとき。
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "複数の Range を置くコマンドが段 3 まで無いので、testkit は EditorState に直接触れる (STR-B3)"
+    )]
+    pub fn set_selection(&mut self, sel: eve_text::Selection) {
+        let st = self.editor.state();
+        let view = st
+            .first_window()
+            .and_then(|w| st.window_view(w))
+            .expect("View がある");
+        self.editor.state_mut().set_selection(view, sel);
+    }
+
+    /// 左クリック (押して離す)。押す前に時計を多重クリックの間隔 (`DOUBLE_CLICK_MS`) より進めるので、続けて呼んでも
+    /// 1 回目の押下として数える (docs/03 §5.8.2 の CLK-1、§15.9.2 の段 6)。
     pub fn click(&mut self, row: i32, col: i32) {
+        self.advance_ms(eve_core::DOUBLE_CLICK_MS.0 + 1);
+        self.press(row, col);
+    }
+
+    /// ダブルクリック (同じ時刻に 2 回押して離す。docs/03 §5.8.2 の CLK-2)。1 回目の前に時計を進めるのは `click` と同じ。
+    pub fn double_click(&mut self, row: i32, col: i32) {
+        self.click(row, col);
+        self.press(row, col);
+    }
+
+    /// トリプルクリック (同じ時刻に 3 回押して離す。docs/03 §5.8.2 の CLK-3)。1 回目の前に時計を進めるのは `click` と同じ。
+    pub fn triple_click(&mut self, row: i32, col: i32) {
+        self.double_click(row, col);
+        self.press(row, col);
+    }
+
+    /// 左の押下と離す (時計は進めない)。
+    fn press(&mut self, row: i32, col: i32) {
         use eve_view::{Modifiers, MouseButton, MouseKind};
         self.mouse(
             MouseKind::Down(MouseButton::Left),
@@ -374,6 +492,20 @@ impl Harness {
     /// `ManualClock` を進めて `Editor` に時刻を渡す (Undo の結合・保留のキーの期限など)。
     pub fn advance_ms(&mut self, ms: u64) {
         self.clock.advance(Millis(ms));
+        self.editor.tick(self.clock.now());
+        self.collect();
+    }
+
+    /// 偽のファイル監視に積んだ知らせ (`FsEvent`) を順に `Editor::on_fs_event` へ渡す (本番の `HostMsg::Fs` の代わり)。
+    /// 監視を渡していなければ何もしない。
+    pub fn pump_fs(&mut self) {
+        let Some(w) = self.watcher.clone() else {
+            return;
+        };
+        for ev in w.take_events() {
+            self.editor.tick(self.clock.now());
+            self.editor.on_fs_event(ev);
+        }
         self.editor.tick(self.clock.now());
         self.collect();
     }
@@ -446,6 +578,31 @@ impl Harness {
     pub fn run_jobs_once(&mut self) {
         self.jobs.run_jobs();
         for r in self.jobs.take_results() {
+            self.editor.tick(self.clock.now());
+            self.editor.on_job_result(r);
+        }
+        self.collect();
+    }
+
+    /// 実行待ちの先頭のジョブを 1 件 (区切って譲るジョブなら 1 区切り) だけ実行し、結果を `Editor` に渡す (ワークスペースの
+    /// 走査の途中の状態を決定的に作る試験用)。実行したら `true`。
+    pub fn run_one_job(&mut self) -> bool {
+        let ran = self.jobs.run_one();
+        let results = self.jobs.take_results();
+        self.deliver(results);
+        ran
+    }
+
+    /// 実行待ちの先頭のジョブを 1 件だけ実行し、結果を `Editor` に渡さずに返す (古い結果を後から `deliver` で渡す試験用)。
+    /// 取消しで積まれた `Cancelled` など、受け口に溜まっていた結果も一緒に返す。
+    pub fn run_one_job_held(&mut self) -> Vec<eve_core::JobOutput> {
+        self.jobs.run_one();
+        self.jobs.take_results()
+    }
+
+    /// ジョブの結果を `Editor` に渡す。
+    pub fn deliver(&mut self, results: Vec<eve_core::JobOutput>) {
+        for r in results {
             self.editor.tick(self.clock.now());
             self.editor.on_job_result(r);
         }

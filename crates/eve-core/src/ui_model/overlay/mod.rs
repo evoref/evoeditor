@@ -16,6 +16,7 @@ pub(crate) use input_field::field_selection;
 pub(crate) use prompt::{PromptKind, PromptState};
 pub(crate) use quit_chain::{ChoiceDef, ConfirmAction, ConfirmState, Continuation, QuitChain};
 
+use eve_text::Selection;
 use eve_view::{EditorEvent, OverlayKind};
 
 use crate::command::{CommandResult, RejectReason};
@@ -30,6 +31,10 @@ pub(crate) enum Overlay {
     Palette(crate::ui_model::palette::PaletteState),
     /// ヘルプ画面 (全画面、04 §8.6)。
     Help(crate::ui_model::help::HelpState),
+    /// ファインダ (一覧のオーバーレイ、03 §12.7.4・04 §8.11)。
+    Finder(Box<crate::workspace::finder::FinderOverlay>),
+    /// 横断検索の結果 (一覧のオーバーレイ、03 §12.7.5・04 §8.12)。
+    WorkspaceSearch(Box<crate::workspace::ws_search_ui::WsSearchOverlay>),
 }
 
 impl EditorState {
@@ -41,10 +46,12 @@ impl EditorState {
                 Overlay::Prompt(_) => OverlayKind::Prompt,
                 Overlay::Palette(_) => OverlayKind::List,
                 Overlay::Help(_) => OverlayKind::Help,
+                Overlay::Finder(_) | Overlay::WorkspaceSearch(_) => OverlayKind::List,
             })
         };
         let (before, after) = (kind(&self.ui.overlay), kind(&new));
-        self.ui.overlay = new;
+        let mut old = std::mem::replace(&mut self.ui.overlay, new);
+        self.overlay_closed(&mut old);
         if before != after
             && let Some(window) = self.focused_window()
         {
@@ -56,7 +63,8 @@ impl EditorState {
     }
 
     pub(crate) fn take_overlay(&mut self) -> Option<Overlay> {
-        let old = self.ui.overlay.take();
+        let mut old = self.ui.overlay.take();
+        self.overlay_closed(&mut old);
         if old.is_some()
             && let Some(window) = self.focused_window()
         {
@@ -66,6 +74,15 @@ impl EditorState {
             });
         }
         old
+    }
+
+    /// 閉じたオーバーレイの後始末 (ファインダの照合の取消し・横断検索の状態を持っておく)。
+    fn overlay_closed(&mut self, old: &mut Option<Overlay>) {
+        match old {
+            Some(Overlay::Finder(f)) => self.finder_closed(f),
+            Some(Overlay::WorkspaceSearch(w)) => self.ws_search_closed(std::mem::take(&mut **w)),
+            _ => {}
+        }
     }
 
     /// 出ている確認ダイアログの名前 (`ui.confirm.<name>` の `<name>`)。確認が出ていなければ `None` (試験用)。
@@ -79,7 +96,7 @@ impl EditorState {
 
     /// 出ているオーバーレイの種類。条件式 `overlay.active` の値と同じ (07 §7.3、11 §6.3 の `overlay`):
     /// `""` (なし) / `"dialog"` (確認) / `"prompt"` (入力プロンプト) / `"palette"` (コマンドパレット) /
-    /// `"buffer_list"` (バッファ一覧) / `"help"` (ヘルプ)。
+    /// `"buffer_list"` (バッファ一覧) / `"help"` (ヘルプ) / `"finder"` (ファインダ) / `"workspace_search"` (横断検索)。
     pub fn overlay_kind(&self) -> &'static str {
         self.overlay_name()
     }
@@ -93,8 +110,11 @@ impl EditorState {
             Some(Overlay::Prompt(_)) => "prompt",
             Some(Overlay::Palette(p)) if p.buffers => "buffer_list",
             Some(Overlay::Palette(p)) if p.diagnostics => "config_diagnostics",
+            Some(Overlay::Palette(p)) if p.settings => "config_show",
             Some(Overlay::Palette(_)) => "palette",
             Some(Overlay::Help(_)) => "help",
+            Some(Overlay::Finder(_)) => "finder",
+            Some(Overlay::WorkspaceSearch(_)) => "workspace_search",
         }
     }
 
@@ -127,6 +147,8 @@ impl EditorState {
             Some(Overlay::Palette(_)) => self.palette_confirm(),
             // ヘルプは確定するものが無い (閉じるのは `Esc`)
             Some(Overlay::Help(_)) => CommandResult::Done,
+            Some(Overlay::Finder(_)) => self.finder_confirm(),
+            Some(Overlay::WorkspaceSearch(_)) => self.ws_search_confirm(),
             None => CommandResult::Rejected(RejectReason::NotAvailable),
         }
     }
@@ -141,8 +163,31 @@ impl EditorState {
         if self.palette_back() {
             return CommandResult::Done;
         }
-        // 読込中なら取り消す (FR-122。結果は `Failed { Cancelled }` で届き、旧文書があれば残る)
-        if self.ui.overlay.is_none() && self.cancel_loading() {
+        // 取り消す順 (03 §12.7.6 の細目 (9)、04 §7.5): 表示中の文書の読込 (標準入力の確認を含む) → 未編集の上書き保存の
+        // 照合 → 名前を付けて保存の照合 → 表示していない文書の読込 → 表現不能の置換の一覧の作成 → 後続のある保存。読込の結果は
+        // `Failed { Cancelled }` で届き、旧文書があれば残る (FR-122)
+        if self.ui.overlay.is_none() && self.cancel_own_loading() {
+            return CommandResult::Done;
+        }
+        // 未編集の上書き保存の照合 (`CheckingUnchanged`) は中止する (何も書いていない。後続も捨てる、03 §9.7)
+        if self.ui.overlay.is_none() && self.cancel_unchanged_check() {
+            return CommandResult::Done;
+        }
+        // 照合を待つ間は、結果を捨てて名前の入力に戻る (03 §9.7 の `CheckTarget` の行)
+        if self.ui.overlay.is_none() && self.cancel_save_as_check() {
+            self.mark_dirty_render();
+            return CommandResult::Done;
+        }
+        if self.ui.overlay.is_none() && self.cancel_hidden_loading() {
+            return CommandResult::Done;
+        }
+        // 表現不能の置換の一覧を作っている (`BuildingReplacement`) なら、E3 のキャンセルと同じく保存を中止する (03 §9.7)
+        if self.ui.overlay.is_none() && self.cancel_building_replacement() {
+            return CommandResult::Done;
+        }
+        // 後続 (終了・閉じる・開き直し) を持つ保存を待っている (`Saving`、`cont` が Some) なら、保存の取消しを送って後続を
+        // 取り消す (`cancel_origin = User`、03 §9.7)。後続の無い保存・取り消し済みの保存は素通りして次の段へ
+        if self.ui.overlay.is_none() && self.cancel_save_continuation() {
             return CommandResult::Done;
         }
         // 確認の `Esc` はキャンセルの選択 (保存の失敗の確認では中止を示す)
@@ -162,10 +207,51 @@ impl EditorState {
             self.open_aborted(&ask);
             return CommandResult::Done;
         }
+        // 名前を付けて保存の名前の入力 (`AskName`) の `Esc` は保存の連鎖の中止 (`info.save.aborted`、03 §9.7 の「中止」)。
+        // 保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
+        let save_as_doc = match &self.ui.overlay {
+            Some(Overlay::Prompt(PromptState {
+                kind: PromptKind::SaveAs { doc, .. } | PromptKind::SaveAsFormat { doc, .. },
+                ..
+            })) => Some(*doc),
+            _ => None,
+        };
         if self.take_overlay().is_some() {
+            if let Some(doc) = save_as_doc {
+                self.notify_save_aborted(doc, None);
+            }
             self.mark_dirty_render();
+            return CommandResult::Done;
         }
+        self.cancel_selection();
         CommandResult::Done
+    }
+
+    /// `Esc` の最後の 3 段 (04 §7.5): 複数カーソルなら主の Range だけを残し (主の選択は残す。03 §4.5.1 の MCUR-5)、Range が
+    /// 1 つで選択があれば選択を解いて head の空のカーソルにする。「単語の一致」の印は残す (MCUR-2 (e))。Range が 1 つで選択も
+    /// 無く、矩形選択のモードならモードを切る (03 §4.8 の BOX-1)。1 回の `Esc` は 1 つだけ行う。
+    fn cancel_selection(&mut self) {
+        let Some(view) = self.focused_view() else {
+            return;
+        };
+        let Some(sel) = self.view(view).map(|v| v.selection.clone()) else {
+            return;
+        };
+        let primary = *sel.primary();
+        let next = if sel.len() >= 2 {
+            Selection::single(primary)
+        } else if !primary.is_empty() {
+            Selection::single(primary.collapse_to_head())
+        } else {
+            if self.box_mode(view) {
+                self.set_box_mode(view, false);
+            }
+            return;
+        };
+        let word = self.word_mark_valid(view);
+        self.set_selection(view, next);
+        self.set_word_mark(view, word);
+        self.ensure_cursor_visible(view);
     }
 
     /// `ui.list_next` / `ui.list_prev`: 確認のフォーカスを移す (折り返す)。
@@ -175,6 +261,12 @@ impl EditorState {
         }
         if matches!(self.ui.overlay, Some(Overlay::Help(_))) {
             return self.help_scroll(if forward { 1 } else { -1 });
+        }
+        if matches!(self.ui.overlay, Some(Overlay::Finder(_))) {
+            return self.finder_move(forward);
+        }
+        if matches!(self.ui.overlay, Some(Overlay::WorkspaceSearch(_))) {
+            return self.ws_search_move(forward);
         }
         if self.ui.overlay.is_none() && self.find.search_bar.is_some() {
             self.bar_focus_cycle(forward);

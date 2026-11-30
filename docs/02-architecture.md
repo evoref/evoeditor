@@ -162,7 +162,7 @@ crate の接頭辞 `eve-` と bin の名前 `evoeditor` は [OQ-01](10-decisions
 | `eve-text` | lib | v0.1 | rope ラッパ (`TextStorage`)、位置変換 (byte ⇔ char ⇔ UTF-16 (v1.L) ⇔ 行/桁)、書記素・単語境界、表示幅と **幅危険書記素の分類**、`ChangeSet` (挿入/削除の合成・逆変換・位置写像)、`Range`/`Selection` (データと写像・正規化) | ropey, unicode-segmentation, unicode-width | 他の `eve-*` crate への依存、I/O | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-encoding`, `eve-view`, `eve-config`, `eve-core`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
 | `eve-encoding` | lib | v0.1 | 文字コード判定 (BOM・UTF-16 パターン・ISO-2022-JP のエスケープ・UTF-8 妥当性・推定)、チャンク単位のデコード / エンコード、**encode→decode 照合** (黙示置換の検出)、区分 B (復号専用文字) の検出 (v0.1) と保持方式 (v0.4)、不正バイトの PUA エスケープ。入出力は `&[u8]` チャンク → `&str` + メタ情報 | encoding_rs, chardetng | 他の `eve-*` crate への依存、I/O、`Document` への依存 | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-text`, `eve-view`, `eve-config`, `eve-core`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
 | `eve-view` | lib | v0.1 | core ⇔ frontend の **境界型** のみ: `InputEvent`, `KeyEvent`, `Frame` (ViewModel), `Style`/`Color`, `Effect`, `CommandId`, `Capabilities`, `EditorEvent`, `Proposal`/`Hunk` (データ), `Query`/`Answer`, `CONTRACT_VERSION`、緊急の端末復元に渡す平文の型 (`RawTermHandle(usize)` / `SavedTermMode` / `TermRestoredFlag`。eve-platform と eve-tui の両方から見えるようにここに置く、§9.2)。境界型が参照する **ID 型** (`DocumentId` / `ViewId` / `WindowId` / `Revision` / `ViewRevision` / `ProposalId` / `AiRequestId` / `HunkId` / `ChoiceId` / `ClipboardHandleId` / `ClipboardToken` / `ClientId` / `PluginId` 等。一覧は §12.2) もここで定義する ([§12.2](#122-境界をまたぐ型の所有者))。enum は v0.1 から `#[non_exhaustive]`、struct は C3 から ([§8.4](#84-境界型の契約と凍結段階)、提案、OQ-177。`RawTermHandle` と `TermRestoredFlag` は C3 の後も対象外の公開タプル struct、§9.2) | なし (serde は optional feature。**v0.x の配布ビルドでは無効**。テスト・駆動 API 用。**公開 cargo feature は `serde` の 1 つだけで、既定は無効 (`default = []`)**。追加・改名は公開 crate の semver と契約版 (§8.4) で扱う。確定 (ユーザー回答)、OQ-120。配布ビルドで有効になる条件は下の「cargo feature」の注) | ロジック、他の `eve-*` crate への依存 | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-text`, `eve-encoding`, `eve-config`, `eve-core`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
-| `eve-config` | lib | v0.1 | 設定スキーマ、既定値、TOML 読込・マージ (v0.1 はユーザー層のみ。`--config` は v0.2、言語別・ワークスペースは v0.5)、検証、キーマップ定義の解析 (書式は v0.1 で確定、ファイル読込は v0.2)、**テーマ解決** (4 段の Style 表の事前計算と、省略された段の近似。v0.1 の組込みテーマは truecolor と mono を明示し、256 / 16 は近似で埋める)、同梱の言語ファイルの解析と検証 (v0.1 は `ja` のみ)、ユーザーの言語ファイルの検査と同梱の表への重ね合わせ・ファイル由来の文字列の無害化 (v0.4、07 §17.4 / §4.3) | eve-text (v0.4。言語ファイルの検査の書記素と表示幅、07 §17.4 の検査 3・5・9), serde, toml, globset (v0.5), regex (遅延コンパイル), toml_edit (書き戻し、v0.5), schemars (optional、スキーマ生成) | ファイル I/O (内容文字列を受け取る)、core 依存、起動経路での正規表現コンパイル | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-core`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
+| `eve-config` | lib | v0.1 | 設定スキーマ、既定値、TOML 読込・マージ (v0.1 はユーザー層のみ。`--config` は v0.2、言語別・ワークスペースは v0.5)、検証、キーマップ定義の解析 (書式は v0.1 で確定、ファイル読込は v0.2)、**テーマ解決** (4 段の Style 表の事前計算と、省略された段の近似。v0.1 の組込みテーマは truecolor と mono を明示し、256 / 16 は近似で埋める)、同梱の言語ファイルの解析と検証 (v0.1 は `ja` のみ)、ユーザーの言語ファイルの検査と同梱の表への重ね合わせ・ファイル由来の文字列の無害化 (v0.4、07 §17.4 / §4.3) | eve-text (v0.4。言語ファイルの検査の書記素と表示幅、07 §17.4 の検査 3・5・9), serde, toml, globset (v0.5), regex (遅延コンパイル), toml_edit (書き戻し、v0.5), schemars (optional、スキーマ生成) | ファイル I/O (内容文字列を受け取る)、core 依存、起動経路での正規表現コンパイル (言語定義の `first_line` は io のジョブ `PrecompileLanguages` で組む。正規表現は `OnceLock` に置くので、ジョブが組んでいる最中に主スレッドが判定で同じ正規表現を使うと組み終わるまで待ち、ジョブより先に要れば主スレッドが組む。07 §9.6 の段 2 の細目) | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-core`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
 | `eve-core` | lib | v0.1 | `Editor` ファサード、`EditorState`、Document/View/Layout、View への Selection 格納と Motion、Transaction/Undo、Command レジストリと実行 (権限判定フック)、キーマップ解決 (§7.2)、検索、Job 管理、Frame 生成、`Query` 応答、`EditorEvent` の発行、**Ports (trait) 定義**、`ThreadGuard` の印と検査関数 `assert_not_main_thread_fs()` (§4.4)。モジュール所有境界は [§4.6](#46-eve-core-のモジュール所有境界) | eve-text, eve-encoding, eve-view, eve-config, regex (v0.1 は大文字小文字を区別しないリテラル検索の経路だけで使う。正規表現の検索は v0.2、03 §12.3), regex-syntax (v0.4 の M24 から。検索語の構文木の書き換えと、一致がまたぐ行の数の上限の計算。`regex` の依存として既に入っている crate で、数は増えない。03 §12.3.1), memchr, twox-hash | 端末クレート、tokio、直接の OS API (std::fs 含む。Port 経由) | `ratatui`, `crossterm`, `tokio`, `reqwest`, `hyper`, `windows-sys`, `libc`, `eve-platform`, `eve-host`, `eve-tui`, `eve-protocol`, `eve-syntax`, `eve-lsp`, `eve-ai`, `eve-testkit`, `eve-docs-tables` |
 | `eve-platform` | lib | v0.1 (Windows の実装のみ。Unix の実装は macOS / Linux を出荷する版、§4.7) | Ports の実装: ファイル読み書き (原子的保存・権限維持)、パス正規化、設定/状態ディレクトリ、ファイル監視 (v0.5)、外部プロセス起動 (v0.5)、資格情報ストア (v1.L)。**Host 側部品** (eve-host が呼ぶ安全な関数。`unsafe` と OS API はこの crate の中に閉じる、R5): `ClipboardProvider` (core には注入しない、§6.3)、コンソールイベントの受信 (`SetConsoleCtrlHandler` の登録と、受けたイベントを eve-host のコールバックへ渡す部分)、所有者のみの DACL (Unix は 0600 / 0700) でのファイル・ディレクトリの作成、緊急退避の書込 (`std::fs` を直接使う。§11.2.1)、緊急の端末復元 `emergency_restore(handle, bytes, saved_mode, restored)` (受信スレッドが使う。§9.6)、Windows のセッション終了通知受信 (§11.2.1、v0.2)、Unix のシグナル受信 (macOS / Linux を出荷する版) | eve-core (Port の trait と型), eve-view (`emergency_restore` が受け取る平文の型 `RawTermHandle` / `SavedTermMode` / `TermRestoredFlag`、§9.2), windows-sys (ディレクトリの解決は自前で行う。05 §7.2), libc と signal-hook (Unix の実装と同時), 純 Rust のハッシュ (§13.7), notify (v0.5), process-wrap または windows-sys 直接 (v0.5), keyring (v1.L)。arboard は v0.1 では採用せず v0.2 以降の選択肢 (OQ-111) | UI ロジック | `ratatui`, `crossterm`, `eve-host`, `eve-tui`, `eve-testkit`, `eve-docs-tables` |
 | `eve-host` | lib | v0.1 | **Composition Root の共通部**: 設定読込、Port 実装の注入、`JobSpawner` 実装 (固定 2 ワーカー)、単一受信口 `HostMsg`、メインループ (`Host::run()` と `Host::step(msg)`)、Effect ディスパッチ、`EmergencySnapshot` の公開と緊急退避の起動 (書込そのものは eve-platform の Host 部品を呼ぶ)、シグナル/コンソール/セッション終了の受信後の処理 (v0.1 は Windows のコンソールイベント。セッション終了通知は v0.2、Unix のシグナルは macOS / Linux を出荷する版。OS API の呼出しは eve-platform の Host 部品)、パニックハンドラ、ログ (自前の最小購読者)。**`Frontend` trait** と、Host を作るときに渡すものをまとめた **`HostInit`** を定義 ([§9.2](#92-メインループ-擬似コード)) | eve-core, eve-view, eve-config, eve-platform, arc-swap (`EmergencySnapshot` のスロット、§11.2.1) | 編集ロジック、端末クレート、`unsafe` (R5) | `ratatui`, `crossterm`, `eve-tui`, `eve-testkit`, `eve-docs-tables` |
@@ -183,7 +183,7 @@ crate の接頭辞 `eve-` と bin の名前 `evoeditor` は [OQ-01](10-decisions
 
 > **cargo feature**: `test-hooks` (パニック注入コマンド `internal.debug_panic`、保存途中 kill フック、`--bench-*` 隠しフラグ、検索の行の窓の核の大きさと連結の上限を試験から小さくする口 `SearchTuning` (v0.4 の M24 の (4)。既定の値より大きくはできない、03 §12.3.1)。09 §3) は eve-core / eve-host / eve-platform に置き、**配布ビルドでは無効**。`bench-trace` (tracing-subscriber / tracing-chrome による計測。span を JSON lines で `EVE_TRACE_FILE` に出す、§11.3) も配布ビルドでは無効。**計測用ビルド** = release プロファイル + `test-hooks` + `bench-trace` (09 §5 のベンチはこのビルドで測る)。`headless` (bin、駆動 API) は v0.2 以降に dev のみで入れる (ADR-0039、配布同梱は OQ-120)。`eve-encoding` の `legacy` (Shift_JIS 等。無効にすると UTF-8/16 のみ、組込み用途で依存を減らす)、`ai` / `lsp` (tokio 系の分離、§9.4)、`ai-remote` (クラウド用の TLS。ローカル LLM だけを使うビルドは TLS 依存を含まない、ADR-0034)。
 >
-> **配布ビルドで `eve-view` の `serde` が有効になる条件**: (a) 駆動 API (sidecar モードを含む) を配布ビルドに同梱すると決めた場合 (OQ-120。v0.5 着手前に判断。06 の MCP サーバ (v1.L-b 候補) はこれを前提にする)、(b) feature `ai` を有効にしたビルド (v1.L 以降。eve-ai → eve-protocol → eve-view の `serde`)。どちらにも当たらない v0.x の配布ビルドでは無効で、`xtask check-deps` が検査する (09)。
+> **配布ビルドで `eve-view` の `serde` が有効になる条件**: (a) 駆動 API (sidecar モードを含む) を配布ビルドに同梱すると決めた場合 (OQ-120。v0.x は同梱しない (確定、2026-11-20)。1.0 以降は駆動 API の実装と S-21 の後に判断。06 の MCP サーバ (v1.L-b 候補) はこれを前提にする)、(b) feature `ai` を有効にしたビルド (v1.L 以降。eve-ai → eve-protocol → eve-view の `serde`)。どちらにも当たらない v0.x の配布ビルドでは無効で、`xtask check-deps` が検査する (09)。
 
 > crate 数は「境界を型で強制したい箇所」と「1 作業者 (人間または AI エージェント) の作業集合として独立させたい箇所」に絞った。`eve-text` / `eve-encoding` / `eve-view` を core から分けるのは、(1) テキスト層・文字コード層を単独でベンチ・fuzz・再利用したい、(2) frontend が core 内部型に触れず境界型だけに依存できるようにする、ため。frontend (`eve-tui`) が直接依存するのは `eve-view` と `eve-host` だけで (§4.2 の図の矢印のとおり)、**参照してよいのは `eve-host` の `Frontend` / `Host` / `HostMsg`** とする。`eve-core` には直接依存しない (dev 依存を除く。eve-tui の統合テストは `eve-core` を dev 依存にする、09 §6.2 の `docs-tables`・§4.2 の図の `dev` の点線。`Frontend` は `Frame` / `Effect` / `InputEvent` (eve-view) だけを受け渡すので `Editor` を要しない。`eve-core` へは `eve-host` を通して推移的に届くだけ)。`eve-config` と `eve-platform` には依存しない (設定は `FrontendConfig` で受け取る、§9.2)。
 
@@ -267,8 +267,8 @@ core を OS から切り離すための差し替え点 (Hexagonal / Ports & Adap
 | `Clock` | 非ブロッキング | 単調時計 (`Tick`)。タイマ・Undo 結合・スワップ間隔・ジョブ進捗 | 任意 (`Send + Sync`) | eve-host (std の `Instant` から換算) | `ManualClock` | v0.1 |
 | `JobSpawner` | 非ブロッキング | バックグラウンドジョブの投入 (JobId の採番、結果は `HostMsg::Job`)。ジョブ種別で `io` / `bg` のどちらに載せるかを決める (§9.1) | メイン | eve-host (固定 2 ワーカー) | `ManualJobSpawner` | v0.1 |
 | `Paths` | 非ブロッキング | `config_dir` / `state_dir` / `data_dir` / `runtime_dir` の解決結果と、入力パスの構文的な正規化 `normalize` (起動時に解決済み。ログ・スワップ・recovery・backup は `state_dir` の下、05 §7.5。作成はジョブ、ログは最初の書込時) | 任意 | eve-platform | 一時ディレクトリ | v0.1 |
-| `FileWatcher` | 非ブロッキング (登録のみ) | 監視登録/解除。通知は `HostMsg::Fs` | メイン | eve-platform (notify) | 手動イベント注入 | v0.5 |
-| `ProcessRunner` | I/O | 短命の外部コマンド (フィルタ・フォーマッタ)。**常にユーザー承認後のみ**。長寿命プロセス (LSP・ローカル LLM サーバの管理モード (06 §3.3.3)・プラグイン・外部エージェント) 向けの `spawn_long_lived` (`LongLivedSpec`・`terminate(grace)`) は v1.L で入れ、trait の正本は本節の下の「長寿命プロセスの API」(OS 別の実装は 05 §2.6 / §13.4 / §13.7)。承認は 07 §12 の信頼で代替 (管理モードの起動コマンドはユーザー設定のみ) | ジョブ / サービス | eve-platform | 記録のみ | v0.5 (長寿命 v1.L) |
+| `FileWatcher` | 非ブロッキング (登録のみ) | 監視登録/解除。通知は `HostMsg::Fs`。v0.5 の M33 で形を決めた (下の「`FileWatcher` (v0.5 の M33)」。登録は要求を積むだけで、OS の呼出しは `io` のレーンの Host の作業) | メイン | eve-platform (notify) | 手動イベント注入 (`FakeWatcher`、09 §3.4) | v0.5 |
+| `ProcessRunner` | I/O | 短命の外部コマンド (フィルタ・フォーマッタ)。**常にユーザー承認後のみ**。長寿命プロセス (LSP・ローカル LLM サーバの管理モード (06 §3.3.3)・プラグイン・外部エージェント) 向けの `spawn_long_lived` (`LongLivedSpec`・`terminate(grace)`) は v1.L で入れ、trait の正本は本節の下の「長寿命プロセスの API」(OS 別の実装は 05 §2.6 / §13.4 / §13.7)。承認は 07 §12 の信頼で代替 (管理モードの起動コマンドはユーザー設定のみ) | ジョブ / サービス | eve-platform | 記録のみ | v0.6 以降 (短命。FR-709 / 710 と一緒に v0.5 から送った、08 §7) / v1.L (長寿命) |
 | `SecretStore` | I/O | API キー等の取得/保存 | ジョブ / サービス | eve-platform (keyring) | メモリ | v1.L |
 | `StdinSource` | I/O | 標準入力 (`evoeditor -`) をチャンクで読む。1 回だけ取れる。データが無い間はチャネルで待ち、取消しは `wake` で起こす (時間で区切って起きない。下の擬似コード) | ジョブのみ (`OpenStdin`) | eve-platform | 偽物 (eve-testkit) | v0.4 (M25) |
 | `SystemInfo` | 非ブロッキング | 利用可能メモリ・論理コア数。巨大ファイル警告のメモリ連動用 (OQ-05: v0.1 は固定閾値で不要)、ローカル LLM サーバの管理モードでのモデルの必要メモリの確認とスレッド数の既定 (06 §3.3.3) | 任意 | eve-platform | 固定値 | v0.5 以降 (予約)。最初の利用者が v1.L になる場合はそこで定義 |
@@ -302,12 +302,13 @@ trait JobSpawner {                               // メインスレッドから�
 // eve-host が定義する (core は知らない)。Host 自身の bg 作業 (クリップボードの文字列化、§6.3) の投入口。JobRequest ではなく、結果は core に返さない
 trait HostTasks {                                // メインスレッドからだけ呼ぶ
     fn spawn_host_task(&self, task: Box<dyn FnOnce() + Send>); // bg のキューに積む (§9.1)。本番は JobSpawner と同じワーカー、テストは ManualJobSpawner が模擬する
+    fn spawn_io_task(&self, task: Box<dyn FnOnce() + Send>);   // v0.5 の M33: io のキューに積む (ファイル監視の登録・解除。05 §12.2 の 9)。eve-host が eve-platform の FileWatcher の実装を作るときに、この口を渡す
 }                                                // v0.2.0 の実装には無い。クリップボードの文字列化と書込は Host が使い捨てのスレッド (`eve-clip-write`) で行う (下の「v0.2.0 の実装との差」)
 
 #[derive(Clone)]
 struct CancelToken(Arc<AtomicBool>);             // 相当。cancel() で立て、is_cancelled() で読む (待たない・ブロックしない)。JobSpawner がジョブごとに作る。
                                                  // キャンセルを表す型はこれと JobError::Cancelled の 2 つだけにする (Port のエラーにキャンセルの変種を持たない)。
-                                                 // 03 (構文解析の ParseRequest、v0.6)・05 (ProcessRunner、v0.5)・06 (AI のプロバイダ、v1.L) もこの型を使い、別の型を作らない
+                                                 // 03 (構文解析の ParseRequest、v0.6)・05 (ProcessRunner、v0.6 以降)・06 (AI のプロバイダ、v1.L) もこの型を使い、別の型を作らない
                                                  // (非同期で待つ仕組みが要るなら、eve-ai の内部でこの型を包む)
 
 trait Paths: Send + Sync {                       // 起動時に解決済みの値を返すだけ (I/O しない)。ディレクトリの存在は保証しない
@@ -343,7 +344,8 @@ struct Ports {                                   // Host が組み立てて Edit
     jobs: Rc<dyn JobSpawner>,                    // 同じ実体を Host (HostTasks として) とテスト (run_jobs) がメインスレッドの中で共有する。Send でない
                                                  // (そのため Editor と Host も Send でない。外部のループからの駆動への影響は §9.2、提案、OQ-176)
     paths: Arc<dyn Paths>,
-    // 後の版の Port (FileWatcher v0.5、ProcessRunner v0.5、SecretStore v1.L …) は最初の利用者と同時にフィールドを足す (規則 6)
+    watcher: Option<Rc<dyn FileWatcher>>,       // v0.5 の M33 の段 8 (下の「`FileWatcher`」)。None なら監視しない。jobs と同じく Rc で共有し、メインスレッドだけで使う
+    // 後の版の Port (ProcessRunner v0.6 以降、SecretStore v1.L …) は最初の利用者と同時にフィールドを足す (規則 6)
 }
 #[derive(Clone)]
 struct JobPorts {                                // ジョブ本体 run_job (§9.3) が受け取る Port。Send + Sync。JobSpawner の実装が保持してワーカーに渡す
@@ -351,7 +353,7 @@ struct JobPorts {                                // ジョブ本体 run_job (§9
     clock: Arc<dyn Clock>,                       // 進捗の間隔 (10 Hz 以下) の判定に使う
     paths: Arc<dyn Paths>,
     stdin: Option<Arc<dyn StdinSource>>,         // v0.4 の M25: `evoeditor -` で標準入力が端末でないときだけ Host が作る (03 §9.2.2)。JobKind::OpenStdin だけが使う
-    // ProcessRunner (v0.5)・SecretStore (v1.L) も最初の利用者と同時に足す
+    // ProcessRunner (v0.6 以降)・SecretStore (v1.L) も最初の利用者と同時に足す
 }
 trait StdinSource: Send + Sync {                 // v0.4 の M25。eve-platform が実装する (05 §9.1 / §9.2)。テストは偽物 (チャンクの列・遅延・エラー・閉じないパイプ)
     fn take(&self) -> Option<Box<dyn ReadChunks + Send>>; // 1 回だけ Some (2 回目は None)。端末かどうかは作る前に Host が判定する (下の注記)
@@ -384,9 +386,10 @@ trait StdinSource: Send + Sync {                 // v0.4 の M25。eve-platform 
 | `HostTasks::spawn_host_task` (クリップボードの文字列化を bg のキューで行う。§4.3 R11 の「作業スレッドは固定 2 本」) | 無い。Host がクリップボードの文字列化と書込を使い捨てのスレッド `eve-clip-write` で行う (取得の `eve-clip-read` は §9.1 の表のとおり) | R11 との食い違い。v0.3 の M16 (Host の整理、STR-C3) で、bg に寄せるか R11 の例外として書くかを決める |
 | `JobSpawner` が種別で `io` / `bg` を選ぶ (`kind.lane()`) | `JobKind` に lane を持たない。eve-host の `ThreadJobSpawner::is_bg` が `Search` だけを bg に載せ、ほかはすべて io (v0.4 の M24 で `FindNext` と `ReplaceAll` も bg に載せる。03 §12.3.1 の「最悪の入力の上限」) | 割当の差は §9.1 の「v0.2.0 の実装との差」 |
 | `ThreadGuard` / `assert_not_main_thread_fs()` (メインスレッドでの I/O の自動検査) | 無い | 未実装。v0.3 の M13 (安全網) で入れるかを決める |
+| `HostTasks::spawn_io_task` (v0.5 の M33) | M33 の段 7 で入れた。eve-host の `HostTasks` は `spawn_io_task` だけを持ち、`ThreadJobSpawner` が実装する (`io` のキューにジョブと同じ順で積む。作業のパニックはその作業だけを捨ててレーンを続ける。キューが閉じていれば作業を走らせずに手放す) | `spawn_host_task` (bg の口のクリップボードの文字列化) は上の行の扱いのまま持たない。`ManualJobSpawner` は `HostTasks` を模擬しない (core の試験の監視は `FakeWatcher` で、io の作業を使わない。要るようになったら足す) |
 | `ManualJobSpawner::run_jobs_stale()` | 無い。`new`・`pending`・`run_jobs`・`cancel_all`・`take_results` を持つ。`spawn_host_task` の模擬も無い | Revision の不一致は、テストが `run_jobs()` の前に編集を入れて作る。`run_jobs_stale` は要るときに足す |
 
-**長寿命プロセスの API (`ProcessRunner::spawn_long_lived`、v1.L。trait の正本は本節)**: LSP サーバ (v1.L-a)、ローカル LLM サーバの管理モード (v1.L-b、06 §3.3.3)、外部エージェント (v1.X) が使う。短命の `spawn` (v0.5) の形は v0.5 着手時に本節で確定する (05 §2.6 の案)。各 OS での実装 (Job Object / プロセスグループ、優先度、プロセス木の終了、ログの上限) は 05 §2.6 / §13.4 / §13.7 が定め、本節の型を再定義しない。フィールドの細部は v1.L 着手時に本節で確定する (規則 6)。
+**長寿命プロセスの API (`ProcessRunner::spawn_long_lived`、v1.L。trait の正本は本節)**: LSP サーバ (v1.L-a)、ローカル LLM サーバの管理モード (v1.L-b、06 §3.3.3)、外部エージェント (v1.X) が使う。短命の `spawn` の形は、それを使う FR-709 / 710 を入れる版 (v0.6 以降。v0.5 から送った、08 §7) の着手時に本節で確定する (05 §2.6 の案)。各 OS での実装 (Job Object / プロセスグループ、優先度、プロセス木の終了、ログの上限) は 05 §2.6 / §13.4 / §13.7 が定め、本節の型を再定義しない。フィールドの細部は v1.L 着手時に本節で確定する (規則 6)。
 
 ```rust
 // 擬似コード。eve-core が定義し eve-platform が実装する。ジョブ / サービスのスレッドから呼ぶ (規則 2)
@@ -404,6 +407,40 @@ trait ProcessRunner: Send + Sync {
 }
 // ProcessHandle: id / pid、stdin / stdout のパイプ (Piped のとき)、ログのリング、terminate(grace: Duration) (終了要求 → 猶予 → 強制終了)
 ```
+
+**`FileWatcher` (v0.5 の M33。trait の正本は本節)**: ファイル監視 (FR-117、03 §9.5.1) と設定の自動の再読込 (FR-706、07 §6) が使う。OS ごとの実装 (notify・監視できる FS・イベントの選り分け) は 05 §12.2。v0.4 までの 05 §2.5 の案 (`watch` が結果を同期に返す・`WatchKind` / `WatchCaps`・イベントの種類の区別) は採らない (M33 の仕様の PR で改めた。理由は 07 §12.6.3 の「登録の呼び出し」)。
+
+```rust
+// 擬似コード。eve-core が定義し eve-platform が実装する。メインスレッドから呼ぶ (規則 3。どのメソッドも要求を積むだけで OS を呼ばない)
+trait FileWatcher {
+    fn watch_dir(&self, dir: &FsPath) -> WatchId;      // ディレクトリを非再帰で監視する要求。WatchId は呼び出し側が数え上げに使う (同じ dir を 2 回頼まない。数え上げは core)。
+                                                      // 実際の登録 (監視できる FS の判定と notify の watch) は io のレーンの Host の作業で行い、結果を
+                                                      // HostMsg::Fs(FsEvent { watch, kind: Started | Failed { err } }) で返す
+    fn unwatch(&self, id: WatchId);                   // 監視を外す要求 (結果は送らない。外した後に届いたイベントは core が捨てる)
+}
+struct FsEvent { watch: WatchId, kind: FsEventKind }
+#[non_exhaustive] enum FsEventKind {
+    Started,                        // 登録できた
+    Failed { err: WatchError },     // 登録できなかった (この WatchId は監視していない)
+    Changed { name: OsString },     // dir の直下の name のファイルに何か起きた (作成・変更・削除・改名の元と先。種類は区別しない。読むだけの開閉は含めない)
+    Rescan,                         // 取りこぼしの恐れ (イベントのあふれ・監視の誤り)。dir の全文書を照合する
+    Lost,                           // 監視が失効した (監視中のディレクトリそのものの削除・改名・監視の読取の失敗。05 §12.2 の 10)。dir の全文書を照合し、次の確かめで張り直す
+}
+#[non_exhaustive] enum WatchError {
+    Unsupported { fs: String },     // 監視しない FS (05 §12.2 の 4。fs は FS の名前: "network"・"9p" など。診断と知らせに使う)
+    Limit,                          // OS の上限 (inotify の max_user_watches など)
+    Denied, NotFound, Other,
+}
+// 本番は eve-platform (watcher はプロセスに 1 つ。05 §12.2 の 5)、テストは FakeWatcher (要求を記録し、試験が FsEvent を入れる。09 §3.4)。
+// crate の向き: eve-platform は eve-host に依存しない。eve-host は eve-platform の実装を作るときに 2 つのクロージャを渡す:
+//   io の口 `Box<dyn Fn(Box<dyn FnOnce() + Send>)>` (HostTasks::spawn_io_task を包んだもの。登録・解除を io のレーンで行う) と、
+//   知らせの口 `Arc<dyn Fn(FsEvent) + Send + Sync>` (受信口へ HostMsg::Fs を送る。notify のコールバックと io の作業から呼ぶ)
+// Ports に `watcher: Option<Rc<dyn FileWatcher>>` を足した (M33 の段 8。規則 6。None なら監視しない: 監視を使わない試験とヘッドレス)。
+// JobSpawner と同じく、メソッドは &self で採番は内部可変性 (Rc<dyn …> で共有し、Ports の Clone と両立する)
+```
+
+- **実装の状態 (M33 の段 7、07 §12.6.2)**: trait と型 (`eve_core::{FileWatcher, WatchId, FsEvent, FsEventKind, WatchError}`。`WatchError` は `Display` と `Error` を持つ)、本番の `eve_platform::watch::NotifyWatcher` (`NotifyWatcher::new(io, sink)`。上の 2 つの口の型は `IoSpawn` / `FsSink`)、組み立ての `eve_host::file_watcher(tasks: &Rc<dyn HostTasks>, tx)` (`tasks` は弱い参照で持ち、監視が `io` のワーカーの寿命を延ばさない。`tasks` が無い・`io` のキューが閉じた後の要求は走らせずに捨てる)、`HostMsg::Fs(FsEvent)` (Host の `step` は段 8 まで捨てる)、偽物の `eve_testkit::FakeWatcher` を入れた。**知らせの順の約束** (`eve_core::FileWatcher::watch_dir` の説明が正本): `Started` / `Failed` は要求ごとに 1 回 (登録の作業のパニックも `Failed { Other }`)。`Started` より先に同じ識別の `Changed`・`Rescan`・`Lost` が届き得る (登録の直後の変更。05 §12.2 の 9 の (a)) ので、core は結果を待っている識別の知らせも受ける。`Failed` より先に `Changed` などが届き得るが、`Failed` を受けたらその識別の前の知らせは捨ててよく、`Failed` の後に届いた同じ識別の知らせも捨てる (監視していない)。`Started` の後の `Lost` はその監視の失効 (登録の直後に消えたときは `Started` の後にもう一度 `Lost` が届く)。終了の後 (`io` のキューが閉じた後) の要求には結果が届かない。
+- **実装の状態 (M33 の段 8、07 §12.6.2)**: `Ports.watcher: Option<Rc<dyn FileWatcher>>` と `Editor::on_fs_event` を足した (規則 6。core の監視の張り外し・待ち合わせ・照合が最初の利用者、03 §9.5.1)。持たせ方は `JobSpawner` に揃え、trait のメソッドを `&self` に改めた (段 7 の `&mut self` から。eve-platform の `NotifyWatcher` は識別の採番を `Cell` で、`FakeWatcher` は `RefCell` で持つ)。`eve_host::file_watcher` は `Rc<dyn FileWatcher>` を返し、bin が `Ports.watcher` に入れる。Host の `step` は `HostMsg::Fs` を `Editor::on_fs_event` へ渡す。決めた点と退けた案 (`Rc<RefCell<dyn FileWatcher>>` で包む・`Editor` が取り出して持つ) は 07 §12.6.3。
 
 **サービス Port** (長寿命の非同期サービス。v0.6 以降)
 
@@ -467,15 +504,54 @@ trait FileSystem: Send + Sync {
     fn read_state_file(&self, name: &str) -> Result<Vec<u8>, FsError>;
     fn write_state_file(&self, name: &str, data: &[u8]) -> Result<(), FsError>; // 原子的に書く (所有者のみ)
     fn set_aside_state_file(&self, name: &str) -> Result<(), FsError>;      // 読めない状態ファイルを別名に退ける (消さない)
-    fn read_dir(&self, path: &FsPath) -> Result<Vec<DirEntry>, FsError>;    // v0.5 (ファインダ・パス補完)
+    fn read_dir(&self, dir: &FsPath, max_entries: usize) -> Result<DirListing, FsError>; // v0.5 の M31 (ワークスペースの走査。ファインダ・横断検索、03 §12.7.2。パスの補完は送った)。
+                                                                             // dir の直下の項目を max_entries 個まで返す (`.` と `..` は返さない。並びは問わない。追加の stat をしない)。
+                                                                             // dir が無い → NotFound (detail なし。dir がダングリングのリンクなら DanglingLink)、ディレクトリでない (ファイルを指すリンクを含む) → InvalidPath (detail なし)、読めない → PermissionDenied。既定は Unsupported
+    fn read_checked(&self, dir: &FsPath, name: &OsStr, max_len: u64, safe_dirs: &[FsPath], links: DirLinks) -> Result<CheckedRead, FsError>; // v0.5 の M33 (ワークスペース設定と .editorconfig、07 §12.1 の OWN-1〜OWN-7)。
+                                                                             // 形は PO の決定 2026-11-23 の A で改めた (11-22 の (6) の `check: OwnerCheck` をやめた。07 §12.6.3)。
+                                                                             // 順: dir を開いて固定する (links = NoFollowFromEve なら、dir の中の最後の `.eve` (WORKSPACE_CONFIG_DIR。全 OS で大文字小文字を区別しない) の要素から
+                                                                             // dir までを 1 つずつリンクを辿らずに開く。`.eve/themes` の `.eve` も辿らない) → name の有無を開かずに確かめる (無ければ dir の判定に依らず Ok(Missing)) →
+                                                                             // 開いた dir の最終のパス (Windows は GetFinalPathNameByHandleW、Linux は /proc/self/fd/N の readlink) が safe_dirs (workspace.safe_directories。
+                                                                             // canonicalize した形) のどれかか、その下なら所有者の判定を省く (OWN-5。ふつうのファイルかとリンクを辿らないことは確かめる)。下でなければ dir を判定する →
+                                                                             // dir の中の name を開いて判定し、同じハンドルから max_len + 1 バイトまで読む (判定と読込の間に差し替えられない)。
+                                                                             // dir が無い・ディレクトリでない・name が無い → Ok(Missing)。dir が読めない → PermissionDenied。共有違反 (Windows)・リース (Linux) → Busy (一時の失敗)。
+                                                                             // name が 1 つの名前でない (空・`.`・`..`・区切り)・dir に `..` がある・NoFollowFromEve で dir に `.eve` が無い・Windows で dir か name の要素の
+                                                                             // 末尾が `.` か空白か要素に `:` がある (Win32 の正規化で `.eve.` が `.eve` を開く) → InvalidPath。既定は Unsupported (core は「読まない」として診断する)
 }
+const WORKSPACE_CONFIG_DIR: &str = ".eve";                                  // v0.5 の M33。ルートの目印と read_checked のリンクを辿らない要素で共有する
+enum DirLinks { Follow /*.editorconfig の置き場所*/, NoFollowFromEve /*.eve・.eve/themes*/ } // v0.5 の M33 (PO の決定 2026-11-23 の A)
+enum CheckedRead {                                                           // v0.5 の M33
+    Missing,                                                                 // ファイルが無い (判定していない)
+    Read { bytes: Vec<u8> },                                                 // 判定を通って読んだ (max_len 以下)
+    TooLarge,                                                                // max_len を超えた (読んだ分は捨てる)
+    Rejected { what: CheckedObject /*Dir | File*/, verdict: OwnerVerdict },  // 判定で読まなかった
+}
+enum OwnerVerdict {                                                          // 07 §12.1 の OWN-2 / OWN-3 / OWN-7 の診断の材料
+    NotOwner { owner: String /*アカウントの名前。名前に直せなければ SID・uid の文字列*/ },
+    OthersCanWrite { who: Vec<String> /*書込を許されたアカウントの名前 (Windows。NULL の DACL は "Everyone"、読めない型の ACE は "ACE type 0x.."。M33 の段 4)。
+                                        Unix は o+w なら "others"、拡張 ACL があれば "acl"*/ },
+    Unknown { fs: String /*"exFAT"・"FAT32"・"9p" など。Windows の遠くのボリューム (SMB など) は "remote"。問い合わせの失敗と、開いた物が判定した場所と違うとき
+                           (07 §12.1 の OWN-6) は "query_failed"。Linux 以外の Unix は "unsupported" (所有者を写す FS と拡張 ACL を見分けていない)*/ },
+    NotRegular,                                                              // ふつうのファイルでない (ディレクトリ・FIFO・デバイス・シンボリックリンク・ジャンクション・名前の代理の再解析点・許可リストに無い再解析点)
+}
+}
+struct DirListing { entries: Vec<DirEntry>, truncated: bool /*max_entries 個を返した後にまだ項目があったので列挙をやめた*/, incomplete: bool /*列挙そのものが途中で失敗した (SMB の切断・NFS の ESTALE など)。そこまでの項目を返す。項目 1 つの読み取りの失敗はその項目を飛ばすだけで立てない*/ }   // v0.5 の M31
+struct DirEntry  { name: OsString /*最後の要素だけ。UTF-8 で表せない名前もそのまま*/, kind: EntryKind,
+                   len: Option<u64> /*列挙で追加の I/O なしに分かるときだけ (Windows の FindNextFileW の File)。Unix とファイル以外は None*/,
+                   offline: bool /*読むと呼び戻しが起きる項目 (Windows の RECALL_ON_DATA_ACCESS / RECALL_ON_OPEN / OFFLINE の属性。OneDrive のオンライン専用など)。種類を問わず (ディレクトリ・リンクでも) 属性があれば立つ (どう扱うかは呼ぶ側、03 §12.7.2)。Unix は false*/ }
+enum EntryKind   { File, Dir, Symlink /*シンボリックリンク・ジャンクション・名前の代理の再解析点。辿らない*/, Other /*FIFO・ソケット・デバイス*/ }
+// 種類は列挙が返すもの (Windows の属性、Unix の d_type) から決める。FS が種類を返さない (d_type が DT_UNKNOWN) ときだけ実装が lstat で補う (05 §2.1)
 // 既定の実装: v0.2.0 の実装では metadata / canonicalize / open_read / write_atomic 以外のメソッドが既定の実装 (空の一覧・Unsupported・Other) を持つ。
-// 一覧を返すメソッドの既定は Ok(空)、書くメソッドの既定は Err (Unsupported または Other)。テストの MemFs が上書きを忘れても黙るので、
+// 一覧を返すメソッドの既定は Ok(空) (例外: v0.5 の read_dir の既定は Err(Unsupported)。空のディレクトリと区別するため)、書くメソッドの既定は Err (Unsupported または Other)。テストの MemFs が上書きを忘れても黙るので、
 // MemFs と実 FS に同じ試験を掛ける契約試験を v0.3 の M16 で足す (docs/review/v0.3-findings.md の STR-D3)
 
 struct FileMeta  { kind: FileKind /*File|Dir|Other*/, len: u64, mtime: FileTime, readonly: bool,
                    file_id: Option<FileId>, nlink: u32, link: Option<LinkInfo /*dangling 含む*/>, fs_kind: FsKind /*Local|Network|Unknown*/,
-                   owner_is_me: Option<bool> /*他ユーザー所有の事前判定 (05 §4.4)。判定できない OS・FS は None*/ }
+                   owner_is_me: Option<bool> /*他ユーザー所有の事前判定 (05 §4.4)。判定できない OS・FS は None*/,
+                   file_id_unique: bool /*v0.5 の M31: file_id を「同じファイルか」の判定に使ってよい (Windows の NTFS / ReFS のローカルのボリュームで 0 でない値、Unix の Local)。
+                                          FAT・exFAT・Network・Unknown は false (値が使い回され・重なり得る)。03 §12.7.6、05 §5.4*/,
+                   offline: bool /*v0.5 の M33 の段 8: 中身を読むと呼び戻しが起きる (Windows の FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS。OneDrive のオンライン専用など)。
+                                   監視の照合 (MetaPurpose::WatchCheck) はこのファイルの内容ハッシュを取らない (03 §9.5.1 の WATCH-5)。Unix は常に false*/ }
 struct FileStamp { mtime: FileTime, len: u64, file_id: Option<FileId>, hash: Option<ContentHash> } // 外部変更の比較キー (計算規則は 05 §5.5)
 struct RecoveryDirEntry { path: FsPath, rescue: bool /*true = 「退避先に保存」の退避 (rescue/ の中)。false = 異常終了の退避 (recovery/ 直下)*/ } // 代替の退避先 (05 §7.5) かどうかは持たない (v0.2.0)
 // write_recovery / list_recovery_dirs の場所 (state_dir と代替の退避先) は、FileSystem の実装が構築時に Host から受け取る
@@ -547,7 +623,12 @@ enum SaveWarning {                 // 保存は成功したが知らせること
     FsyncFailed,                   // FS が fsync を受け付けなかった (ネットワーク FS・リムーバブル。Unix の一時ファイルは EINVAL / ENOTSUP / EOPNOTSUPP / ENOSYS だけ)。保存は続けた。
                                    // Unix の一時ファイルの EIO・ENOSPC 等は警告ではなくエラー (05 §4.1 手順 3。docs/review/v0.3-findings.md の SAF-46)。ディレクトリの fsync (手順 6) の失敗は警告
     AclNarrowed,                   // (Windows。S-09 の結果次第で置く) 置換のあと DACL が元より狭くなった。PermissionNarrowed との統合も含めて S-09 で決める
-    ChangedAfterSave,              // (v0.1 の案の名前は FileIdMismatch) 置換のあとの T の FileId が自分の書いた tmp のものと違う (保存の直後に他のプログラムが変更した可能性、05 §4.1 手順 7 の FileId の確認)。new_stamp には自分の書いた値を入れる
+    ChangedAfterSave,              // (v0.1 の案の名前は FileIdMismatch) 置換・直接上書きのあとの T が自分の書いたものと確かめられない (FileId か len が自分の書いた tmp
+                                   // (直接上書きは開いたハンドル) のものと違う。置換をまたいで識別が保たれない FS (FAT 系・ネットワーク等、05 §5.4) の置換では len か mtime が違う。
+                                   // 直接上書きでは、保たれない FS なら mtime の違いでも。
+                                   // 保存の直後に他のプログラムが変更した可能性、05 §4.1 手順 7 の確かめ)。new_stamp には自分の書いた値を入れる
+                                   // (直接上書きで事後の metadata を取れなかったときは書く前の値。原子的保存で置換の後に事後の metadata を取れなかったときも積み、
+                                   // 控えた値を入れる (控えられなかった識別は None、更新時刻は FileTime の最小値)。05 §4.1 手順 7)。次の保存の照合は、中身が同じでなければ Conflict
     BackupNotRemoved { path: FsPath }, // Windows。置換の成功後に退避名を消せなかった (保存は成功。フラグを残す、05 §4.1 手順 7)
     TempNotRemoved { path: FsPath },   // Unix。新規ファイルの link + unlink の退路で、link の後に一時ファイルを消せなかった (保存は成功。一時ファイルは T と同じ実体。フラグを残す、
                                    // 05 §4.1「新規ファイル」・手順 7。docs/review/v0.3-findings.md の SAF-40)
@@ -587,7 +668,8 @@ enum FsErrorKind {
     NotFound, PermissionDenied, Busy /*共有違反・ロック。再試行は 05 §4.2*/, InvalidPath /*構文・予約名・循環 (ELOOP)*/,
     DiskFull, ReadOnlyFs, Other, Unsupported /*Port がその操作を実装していない (既定の実装、スワップの無い環境)*/, // キャンセルの変種は持たない (キャンセルは CancelToken と JobError::Cancelled、§4.4)
     // ── 保存 ──
-    Conflict { current: Option<FileStamp> } /*SaveOptions.expected と不一致。何も書いていない。current は照合の時点の保存先 T の Stamp で、
+    Conflict { current: Option<Box<FileStamp>> } /*SaveOptions.expected と不一致。何も書いていない。current は照合の時点の保存先 T の Stamp で
+                                       (FileStamp は大きいので Box に入れ、Result の Err で値として返す FsError を小さく保つ。docs/review/v0.3-findings.md の STR-B7)、
                                        None = T が存在しない (開いた後に削除された。Expect::Stamp を期待していて T が無い場合で、NotFound ではなくこれを返す)。
                                        Expect::Absent を期待していて T が存在すれば Some(その Stamp)。core は確認の後の再投入で Some なら Stamp(current)、None なら Absent を使う (03 §9.3)*/,
     AtomicUnsupported                /*原子的置換ができない・意味が変わる (ハードリンクの Ask、他ユーザー所有 (Unix: 作った一時ファイルの所有者が T と違い root でない)、
@@ -621,7 +703,8 @@ enum FsErrorDetail {
 | 原子性の主張 | Unix の rename は原子的 (macOS / Linux を出荷する版)。Windows の `ReplaceFileW` は **原子性を保証しない** (内部で複数段の移動を行う)。保存ジョブの開始時 (一時ファイルを作る前) に保存中フラグ (`recovery/inflight/<hash(path)>/<pid>-<seq>.toml`、配置と命名は 05 §7.5) を書き、完了後に消す。書けないときは、原子的保存では警告 (`SaveWarning::InflightFlagNotWritten`) して保存を続け、直接上書きでは書かずに `BackupFailed` (detail = `InflightFlag`) を返して確認を経る (直接上書きの中断は元ファイルを壊すので、痕跡なしでは書かない。`SkipConfirmed` の再投入だけは警告して続ける)。v0.1 は置換途中の失敗をその場で退避パス付きで報告し、さらに **開くジョブが開くたびに 1 回** `inflight_for` (開くパスとリンク先の正規化パスの 2 キー分) で残ったフラグを調べ、見つかれば下の「中断の痕跡の写像」に従って `Complete` / `NewFile` の `interrupted_save` で返して警告する (存在するファイルでも、直接上書きの中断で中身が壊れている可能性があるため)。フラグの pid が生きているか (他のプロセスが保存中か) の扱いは 05 §7.5。起動時に `list_inflight` で残ったフラグを確認して復旧を提案するのは v0.2。**開くたびに同じディレクトリを列挙して痕跡を探すことはしない** (ファイルが多いディレクトリで開くたびに数百 ms かかるため。`inflight_for` はハッシュで決まるディレクトリだけを読む) |
 | Windows の置換の失敗 | `ReplaceFileW` が失敗したときに `MoveFileExW` などの別の置換手段へ自動で切り替えない。元ファイルが無傷の失敗は `AtomicUnsupported` として返し、core は利用者の確認を経て直接上書き (`write_in_place`) へ進む (経路は「原子的置換 → 確認 → 直接上書き」の 1 本)。元ファイルが退避名に移った途中失敗は `ReplacedMovedToBackup` |
 | 保存中フラグのキー | `InflightRecord.target` (と `<hash(key)>` のキー) は **親ディレクトリを `canonicalize` したパス + ファイル名** とする (ファイル自身が無くても作れる。保存する側と開く側で同じ規則)。シンボリックリンクはリンク自身のキー (リンクの親を正規化 + リンクの名前) と、リンク先のキー (`readlink` でリンク先の名前を得て、その親ディレクトリを `canonicalize` し直したパス + リンク先のファイル名) の 2 つ。リンク先が無い (ダングリング) ときもこの規則でリンク先のキーを作る (05 §7.5) |
-| 二重オープン | `FileId` で判定。取得できない FS のみ canonical path で代替 (05 §5.4)。v0.2.0 の実装は、開くジョブの前に正規化したパスの文字列を比べるだけ (FileId を使わない。§9.3 の `JobResult` の注記) |
+| 二重オープン | 信頼できる `FileId` (`FileMeta.file_id_unique`) とボリュームの一致、**または** canonical のパスの一致で判定する (比べ方の正本は 03 §12.7.6 の 0。05 §5.4)。v0.2.0〜v0.4 の実装は、開くジョブの前に正規化したパスの文字列を比べるだけだった (FileId を使わない)。**v0.5 の M31 で仕様どおりにした** (SAF-28。`FileId` は `FileMeta.file_id_unique` が立つ FS だけで使う。開くジョブの `Identity`、名前を付けて保存の `SaveAsTarget` の照合。比べ方は 03 §12.7.6) |
+| ディレクトリの列挙 (`read_dir`、v0.5) | 1 回の呼出しで `dir` の直下を `max_entries` 個まで列挙する (OS の列挙 1 回は区切れない。区切りと積み直しは呼ぶ側の走査のジョブ、03 §12.7.2)。シンボリックリンクは辿らず `Symlink` で返す (辿るかは呼ぶ側が `metadata` で決める)。名前は変換しない (Windows の対にならないサロゲートを含む名前も `OsString` のまま)。`MemFs` と実 FS に同じ契約試験を掛ける (09 §3.4。03 §12.7.8) |
 | 直接上書き (`write_in_place`) | 手順は 1 つ (03 §9.3 が論理手順の正本、OS 別は 05 §4.4)。承認後の直接上書きも、`InPlacePattern` による自動の直接上書きも同じ: (0) **乾式走査 (必須、Port を呼ぶ前に core のジョブが行う)**: Snapshot 全体をエンコード + 照合し、書き込まずに表現不能の有無と出力のバイト長を確定する。表現不能があれば Port を呼ばずに位置一覧を返す (03 §9.3 の Unmappable と同じ)。(1) 書き始める前の照合 (`SaveOptions.expected`) → 保存中フラグを `backup_complete = false` で書く (書けなければ書かずに `BackupFailed`、detail = `InflightFlag`) → 元ファイルを切り詰めずに、他のプロセスの書込を禁じる共有モード (Windows は `FILE_SHARE_READ` のみ) で開き、開いたハンドルで再照合 (不一致なら `Conflict`) → 事前バックアップ (必須。開いたハンドルから読む。一時名で書いて fsync し、バックアップ名に変えてから、フラグを `backup_complete = true` で書き直す。失敗なら書かずに `BackupFailed`。`SkipConfirmed` の再投入では作らない) → (2) 出力長 `len` が元より長ければ書く前に領域を確保 (確保できなければ書かずに `DiskFull`) → (3) 先頭から上書きし、最後に長さを `len` に合わせて fsync → 途中の失敗は `InPlaceFailed { backup }` (バックアップなしの再投入では `backup = None`) → (4) 成功後の後片付けは **フラグを消してからバックアップを消す** 順 (逆にすると、間で中断したとき「完全なバックアップがある」と記録したフラグだけが残る)。OS 別の手順は 05 §4.4。乾式走査で表現不能と長さを先に確定するので、書いている途中で表現不能に気付いて元ファイルを半端に壊す経路も、容量不足で壊す経路も残らない (01 FR-105 AC-2)。2 回目のエンコードが乾式走査と異なる長さ・表現不能を返したら (同じ Snapshot なので起きない不変条件違反) 書込を止めて `InPlaceFailed { backup }` |
 | 取消し | main は保存を取り消すとき **常に** そのジョブの `CancelToken` を立てる (`JobSpawner::cancel`)。ジョブが置換・上書きの前か最中かを main は観測せず、取消しを無視するかどうかはジョブと Port が決める。**取消しを見る段**: 乾式走査 (05 §4.4 手順 0)、`metadata` / 開く (照合を含む)、置換の前の書込 (`write_atomic` の一時ファイルへの書込はエンコーダが `ChunkError::Aborted` で、`write_in_place` の事前バックアップの書込は Port が `cancel` を見て止める)。止めたら一時ファイル・一時名のバックアップ・保存中フラグを片付け、元ファイルは無傷のまま `JobError::Cancelled` で終わる。**取消しを見ない段**: `write_atomic` の `ReplaceFileW` (新規ファイルは `MoveFileExW`、Unix は rename) の呼出しの開始以降と、`write_in_place` の上書きの開始 (05 §4.4 手順 6) 以降。取り消されていても完了まで進み、成功なら `Saved` を返す (失敗ならその `FsError`)。03 §9.3 手順 5d で `Atomic` のジョブが `InPlacePattern` により直接上書きへ切り替わった場合も同じで、本書込のエンコーダは `Aborted` を返さない。キャンセル済みの `Saved` は採用する (§9.3 の採否表) |
 | ハッシュ | 外部変更検知のハッシュ (`ContentHash`、XXH3-64) は 16 MiB 以下のファイルについて **読込ジョブ内** でストリーミング計算 (純 Rust の実装、§13.7) |
@@ -717,6 +800,7 @@ Editor (ファサード。frontend と Host が触る唯一の入口)
 EditorState
    ├─ documents: BTreeMap<DocumentId, Document>
    │    └─ Document { text: Text /*TextStorage の実装 (eve-text)*/, path: Option<FsPath>, disk_stamp: Option<FileStamp> /*FileId は disk_stamp.file_id*/,
+   │                  canonical: Option<FsPath>, file_id_unique: bool, loading_file_id: Option<FileId> /*v0.5 の M31: 同じファイルの判定 (03 §12.7.6)。loading_file_id は disk_stamp が無い間 (読込の完了の前) だけ使う Identity の識別。境界の型には出さない*/,
    │                  format: TextFormat { encoding, has_bom, default_eol, eol_stats, invalid_bytes, pua_escape, escape_encoding /*v0.4 の M23: 本文のエスケープ文字がどの文字コードのバイトか (03 §8.3.1)*/,
    │                                       roundtrip: RoundtripSummary /*v0.1〜v0.3: 区分 B の検出の結果 (行の数 + 先頭 100 行の位置)。v0.4 は保持方式の要約 (件数と状態)。記録は下の preserved (03 §8.7.1)*/,
    │                                       long_line_threshold /*開いたときの閾値*/, long_lines /*閾値を超える行の数*/ },
@@ -739,10 +823,14 @@ EditorState
    ├─ views: BTreeMap<ViewId, View>
    │    └─ View { doc: DocumentId, selection: Selection, scroll: ScrollPos { top: ByteOff /*先頭可視行の行頭*/, wrap_idx: u32 /*折り返し ON での行内の表示行 (v0.2)*/, left_col: u32 /*水平スクロール*/ },
    │              goal_dcol: Option<u32> /*上下移動の目標の表示列*/, wrap: WrapSettings, cursor_affinity /*折り返し位置のカーソルの前後*/ }
-   │              // 表示面の大きさは View ではなく EditorState.viewport / surface が持つ (v0.x は 1 Window)
+   │              // 表示面の大きさは View ではなく EditorState.viewport / surface が持つ (v0.x は 1 Window)。v0.5 の複数ペインでは、
+   │              // View の可視の大きさはその View を表示するペインの本文の矩形 (03 §9.9 の PANE-3)。どの View も高々 1 つのペインに属する
    ├─ windows: Vec<Window>          // v0.x は 1 つ
-   │    └─ Window { id: WindowId, root: ViewId /*v0.5 で LayoutTree<ViewId> に置換*/ }
-   │         // フォーカスとオーバーレイは Window の外 (EditorState.overlay: Option<Overlay>、検索バーは search_bar)。複数 Window の版で Window に移す
+   │    └─ Window { id: WindowId, root: ViewId /*v0.4 まで*/ }
+   │         // v0.5 の M30 で Window { id, root: LayoutNode, focus: PaneId, pane_recent } に置き換える (レイアウトの木。葉 = ペイン
+   │         // Pane { id, view /*表示中*/, views: BTreeMap<DocumentId, ViewId>, recent }。型と規則の正本は 03 §9.9 の PANE-1〜PANE-3)
+   │         // フォーカスとオーバーレイは Window の外 (EditorState.overlay: Option<Overlay>、検索バーは search_bar)。複数 Window の版で Window に移す。
+   │         // オーバーレイと検索バーは Window に 1 つで、開いた時点のフォーカスのペインに対して働く (03 §9.9 の PANE-6)
    ├─ clipboard (内部レジスタ)、search / search_bar (検索の状態と検索バー)
    ├─ pending: BTreeMap<JobId, Pending>   // 未完了のジョブ (下記の「ジョブ表」)
    ├─ continuations: BTreeMap<JobId, Continuation>   // 保存の完了の後に続ける操作 (Quit / Reopen / Close、03 §9.7)
@@ -756,11 +844,11 @@ EditorState
 ```
 
 - **文書の集合**: `documents` は v0.1 から集合 (SlotMap) のまま持つ。v0.1 は単一文書で、UI と CLI は 1 つの文書だけを扱い、別のファイルを開くと今の文書を置き換える (集合に 2 つ入るのは置き換えの途中だけ、03 §9.2。その間、旧文書は表示し続けるが編集を受け付けない: 読み取り専用として扱い、`ReadOnlyReasons` には入れず「置き換えの読込中」であることから導出する)。複数文書 (FR-103) は v0.2 で UI (バッファ一覧・`buffer.*`) と CLI の複数パスを足すだけで入れる (公開面を壊さない、01 §4.4)。
-- **Document と View の分離**: 同じ Document を複数 View で開ける (分割、v0.5)。選択はビューごと。v0.1 は Window が View を 1 つ持つだけで、`LayoutTree` の型は分割と同時に入れる (内部構造、ADR-0028)。
+- **Document と View の分離**: 同じ Document を複数 View で開ける (分割、v0.5)。選択はビューごと。v0.1 は Window が View を 1 つ持つだけで、`LayoutTree` の型は分割と同時に入れる (内部構造、ADR-0028)。**v0.5 (M30)**: Window の編集面をペイン (レイアウトの木の葉) に分け、各ペインが「文書 → View」の表を持つ (同じ文書を 2 つのペインで出すと View は 2 つ)。本文・Undo の履歴・保存点は文書に 1 つで共有し、選択・スクロールは View (ペイン) ごと。規則の正本は 03 §9.9。作り替えは、見た目を変えない `refactor` の PR を先に入れてから分割を入れる (03 §9.9 の PANE-14)。
 - **ID による参照**: 相互参照は `DocumentId` / `ViewId` で行い、所有権の循環や `Rc<RefCell>` を避ける。集合は ID の順に並ぶ `BTreeMap` で持つ (v0.1 の案の `SlotMap` は使わなかった。ID は単調増加の通番で再利用しない)。
 - **ジョブ表** (`pending`): 未完了のジョブの `JobId` → `Pending`。`Pending` の変種がジョブの種別と、結果の採否に要るもの (対象の文書・投入時の Revision・保存先など) を持つ。Revision の照合が要る種別 (`FindNext`・`ReplaceAll`・`ReplaceUnmappable`・`Save`・`SwapRead` など) だけが Revision を持ち、全種別に一律の `base` は持たない (`JobRequest.base` は使わない)。キャンセル済みの印は持たない (`JobSpawner::cancel` がトークンを立て、結果の `Failed { Cancelled }` で行を消す)。表に無い `JobId` の結果は黙って捨てる。v0.2.0 では `Pending` と結果の振り分け (`on_job_result`) が `editor/file.rs` にあり、v0.3 の M14 で `jobs/` に移す (02 §4.6、STR-B1)。
-- **Selection は最初から複数 Range** (v0.1〜v0.4 は 1 個に制限。複数カーソル FR-211 は v0.5)。後から複数にすると全コマンドの書き直しになるため、型は v0.1 から配列にする。
-- **Window 単位**: Frame は Window ごとに生成する API とする (v0.x は 1 Window)。入力も `Editor::handle_input(window: WindowId, ev)` で宛先 Window を受ける。
+- **Selection は最初から複数 Range** (v0.1〜v0.4 は 1 個に制限。複数カーソル FR-211 は v0.5 の M32 で入れ、上限は 10,000 個。03 §4.5)。後から複数にすると全コマンドの書き直しになるため、型は v0.1 から配列にする。
+- **Window 単位**: Frame は Window ごとに生成する API とする (v0.x は 1 Window)。入力も `Editor::handle_input(window: WindowId, ev)` で宛先 Window を受ける。v0.5 の複数ペインでも Window は 1 つで、入力の宛先のペインはフォーカスのペイン (キー) か、マウスの入力が指す View のペイン (03 §9.9 の PANE-7)。
 - **保存点 = 履歴ノード ID** (FR-204): dirty 判定は `Some(history.current) != history.saved` で行う。Revision は単調増加するため、Undo で保存時点に戻ったときに「未変更」と判定するには履歴ノードの同一性が要る (03 §7.4)。保存ジョブ完了時に「Snapshot 取得時点のノード」を `saved` にする (保存中の編集は許可され、その分は dirty のまま残る)。ただし完了時にそのノードが `base`・`undo`・`redo` のどこにも無ければ (保存中に Undo してから新しい編集をして redo ごと捨てた、予算の破棄で底より古くなった) `saved = None` とする (03 §7.4、INV-H3)。
 - **`NodeId` は文書ごとの単調増加の通番 (`u64`)** で、破棄したノードの番号も再利用しない。スタック上の深さ (位置) では表さない: 予算超過で底のノードを捨てると深さがずれ、別の内容の位置が保存点と一致して「未変更」と誤判定する (FR-107 の確認が出ずに未保存の内容を失う)。結合で内容が変わったノードには新しい番号を振り直す。保存点に戻れなくなったら (redo の破棄・底の破棄で古くなった) `saved = None`。規則の詳細は 03 §7.1 / §7.4。
 - **Undo の構造** (確定 (ユーザー回答)、OQ-114): v0.1 は **線形の 2 本のスタック** で実装する。`NodeId` の意味は木構造でも同じ (位置の通番)。API (`undo` / `redo` / `seal` / `is_dirty` と `history.saved`) は木構造と同じにし、`document/` モジュールの中に閉じる。履歴は永続化しない (OQ-18) ので、木構造 (FR-213、v1.L) への入れ替えは crate の内部で完結する。
@@ -813,7 +901,7 @@ Command 実行 ─▶ Transaction 生成 (ChangeSet + selection_before/after + O
 | メソッド | 呼ぶ者・時期 | 内容 |
 |---|---|---|
 | `new(ports: Ports, config: Arc<ResolvedConfig>, caps: Capabilities) -> Editor` | `Host::start` (`Frontend::init` の後、§9.5) | 空の EditorState を作る。I/O もジョブ投入もしない |
-| `open_initial_files(files: &[InitialFile], read_only: bool, forced: Option<Encoding>)` | `Host::start` (最初の大きさを渡した後、最初の Frame の前) | CLI で渡された開き方。`InitialFile { target: InitialTarget, line: Option<usize>, col: Option<usize> }` (複数のパスと `path:行:桁` / `+行`、v0.2)。**v0.4 の M25 の (9)**: 標準入力 (`-`) を表すため、v0.2 の `path: String` を `target: InitialTarget` に替えた (`enum InitialTarget { Path(String), Stdin { terminal: bool } }`。パスだけのときは `InitialFile::path(p)`)。標準入力が端末かどうかは Host が判定して `terminal` に入れ (05 §9.1 / §9.2)、端末でなければ Host は `JobPorts.stdin` に `StdinSource` を入れる。core は `terminal` なら空の無題の文書と `info.stdin.terminal`、そうでなければ `JobKind::OpenStdin` を投入する (03 §9.2.2。`StdinSource::take` で端末を判定しない)。空なら無題の文書。`read_only` は `--readonly`、`forced` は `--encoding`。パスの正規化 (`Paths::normalize`) と開くジョブの投入は core が行う。1 つのパスだけの `open_initial(path: Option<&str>, read_only: bool)` と `open_initial_with(.., forced)` も持つ (テスト用)。v0.1 の案の `OpenRequest` は置かなかった |
+| `open_initial_files(files: &[InitialFile], read_only: bool, forced: Option<Encoding>)` | `Host::start` (最初の大きさを渡した後、最初の Frame の前) | CLI で渡された開き方。`InitialFile { target: InitialTarget, line: Option<usize>, col: Option<usize> }` (複数のパスと `path:行:桁` / `+行`、v0.2)。**v0.4 の M25 の (9)**: 標準入力 (`-`) を表すため、v0.2 の `path: String` を `target: InitialTarget` に替えた (`enum InitialTarget { Path(String), Stdin(StdinKind) }`、`enum StdinKind { Terminal, File, Stream }`。v0.5 の M29 で `Stdin { terminal: bool }` から替えた。パスだけのときは `InitialFile::path(p)`)。標準入力の種類 (端末・ふつうのファイル・それ以外) は Host が標準入力を移す前に判定して入れ (05 §9.1 / §9.2)、端末でなければ Host は `JobPorts.stdin` に `StdinSource` を入れる。`File` は流し直せる入力で、書く手段の無い内容の案内 (`msg.stdin.unsaveable`。それ以外は `msg.stdin.unsaveable_copy`。03 §9.2.2) に使う。core は `Terminal` なら空の無題の文書と `info.stdin.terminal`、そうでなければ `JobKind::OpenStdin` を投入する (03 §9.2.2。`StdinSource::take` で端末を判定しない)。空なら無題の文書。`read_only` は `--readonly`、`forced` は `--encoding`。パスの正規化 (`Paths::normalize`) と開くジョブの投入は core が行う。1 つのパスだけの `open_initial(path: Option<&str>, read_only: bool)` と `open_initial_with(.., forced)` も持つ (テスト用)。v0.1 の案の `OpenRequest` は置かなかった |
 | `configure(c: StartupConfig)` (v0.3 の M14) | Host (`start` / `run` の前、設定・テーマ・言語・ログの場所などを渡すたび) | 起動の前の設定を当てる。`StartupConfig` の `None` の項目は変えない。Host は `EditorState` に直接触らない (`state_mut()` は試験と testkit だけ。clippy の `disallowed-methods` で製品のコードから禁じる。docs/review/v0.3-findings.md の STR-B3) |
 | `report(r: HostReport)` (v0.3 の M14) | Host (`start` の中: 最初の大きさ。最初の Frame の後: 設定の診断。クリップボードの書込・取得の結果を受けた `step` の中: 切り替えの理由) | Host が知った事実 (`Viewport { cols, rows }`・`ConfigDiagnostics { file, diagnostics }`・`ClipboardFallback { reason }` (v0.3 の M16)) を渡す |
 | `handle_input(window: WindowId, ev: InputEvent)` | Host (`HostMsg::Input`) | キーマップ解決 (§7.2) → コマンド実行 |
@@ -826,7 +914,7 @@ Command 実行 ─▶ Transaction 生成 (ChangeSet + selection_before/after + O
 | `needs_render() -> bool` / `frame(&mut self, window: WindowId) -> Option<Frame>` | Host (各 step) | 前回の Frame から状態が変わったか / 可視範囲の Frame の生成 (§8) |
 | `query(&self, q: &Query) -> Result<Answer, QueryError>` | テスト・(後の版の) 駆動 API | 読み取り専用の問い合わせ (§10.1 X18、型は §10.1)。副作用なし |
 | `execute(inv: CommandInvocation) -> CommandResult` | テスト・駆動 API・(後の版の) AI / プラグイン | キーマップを通さずにコマンドを実行する。権限判定フック (§6.1) を通る |
-| `emergency_snapshot(doc: DocumentId) -> Option<DocSnapshot>` | Host (`take_snapshot_updates` が返した文書ごと) | 退避用の公開物を作る。dirty でない文書・読込中 (`Loading` / `Partial`。v0.4 の先行表示は `Loading` と同じく対象外) の文書・閉じた文書は `None` (スロットを空にする)。条件はこの 3 つだけ (03 §10.1・§11.2.1 の「公開」と同じ書き方)。標準入力から読んだ文書 (v0.4) は読み終えた時点で dirty なので対象になり、`DocSnapshot.sensitive` を常に立てる (03 §9.2.2) |
+| `emergency_snapshot(doc: DocumentId) -> Option<DocSnapshot>` | Host (`take_snapshot_updates` が返した文書ごと) | 退避用の公開物を作る。dirty でない文書・読込中 (`Loading` / `Partial`。v0.4 の先行表示は `Loading` と同じく対象外) の文書・閉じた文書は `None` (スロットを空にする)。条件はこの 3 つだけ (03 §10.1・§11.2.1 の「公開」と同じ書き方)。標準入力から読んだ文書 (v0.4) は読み終えた時点で dirty なので対象になり、`DocSnapshot.sensitive` を常に立てる (03 §9.2.2)。「dirty でない」の例外: まだ名前を付けて保存していない標準入力の文書 (`--readonly` で開いて dirty でないもの) は対象 (v0.5 の M29。「保存を中止して終了」の退避も同じ対象。03 §10.1 の core の契約) |
 | `take_clipboard(h: ClipboardHandleId) -> Option<ClipboardSource>` | Host (`Effect::SetClipboard` の実行時、§6.3) | ハンドルの中身 (Snapshot と範囲) を取り出す。`ClipboardSource` は `Send` で、Host が `bg` ワーカーで文字列化する (§9.1)。取り出した後のハンドルは無効。文字列化は `ClipboardSource::to_text` で行い、Host は変換の規則を持たない (v0.4 の M23 から、不正バイトのエスケープ文字を表記の文字列 `<0xNN>` にする規則を含む。03 §8.3.1。`ClipboardSource` は eve-core の型で、境界型ではない) |
 | `report(r: HostReport)` | Host (起動時の診断は `Host::start` の `Editor::new` の直後。Host の作業の結果は `HostMsg::Report` を受けた `step` の中、§9.2) | Host が自分で行った処理のうち利用者に示す結果 (型は下記) を Message キュー (FR-505) に積む **唯一の口**。どの MessageKey で・いつ・何回示すか (例: `msg.clipboard.fallback` は同じ起動の中で最初の 1 回だけ、FR-205 AC-2) は core が決め、Host は文言を持たない。文書の状態は変えない |
 | `set_caps(caps: Capabilities)` | Host (`Frontend::init` の後と `CapabilitiesChanged` のとき) | 端末の能力を渡す。キー表記もこれで作り直す |
@@ -834,7 +922,8 @@ Command 実行 ─▶ Transaction 生成 (ChangeSet + selection_before/after + O
 | ~~`notify_clipboard_fallback(reason: &str)`~~ | — | v0.2.0 の暫定の入口だった。v0.3 の M16 (STR-C2) で `report(HostReport::ClipboardFallback { reason })` に置き換えて消した |
 | `swap_leftovers()` / `swap_recovered_leftovers()` | Host (正常終了) | 正常終了で消すスワップの一覧 (03 §10.2) |
 | `state()` / `state_mut()` | Host・テスト | v0.2.0 の暫定の入口 (下の「v0.2.0 の実装との差」)。v0.3 の M14 で Host からの利用をなくす |
-| `on_fs_event` (v0.5) / `on_service_message` (v1.L) | Host | 最初の利用者の版で足す |
+| `on_fs_event(ev: FsEvent)` (v0.5 の M33 の段 8) | Host (`HostMsg::Fs` を受けた `step` の中) | ファイル監視の知らせ (登録の結果と、監視しているディレクトリの変化) を受け、文書ごとの待ち合わせを始める (03 §9.5.1 の WATCH-3 / WATCH-4)。I/O はしない。待ち合わせの期限は `next_deadline` に入り、照合は期限の `tick` で `io` のジョブに積む |
+| `on_service_message` (v1.L) | Host | 最初の利用者の版で足す |
 
 ```rust
 // eve-core。Send + Sync。EmergencySnapshot のスロット (§11.2.1) に入れ、受信スレッドが Editor に触れずに読む
@@ -954,7 +1043,8 @@ enum Effect {
 }
 enum QuitRescue {
     None,                           // 通常の終了 (FR-107 の確認を経ている)
-    DirtyDocuments,                 // 「保存を中止して終了」(§9.6、03 §9.7 (f))。Host が exit の前に EmergencySnapshot の dirty な文書を
+    DirtyDocuments,                 // 「保存を中止して終了」(§9.6、03 §9.7 (f))。Host が exit の前に EmergencySnapshot の文書 (緊急退避の
+                                    // 対象。dirty な文書と、まだ名前を付けて保存していない標準入力の文書 (v0.5 の M29)) を
                                     // 緊急退避と同じ書き手・形式で退避する (manifest の reason = "quit_aborted_save"。§11.2.1 の「1 回だけ」の規則に従う)
 }
 struct StderrLine {                 // 端末の復元の後に stderr へ出す 1 行の指定
@@ -1011,8 +1101,9 @@ enum InputEvent {
     Key(KeyEvent),                  // 修飾付きキー (ショートカット判定用)
     Text(String),                   // 確定済みテキスト入力 (IME 確定、通常の文字入力)。入力スレッドが連続分を集約 (上限 64 KiB)
     Paste(String),                  // ブラケットペースト
-    Mouse(MouseEvent),              // 位置は「Frame 内のセル座標」 + ヒット対象 (TUI は v0.2 から)
-    Resize { cols: u16, rows: u16 },  // Window の編集面サイズ (セル単位)
+    Mouse(MouseEvent),              // 位置は「Frame 内のセル座標」 + ヒット対象 (TUI は v0.2 から)。編集面 (ペインの本文) の中だけ
+    ChromeMouse(ChromeMouseEvent),  // v0.5 (M30): core が意味を持つクローム (ペインの見出し・タブ) のマウス。下の §7.3
+    Resize { cols: u16, rows: u16 },  // Window の編集面サイズ (セル単位)。検索バーと (v0.5 の) タブラインの行を含む (core が引く)
     Focus(bool),
     ClipboardContent { token: ClipboardToken, text: Option<String> }, // RequestClipboard の応答 (§6.3)
     CapabilitiesChanged(Capabilities),                  // 実行中に判明・変化した能力 (拡張キーの検出 等)。色深度は起動時に 1 回だけ判定し、この経路では変えない (04 §5)
@@ -1071,7 +1162,8 @@ InputEvent::Key  ─▶ KeymapResolver (core)
                      │      完全一致のみ          → CommandInvocation を実行、保留クリア
                      │      プレフィックスのみ    → 保留 (無期限)。Esc で取消、ヒントバーに続きの候補
                      │      完全一致かつプレフィックス (曖昧) → 層が chord_timeout_ms を宣言していれば
-                     │                               deadline 後に完全一致側を実行。宣言がなければ設計エラー (既定キーマップでは作らない)
+                     │                               deadline 後に完全一致側を実行。宣言がなければ既定キーマップでは設計エラー
+                     │                               (作らない)、ユーザー設定で生じたらチョードが勝ち保留する (K3)
                      │      Esc (保留中)         → 他のどの層より先に保留だけを取り消す (K2)。未割当の通知は出さない
                      │      不一致 (保留中)      → 保留を破棄し「未割当」通知。今回のキーは捨てる
                      └─ (3) 不一致 (保留なし) → 修飾なし印字可能なら Text と同じ扱い / それ以外は無視 + 未割当通知 (情報)
@@ -1083,21 +1175,34 @@ InputEvent::Text ─▶ チョード保留中、または captures_text を宣�
 
 | 規則 | 内容 | 理由 |
 |---|---|---|
-| K1 Text の扱い | `Text` は **既定ではキーマップを通らない**。層が `captures_text = true` を宣言した場合 (Vim 風 Normal モード等) のみ、単一書記素の `Text` を `Key{Char}` として照合する。`insert_on_unbound_printable` のような設定は不要。**例外 (v0.1 から)**: (a) チョードの保留中 (K2) は、単一書記素の `Text` を `Key{Char(c)}` として照合する (`Ctrl+K S` の 2 打目の `s` は端末から `Text("s")` で届くため)。(b) 組込みの dialog 層 (確認ダイアログ) は `captures_text` を宣言する層とし、単一書記素の `Text` を選択肢のアクセラレータ (`Choice.key`、大小を区別せず、全角英字は半角に畳む) と照合して `ui.dialog_choose { choice }` を実行する。一致しない文字は捨てる (ユーザー層の `captures_text` は v0.5)。**複数書記素の `Text` と `Paste` の扱い (提案、OQ-180)**: 保留中は `Text` の先頭の書記素だけを照合に使う。保留中は、先頭が一致して実行・保留継続・不一致のいずれになっても、残りの書記素は **捨てる** (チョードの 2 打目に続く文字が本文に混ざる事故を避ける。IME 確定や高速タイプで 1 打目と 2 打目が 1 つの `Text` に合体して届く場合も、先頭 1 書記素を 2 打目として扱うのでチョードは成立し、残りが失われる点は既知の制約)。dialog では複数書記素の `Text` と `Paste` を **すべて捨てる** (先頭の書記素も照合に使わない。貼り付けの内容でダイアログの選択肢が実行されないようにする)。単一書記素の `Text` だけがアクセラレータ照合の対象 | 既定で文字入力がキーマップに奪われる事故 (「`a` を割り当てたら入力できない」) を構造的に防ぐ。Vim 層への拡張性も保つ |
+| K1 Text の扱い | `Text` は **既定ではキーマップを通らない**。層が `captures_text = true` を宣言した場合 (Vim 風 Normal モード等) のみ、単一書記素の `Text` を `Key{Char}` として照合する。`insert_on_unbound_printable` のような設定は不要。**例外 (v0.1 から)**: (a) チョードの保留中 (K2) は、単一書記素の `Text` を `Key{Char(c)}` として照合する (`Ctrl+K S` の 2 打目の `s` は端末から `Text("s")` で届くため)。(b) 組込みの dialog 層 (確認ダイアログ) は `captures_text` を宣言する層とし、単一書記素の `Text` を選択肢のアクセラレータ (`Choice.key`、大小を区別せず、全角英字は半角に畳む) と照合して `ui.dialog_choose { choice }` を実行する。一致しない文字は捨てる (ユーザー層の `captures_text` は v0.5)。**(a) は (b) より先**: 確認ダイアログでもチョードの保留中は、単一書記素の `Text` を保留の続きとして照合し、アクセラレータにしない (2 打目の文字で選択肢が選ばれないように。v0.5 の M29、PR #600 のレビュー)。保留中の照合では、大文字で小文字が 1 文字に決まる文字を `shift+小文字` にする (設定の `A` / `shift+a` の正準化 (07 §7.2) と同じ)。**複数書記素の `Text` と `Paste` の扱い (提案、OQ-180)**: 保留中は `Text` の先頭の書記素だけを照合に使う。保留中は、先頭が一致して実行・保留継続・不一致のいずれになっても、残りの書記素は **捨てる** (チョードの 2 打目に続く文字が本文に混ざる事故を避ける。IME 確定や高速タイプで 1 打目と 2 打目が 1 つの `Text` に合体して届く場合も、先頭 1 書記素を 2 打目として扱うのでチョードは成立し、残りが失われる点は既知の制約)。dialog では複数書記素の `Text` と `Paste` を **すべて捨てる** (先頭の書記素も照合に使わない。貼り付けの内容でダイアログの選択肢が実行されないようにする)。単一書記素の `Text` だけがアクセラレータ照合の対象 | 既定で文字入力がキーマップに奪われる事故 (「`a` を割り当てたら入力できない」) を構造的に防ぐ。Vim 層への拡張性も保つ |
 | K2 純プレフィックス | タイムアウトしない (無期限保留)。`Esc` で取消。**保留中の `Esc` は、他のどの層 (オーバーレイを閉じる処理を含む) よりも先に保留だけを取り消し、「未割当」の通知は出さない** (オーバーレイ上でチョードを始めて `Esc` を押しても、オーバーレイは閉じない。もう一度 `Esc` を押すとオーバーレイが閉じる。04 §7.5 の優先順の先頭)。保留中はヒントバー/which-key (v0.2) に続きを表示 | 初心者・運動機能への配慮。時間制限で操作が失敗しない |
-| K3 曖昧 | 「完全一致かつプレフィックス」は層が `chord_timeout_ms` (07) を宣言した場合のみ許し、deadline (Clock 由来) で完全一致側を実行。既定キーマップには作らない。ユーザー設定で生じたら警告 + チョード優先 (07 §7.6) | タイムアウト依存を Vim 層等の明示 opt-in に限定 |
+| K3 曖昧 | 「完全一致かつプレフィックス」は層が `chord_timeout_ms` (07) を宣言した場合のみ許し、deadline (Clock 由来) で完全一致側を実行。既定キーマップには作らない。ユーザー設定で生じたら警告 + チョード優先 (07 §7.6)。**v0.5 の M29 の実装**: 層と、同時に参照されるコンテキスト (07 §7.1 の参照順のどれかに両方が入る組) をまたいで、押した列を真のプレフィックスに持つ有効な割当 (`when` が真で `"none"` でなく、上の層の同じ列に遮蔽されていないもの) が 1 つでもあれば、完全一致の割当より先に保留する (層の優先に依らない)。`"none"` で解除したチョードは保留の理由にならず、押し切ると「未割当」と同じ (文字を本文に入れない) | タイムアウト依存を Vim 層等の明示 opt-in に限定 |
 | K4 同一層・同一キー | 配列値は先頭から順に when が真の最初を採用 (先勝ち)。別々の定義行が同じキーを定義した場合は後勝ち + 情報診断 | 07 §7.1 の配列書式と 04 §7.5 の上書きを両立 |
-| K5 層の優先 | overlay 固有 > モード > ワークスペース > ユーザー > 既定。ワークスペース層は追加のみで既存割当を上書きできない (提案中、OQ-35)。各層の中で参照するコンテキスト (`global` / `editor` / `search` / `prompt` / `palette` / `list` / `dialog` / `help`) とその参照順の正本は 07 §7.1。`Frame.focus` (§8.2) が `SearchBar` のときのコンテキストは `search`、確認ダイアログは `dialog` だけを参照する (モーダル) | 高い層ほど文脈が具体的 |
+| K5 層の優先 | overlay 固有 > モード > ワークスペース > ユーザー > 既定。ワークスペース層は追加のみで既存割当を上書きできない (OQ-35。確定 (ユーザー回答、2026-11-20))。各層の中で参照するコンテキスト (`global` / `editor` / `search` / `prompt` / `palette` / `list` / `dialog` / `help`) とその参照順の正本は 07 §7.1。`Frame.focus` (§8.2) が `SearchBar` のときのコンテキストは `search`、確認ダイアログは `dialog` だけを参照する (モーダル) | 高い層ほど文脈が具体的 |
 | K6 修飾 `mod` | キーマップ書式に主修飾 `mod` を置き、正準化時に解決する: TUI (全 OS) = `ctrl`。既定キーマップは `mod+s` 等で書く。表示は解決後の名前 (確定 (ユーザー回答)、OQ-29) | 主修飾の解決を 1 箇所にまとめ、キーマップの書き方を固定する |
 | K7 Release | core は Release を受け取らない (§7.1) | 端末差の吸収 |
 | K8 区別困難キー | Ctrl+H/Backspace、Ctrl+I/Tab 等は eve-tui が正規化してから渡す。core は Capabilities.enhanced_keys を見て、区別できないキーにしか割り当てられていない Must 操作がないことを検査できる (FR-606、09 の到達性検査) | 端末の癖を core に持ち込まない |
 
-- **実装範囲 (v0.1)**: 意味論は上表のとおり変えないが、v0.1 で実装するのは組込みキーマップと `Ctrl+K` プレフィックス (K2 と Esc 取消) まで。層の宣言 (`captures_text` / `chord_timeout_ms`)・重複の診断・ユーザー層はユーザーキーマップと同時に入れる (単一キー v0.2、チョード v0.5)。利用者の設定がないうちは衝突が起きないため。v0.1 は設定の `[keys]` (`keys.preset` を含む)・`[keys.*]` (ユーザー層) と `keymap.toml` を読まず、書いてあれば「このバージョンでは未対応」の情報診断を出す (`keys.preset` も v0.2。07 §5.7 / §7.1、ADR-0039)。
+- **実装範囲 (v0.1)**: 意味論は上表のとおり変えないが、v0.1 で実装するのは組込みキーマップと `Ctrl+K` プレフィックス (K2 と Esc 取消) まで (ユーザー定義のチョードと K3 のチョード優先は v0.5 の M29 で入れた。`chord_timeout_ms` を宣言する層 (Vim 層、Could) はまだ無い)。層の宣言 (`captures_text` / `chord_timeout_ms`)・重複の診断・ユーザー層はユーザーキーマップと同時に入れる (単一キー v0.2、チョード v0.5)。利用者の設定がないうちは衝突が起きないため。v0.1 は設定の `[keys]` (`keys.preset` を含む)・`[keys.*]` (ユーザー層) と `keymap.toml` を読まず、書いてあれば「このバージョンでは未対応」の情報診断を出す (`keys.preset` も v0.2。07 §5.7 / §7.1、ADR-0039)。
 - **既定キーマップの格納**: 既定キーマップは Rust の定数表 (ビルド時生成) とし、起動時に TOML を解析しない (NFR-101)。TOML は `--dump-keymap` の出力形式に留める。
 
 ### 7.3 マウス
 
-frontend はセル座標を **Frame のヒットマップ** (各 Pane の矩形・行→文書位置の対応) を使って `(ViewId, 表示行, 表示列)` などのヒット対象に変換して渡す。座標→文書位置の確定 (折り返し・タブ・全角を考慮) は core が行う。TUI のマウス (FR-307) は v0.2 (v0.1 はマウスを取得せず、端末の選択とスクロールをそのまま使えるようにする、OQ-63)。**v0.2 で決めた型は 03 §5.8.1**: `MouseEvent { kind, mods, at: MouseAt { view, row, col } }` (編集面の左上を原点とするセル。ボタン押下中は面の外も渡す)。`HitMap` は v0.2 では型もフィールドも置かず (`PaneFrame.hit` は §8.2 で注記した将来の追加)、TUI は `PaneFrame.rect` と `gutter_width` で (セル → `MouseAt`) を作る。複数ペイン (v0.5) で要るなら C2 の追加として入れる。
+frontend はセル座標を **Frame のヒットマップ** (各 Pane の矩形・行→文書位置の対応) を使って `(ViewId, 表示行, 表示列)` などのヒット対象に変換して渡す。座標→文書位置の確定 (折り返し・タブ・全角を考慮) は core が行う。TUI のマウス (FR-307) は v0.2 (v0.1 はマウスを取得せず、端末の選択とスクロールをそのまま使えるようにする、OQ-63)。**v0.2 で決めた型は 03 §5.8.1**: `MouseEvent { kind, mods, at: MouseAt { view, row, col } }` (編集面の左上を原点とするセル。ボタン押下中は面の外も渡す)。`HitMap` は v0.2 では型もフィールドも置かず (`PaneFrame.hit` は §8.2 で注記した将来の追加)、TUI は `PaneFrame.rect` と `gutter_width` で (セル → `MouseAt`) を作る。複数ペイン (v0.5) でも `HitMap` は作らず、TUI が各ペインの `rect` で押した位置のペインを決める (03 §5.8.1)。
+
+**編集面の外のマウス (v0.5 の M30)**: TUI は、自分が置いたクローム・パネル・オーバーレイを先に判定し、そのうち core が意味を持つもの (ペインの見出し・タブライン (FR-510) のタブ) だけを `ChromeMouse` で渡す。ステータスバー・ヒントバーの項目、区切り、パネルは v0.5 では渡さない (渡すときは、その版で `ChromeTarget` に変種を足す)。どのクリックで何をするか (フォーカスを移す・文書を表示する) は core が決める (03 §9.9 の PANE-7)。
+
+```rust
+// eve-view (v0.5 の M30 で足す。追加だけ、C2)
+struct ChromeMouseEvent { kind: MouseKind, mods: Modifiers, target: ChromeTarget,
+                         row: i32, col: i32 /*対象の矩形 (見出しの rect・タブ) の左上が原点のセル。MouseAt と同じく i32 (後の版のドラッグの捕捉で面の外も渡す)*/ }
+#[non_exhaustive]
+enum ChromeTarget {
+    PaneBar { view: ViewId },        // ペインの見出し (PaneFrame.bar)。ペインは表示中の View で指す (03 §9.9 の PANE-7 (g))。FR-509 の PR で足す
+    Tab { doc: DocumentId },         // タブラインのタブ (TabItem.doc)。FR-510 の PR (M32 の段 1) で足した
+}
+```
 
 ## 8. 状態と描画の分離 (ViewModel)
 
@@ -1120,15 +1225,22 @@ frontend はセル座標を **Frame のヒットマップ** (各 Pane の矩形�
 pub const CONTRACT_VERSION: u32 = /* §8.4 */;
 struct Frame {
     window: WindowId,
-    size: CellSize,                         // 編集面全体 (cols, rows)
-    panes: Vec<PaneFrame>,                  // レイアウト済み
+    size: CellSize,                         // 編集面全体 (cols, rows)。検索バーと (v0.5 の) タブラインの行を引いた後
+    panes: Vec<PaneFrame>,                  // レイアウト済み。v0.5: レイアウトの木の葉の順 (03 §9.9 の PANE-10)
+    dividers: Vec<Divider>,                 // v0.5 (M30、FR-509): ペインの間の区切り (core が確保する)。ペインが 1 つのときは空
+    tab_line: Option<TabLineModel>,         // v0.5 (M32 の段 1、FR-510 の PR で足した): タブライン。出すときだけ Some。frontend が画面の最上行に置く
     status: StatusModel, hints: HintModel,
     messages: MessageModel,                 // { current: Option<Message{level, text: CellText, hint: Option<CellText>}>, unread: u16 } (FR-505)
     search: Option<SearchBarModel>,         // 検索バー (クロームとして描く。04 §8.4)。表示中だけ Some
     overlays: Vec<OverlayModel>,            // 前面順
-    panels: Vec<PanelModel>,                // v0.5 以降 (希望サイド・希望サイズを含む)
-    focus: FocusTarget,                     // 入力の行き先: Pane(ViewId) | Overlay(usize /*overlays の添字*/) | SearchBar
+    panels: Vec<PanelModel>,                // v0.5 以降 (希望サイド・希望サイズを含む)。最初の利用者 (FR-126 ファイルツリー、Could) の版で unstable から移して足す。
+                                            // v0.5 の M30 では足さない。置き場所は編集面の外で、レイアウトの木はパネルを除いた編集面に置く (04 §3.4 (h))
+    focus: FocusTarget,                     // 入力の行き先: Pane(ViewId) | Overlay(usize /*overlays の添字*/) | SearchBar。
+                                            // v0.5: Pane はフォーカスのペインの表示中の View。パネルのフォーカス (Panel) はパネルと同じ版で足す
     primary_cursor: Option<CursorPlacement>,// 編集面にフォーカスがあるときだけ Some: ハードウェアカーソル / IME 候補窓の位置 (編集面のセル矩形) と形状。
+                                            // 編集面の左上が原点 (フォーカスのペインの rect の位置を足す。03 §9.9 の PANE-10)。v0.4 までの「Frame 全体の座標」と同じ
+                                            // (編集面が画面の最上行から始まるため)。v0.5 でタブラインを編集面の上に出すときは、PaneFrame.rect・bar・Divider・
+                                            // primary_cursor のどれも編集面の座標のままで、frontend が編集面を置いた位置 (タブラインの下) を足して出力する。
                                             // 入力欄 (オーバーレイ・検索バー) にフォーカスがあるときは None で、frontend が欄の配置と InputFieldModel から求める
     title: String,                          // 端末タイトル。内容規約は 04 §3.1。タイトルの経路はこれだけ (Effect にしない、§6.3)
     texts: ChromeTexts,                     // frontend が自分の判断で出す場面の、core が解決済みの文言
@@ -1168,12 +1280,23 @@ struct HintItem { keys: Vec<KeyLabel>, text: CellText, short_text: Option<CellTe
 struct KeyLabel { strokes: Vec<KeyStroke> }  // `Ctrl+K H` は 2 ストローク。表記 (`Ctrl+S` / `^S`) は言語に依存しない ASCII 表記で frontend が作る
 struct KeyStroke { mods: Modifiers, key: KeyCode }
 struct PaneFrame {
-    view: ViewId, rect: CellRect, revision: (Revision, ViewRevision),
+    view: ViewId, rect: CellRect /*本文 (ガター + テキスト) の矩形。見出しを含まない。編集面の左上が原点*/, revision: (Revision, ViewRevision),
     gutter_width: u16,
     rows: Vec<RenderRow>,                    // 可視行
-    cursors: Vec<CellPos>, focused: bool,
-    // hit: Option<HitMap>                  // セル → 文書位置 の逆引き情報。未実装 (v0.2 のマウスは frontend の位置変換で足りた)。要るようになったら C2 の追加で入れる
+    cursors: Vec<CellPos> /*rect の左上が原点。可視範囲のすべてのカーソル (主と主でないもの)。v0.5 の M32 の複数カーソルでも意味と形は変えない:
+                               フォーカスのペインでは Frame.primary_cursor に当たるセルが主で、frontend はほかを反転で描く (03 §4.5.5、04 §9)*/, focused: bool,
+    active: bool,                            // v0.5 (M30): Window のフォーカスのペイン (オーバーレイ・検索バーの間も真)。focused (入力の行き先) とは別
+    bar: Option<PaneBarModel>,               // v0.5 (M30): ペインの見出し。ペインが 2 つ以上で縮退表示でないときだけ Some (03 §9.9 の PANE-10)
+    // hit: Option<HitMap>                  // セル → 文書位置 の逆引き情報。未実装 (v0.2 のマウスは frontend の位置変換で足りた。v0.5 の複数ペインでも作らない)。要るようになったら C2 の追加で入れる
 }
+// ── v0.5 の複数ペインとタブライン (03 §9.9。追加だけで、CONTRACT_VERSION は 0 のまま) ──
+struct PaneBarModel { rect: CellRect /*1 行。編集面の座標*/, items: Vec<StatusItem> /*Path・Dirty・ReadOnly。ステータスバーの左群と同じ文言・優先度*/ }
+                                            // frontend はステータスバーと同じ規則で省略し、PaneFrame.active の見出しを強調する (ロールは 07 §8.8)。
+                                            // core が入れる StatusKind は Path・Dirty・ReadOnly だけ (TabItem も同じ)。ほかの種類を足すときは 03 §9.9 に書き足す。
+                                            // frontend は種類で描き分けず、ステータスバーの左群と同じに並べる (知らない種類も同じに扱う)
+struct Divider { rect: CellRect /*1 列。編集面の座標。高さは親の分割の全体*/ }   // 区切りを指す識別子は、ドラッグを入れる版で Option のフィールドとして足す
+struct TabLineModel { tabs: Vec<TabItem> /*開いた順 (buffer.next と同じ順)*/, active: Option<usize> /*フォーカスのペインの文書の添字*/ }   // FR-510 の PR (M32 の段 1) で足した
+struct TabItem { doc: DocumentId, items: Vec<StatusItem> /*見出しと同じ Path (同じ名前の区別を含む、03 §9.9 の PANE-11。cut は Middle)・Dirty・ReadOnly*/ }
 struct RenderRow { source: RowSource /*doc line + wrap index (折り返しは v0.2) | virtual*/,
                    gutter: Vec<Span>, spans: Vec<Span>,
                    clipped_left: bool, clipped_right: bool,   // 水平スクロールで左右に続きがある (FR-506)
@@ -1211,8 +1334,8 @@ enum Color { Default, Rgb(u8,u8,u8), Indexed(u8) }
 
 ### 8.3 レイアウト責任
 
-- 論理レイアウト (分割ツリー・比率) と **ペインのセル矩形** の計算は core (編集面サイズは `Resize` で受け取る)。
-- クローム (ステータスバー・メッセージ行・ヒントバー) とパネルの配置は frontend が決め、**編集面** のセル数だけを core に伝える。
+- 論理レイアウト (分割ツリー・比率) と **ペインのセル矩形** の計算は core (編集面サイズは `Resize` で受け取る)。v0.5 の M30 で、ペインの見出しの行 (`PaneFrame.bar`) と区切り (`Frame.dividers`) のセルも core が確保して Frame で渡す (frontend は矩形の隙間から推さない)。規則は 03 §9.9 の PANE-3 / PANE-4 / PANE-10。
+- クローム (ステータスバー・メッセージ行・ヒントバー) とパネルの配置は frontend が決め、**編集面** のセル数だけを core に伝える。検索バーと (v0.5 の) タブラインの行は、frontend が送る編集面の行数に含め、core が出すときに引く (出し入れで `Resize` を送り直さずに済む。03 §9.9 の PANE-12)。
 
 ### 8.4 境界型の契約と凍結段階
 
@@ -1250,8 +1373,8 @@ TUI と、ヘッドレスの消費者 (シナリオ・駆動 API・ヘッドレ�
 |---|---|---|---|---|
 | メイン (Editor ループ) | eve-host | `Editor` の唯一の所有者。メッセージ処理・コマンド実行・Frame 生成・描画出力 | 起動時 | v0.1 |
 | 入力 | eve-tui | 端末からブロッキングで読み、正規化・Text の集約をして `HostMsg::Input` を送る | 起動時 | v0.1 |
-| `io` ワーカー | eve-host (JobSpawner) | ファイル読込・デコード、保存、metadata、外部変更チェック、起動時の退避の走査 (`RecoveryScan`、§9.3) を **直列** に実行 | 起動時 | v0.1 |
-| `bg` ワーカー | eve-host (JobSpawner) | 検索、Undo の実体化 (§14.1 MR1)、E3 の置換の ChangeSet の構築 (`ReplaceUnmappable`)、すべて置換と改行コードの変換の ChangeSet の構築 (`ReplaceAll` / `ConvertEol`)、クリップボードの文字列化 (`Effect::SetClipboard` の `Handle`。JobRequest ではなく Host の作業として `HostTasks::spawn_host_task` (§4.4) でこのキューに積み、結果は core に返さずに `ClipboardProvider` に渡す、§6.3)、スワップ書出し (v0.2。`FileSystem` Port を `SaveOptions { private: true, state_file: true, expected: Expect::Any, .. }` で使う、§11.2.1)、「退避先に保存」の書出し (`WriteRecovery`。I/O を伴うが `io` ではなくこのワーカーで `FileSystem` Port を使う。§9.3、03 §9.7 (e))。新しい要求が来たら同種の古い要求をキャンセルする。例外: Undo の実体化はキャンセルしない。`WriteRecovery` は古い要求を取り消さない (利用者の操作ごとに 1 回書く)。スワップは書込中のものをキャンセルせず、完了後に **最新の Snapshot で 1 回だけ** 再実行する (待っている要求は文書ごとに 1 つに畳む。書きかけのスワップを残さない) | 最初の bg の作業で遅延生成 | v0.1 |
+| `io` ワーカー | eve-host (JobSpawner) | ファイル読込・デコード、保存、metadata、外部変更チェック、起動時の退避の走査 (`RecoveryScan`、§9.3)、ワークスペースのルートの検出 (`WorkspaceRoot`。v0.5 の M31、03 §12.7.1) を **直列** に実行 | 起動時 | v0.1 |
+| `bg` ワーカー | eve-host (JobSpawner) | 検索、Undo の実体化 (§14.1 MR1)、E3 の置換の ChangeSet の構築 (`ReplaceUnmappable`)、すべて置換と改行コードの変換の ChangeSet の構築 (`ReplaceAll` / `ConvertEol`)、テキスト変換の ChangeSet の構築 (`TextTransform`、v0.5 の M34)、クリップボードの文字列化 (`Effect::SetClipboard` の `Handle`。JobRequest ではなく Host の作業として `HostTasks::spawn_host_task` (§4.4) でこのキューに積み、結果は core に返さずに `ClipboardProvider` に渡す、§6.3)、スワップ書出し (v0.2。`FileSystem` Port を `SaveOptions { private: true, state_file: true, expected: Expect::Any, .. }` で使う、§11.2.1)、「退避先に保存」の書出し (`WriteRecovery`。I/O を伴うが `io` ではなくこのワーカーで `FileSystem` Port を使う。§9.3、03 §9.7 (e))、ワークスペースの走査・ファインダの照合・横断検索・候補の一覧の解放 (`WorkspaceScan` / `FinderMatch` / `WorkspaceSearch` / `ReleaseCandidates`。v0.5 の M31。走査と横断検索は I/O を伴うが `bg` で `FileSystem` Port を使い、ディレクトリ 16 個ごとに積み直して譲る。OQ-103、03 §12.7.7)。新しい要求が来たら同種の古い要求をキャンセルする。例外: Undo の実体化はキャンセルしない。`WriteRecovery` は古い要求を取り消さない (利用者の操作ごとに 1 回書く)。スワップは書込中のものをキャンセルせず、完了後に **最新の Snapshot で 1 回だけ** 再実行する (待っている要求は文書ごとに 1 つに畳む。書きかけのスワップを残さない) | 最初の bg の作業で遅延生成 | v0.1 |
 | ログ | eve-host | warn 以上のログをファイルへ書く | 最初の warn 以上のイベントで遅延生成 | v0.1 |
 | 標準入力の読込 (`eve-stdin-job`) | eve-host (JobSpawner) | `JobKind::OpenStdin` (03 §9.2.2) だけを走らせる専用のワーカー。パイプが閉じない間も `io` (他の文書の読込・保存) と `bg` を止めないため、`io` / `bg` に載せない。ジョブが終わると終わる。**終了のときに待たない** (join しない。§9.6。今の `ThreadJobSpawner` の drop はレーンごとに最大 1 秒待つ (`crates/eve-host/src/workers.rs` の `JOIN_WAIT`) ので、このワーカーをレーンとして作るなら「このレーンは待たない」とする)。ADR-0006 の改訂 (OQ-219 の 8) で認めた例外 | `evoeditor -` で起動し、標準入力が端末でないときだけ (プロセスで 1 回) | v0.4 (M25) |
 | 標準入力の読取 (`eve-stdin`) | eve-platform (`StdinSource` の実装) | 私有のハンドル / fd (§4.4 の `StdinSource` の注記) から標準入力を読み (Unix は停止の自己パイプと一緒に `poll` で待ってから `read(2)`、Windows は `ReadFile`)、チャンクを深さ 4 のチャネルで受け手 (`eve-stdin-job`) に渡す。読取の中で止まっていても取消しが効くように、ジョブとは別のスレッドにする (入力スレッドと同じく、読むだけのスレッド)。止めるときは OS ごとの方法で起こし (Unix は自己パイプ、Windows は `CancelSynchronousIo`、05 §9.1 / §9.2)、自分でハンドル / fd を閉じて終わる。**終了のときに待たない**。ADR-0006 の改訂 (OQ-219 の 8) で認めた例外 | `StdinSource` を作るとき (Host。`evoeditor -` で標準入力が端末でないとき) | v0.4 (M25) |
@@ -1261,11 +1384,11 @@ TUI と、ヘッドレスの消費者 (シナリオ・駆動 API・ヘッドレ�
 | クリップボードのコマンドの入出力 (使い捨て、Unix) | eve-platform (`clipboard::cmd`) | クリップボードの書込・取得のスレッドの中で外部コマンド (`wl-copy` 等) を起こしたとき、その標準入力へ書き・標準出力を読む (05 §8.3)。呼び出し側は子プロセスの終了を 2 s まで待ち、過ぎたら子を止める | 外部コマンドの起動ごと | v0.2 (M7) |
 | 緊急の端末復元 (使い捨て) | eve-platform (`emergency_restore` の中) | 受信スレッドの代わりに描画先へ復元のバイト列を書き、コンソールのモードを戻す (§9.6)。書込が止まっても受信スレッドは最大 200 ms で先へ進む | 非対話終了でメインが終わらなかったとき (プロセスで 1 回) | v0.1 |
 | セッション終了通知 (Windows) | eve-platform | **非表示のトップレベルウィンドウ** (メッセージ専用ウィンドウではない) で `WM_QUERYENDSESSION` / `WM_ENDSESSION` を受け、緊急退避を起動する (ベストエフォート、§11.2.1)。`WM_QUERYENDSESSION` ごとに使い捨てのスレッド (`eve-session-query`) を作り、そこで退避を書く (メッセージループは待たずに戻る。05 §11.2) | 起動時 (専用スレッドで作り、起動経路をブロックしない) | v0.2 (M9d) |
-| ファイル監視 | eve-platform (notify) | 変更通知を `HostMsg::Fs` へ (デバウンス済み) | 必要時 | v0.5 |
+| ファイル監視 | eve-platform (notify) | 変更通知を `HostMsg::Fs` へ送るだけ (待ち合わせは core の期限で行い、Host の待機がそれを待つ。debouncer の crate は使わない。05 §12.2)。notify が watcher ごとに 1 本作り、evoeditor は watcher をプロセスに 1 つだけ作る。登録・解除の OS の呼出しは `io` のワーカーで行う (Host の作業、§4.4 の `HostTasks::spawn_io_task`。v0.5 の M33) | 最初の監視の登録で | v0.5 |
 | 非同期ランタイム | eve-host が起動、eve-lsp / eve-ai が使用 | tokio (専用スレッド、少数ワーカー)。LSP の stdio、HTTP ストリーミング | 必要時 | v1.L |
 
-- **ワーカーは固定 2 本** (ADR-0006、確定。再評価は OQ-103)。標準入力の読込 (v0.4 の M25) は、例外として (ADR-0006 の改訂、OQ-219 の 8。確定 (ユーザー回答、2026-11-13))、`evoeditor -` のときだけ専用のワーカー `eve-stdin-job` と読取のスレッド `eve-stdin` を足す (上の表。閉じないパイプで `io` を止めないため。汎用のワーカーは増やさない)。R11 (§4.3) の例外の一覧にも載せた。`deps-policy.toml` の `thread_spawn.allowed_files` と `clippy.toml` の理由の文は、スレッドを作るコードと同じ PR で直す (08 §2.5 の M25 の (8))。保存が検索に待たされないことは `io` と `bg` の分離で満たす。検索は 1 スレッドでも 1 GB/s 出るので v0.1 では並列化しない。優先度付きプールと rayon の検討は v0.5 (横断検索)・v0.6 (tree-sitter)。`JobSpawner` の形は変えないので後から差し替えられる。
-- **`bg` のキューの順序**: 高い方から `WriteRecovery` (保存の失敗の後に利用者が選んだ退避。データ保全、P1) → `Materialize` (§14.1 MR1。会計外のメモリを持つ時間を短くする) → `ReplaceUnmappable` / `ReplaceAll` / `ConvertEol` (と v0.2 の `Swap`) → 検索 (`Search` / `SearchFrom` / `SearchLines`) の順に先頭へ積み、同じ段の間は投入順とする (提案、OQ-198)。検索は 1 MiB ブロックを処理するごとに、続きを自分でキューに積み直して譲る (長い全件検索が上の段のジョブを待たせない)。検索の中での優先 (可視範囲を先に、等) は 03 §12 が決める。`ManualJobSpawner` の `run_jobs()` も同じ順で実行する (§4.4)。
+- **ワーカーは固定 2 本** (ADR-0006、確定。v0.5 の再評価 (OQ-103、S-26) でも固定 2 本のままと確定 (ユーザー回答、2026-11-21))。標準入力の読込 (v0.4 の M25) は、例外として (ADR-0006 の改訂、OQ-219 の 8。確定 (ユーザー回答、2026-11-13))、`evoeditor -` のときだけ専用のワーカー `eve-stdin-job` と読取のスレッド `eve-stdin` を足す (上の表。閉じないパイプで `io` を止めないため。汎用のワーカーは増やさない)。R11 (§4.3) の例外の一覧にも載せた。`deps-policy.toml` の `thread_spawn.allowed_files` と `clippy.toml` の理由の文は、スレッドを作るコードと同じ PR で直す (08 §2.5 の M25 の (8))。保存が検索に待たされないことは `io` と `bg` の分離で満たす。検索は 1 スレッドでも 1 GB/s 出るので v0.1 では並列化しない。優先度付きプールと rayon の検討は v0.5 (横断検索)・v0.6 (tree-sitter)。`JobSpawner` の形は変えないので後から差し替えられる。
+- **`bg` のキューの順序**: 高い方から `WriteRecovery` (保存の失敗の後に利用者が選んだ退避。データ保全、P1) → `Materialize` (§14.1 MR1。会計外のメモリを持つ時間を短くする) → `ReplaceUnmappable` / `ReplaceAll` / `ConvertEol` / `TextTransform` (v0.5 の M34) (と v0.2 の `Swap`) → 検索 (`Search` / `SearchFrom` / `SearchLines`。v0.5 の M31 のワークスペースのジョブ `WorkspaceScan` / `FinderMatch` / `WorkspaceSearch` / `ReleaseCandidates` も同じ段) の順に先頭へ積み、同じ段の間は投入順とする (提案、OQ-198)。検索は 1 MiB ブロックを処理するごとに、続きを自分でキューに積み直して譲る (長い全件検索が上の段のジョブを待たせない)。検索の中での優先 (可視範囲を先に、等) は 03 §12 が決める。`ManualJobSpawner` の `run_jobs()` も同じ順で実行する (§4.4)。
 - **`io` ワーカーが OS の呼出しで止まったとき** (提案、OQ-179): `io` は 1 本なので、ネットワーク共有の応答が無い等で 1 つのジョブが OS の呼出しの中で止まると、開く・保存・走査がすべて止まる (取消しは呼出しから戻るまで効かない)。そこで Host は `io` ジョブに **監視時間** (5 s。定数) を設ける。ワーカーはジョブを始めるときに (JobId, 開始の Tick) を原子変数に書き (Mutex は使わない、MR9)、Host は待機の期限にその監視の期限を加えて (§9.2 の `wait_deadline`)、超えていたら (1) `HostReport::IoJobStalled { job }` で core に知らせ (§5.4)、(2) そのワーカーを **切り離し**、(3) 新しい `io` ワーカーを作って、キューに残るジョブをそちらで続ける。切り離したワーカーは、止まっていたジョブの結果 (終端を含む) を送り終えたら次のジョブを取らずに終わる。止まっていたジョブは失敗にしない (保存なら置換が後で完了し得る。ジョブ表の行は残り、終端の結果が届けば通常どおり採否を決める、§9.3)。切り離したワーカーが残っている間に新しい `io` ワーカーも止まったら、それ以上は作らない (同時に切り離しておくのは 1 本まで)。R11 の「作業スレッドは固定 2 本」は **「同時に有効なのは 2 本」** と読み替える (切り離した 1 本は数えない)。代替は、`FsKind::Network` (§4.5) と分かった文書のジョブだけを専用の 3 本目のレーンに載せる案 (最初の `metadata` までは分からない) (10 の OQ-179)。
 - **スレッドのパニック**: ワーカーはジョブ単位で `catch_unwind(AssertUnwindSafe(|| run_job(..)))` で包み、パニックを `JobResult::Failed { err: JobError::Panic }` に変換して **そのジョブの終端の結果** として送る (ジョブの失敗として通知し、ワーカーは次のジョブへ進む)。パニックの前に `emit` 済みの非終端の結果 (`Progress`・`Identity`・`SearchHits { done: false }` 等) は届いたまま有効で、core は `Failed { Panic }` を受けた時点でジョブを終える。終端の結果を `emit` した後にパニックした場合、`Failed { Panic }` は「終端の後に届いた結果」として破棄される (§9.3。ログには残る)。Host の作業 (`HostTasks::spawn_host_task`) も同じく包み、失敗として扱う (クリップボードは書込失敗のメッセージ)。**パニックフックはどのスレッドでも端末に触れない**: ワーカーが `run_job` (と Host の作業) を実行している間はスレッドローカルの印 `IN_JOB` を立て、印が立っているスレッドのフックは **ログ (クラッシュログではなく error のログ) だけを書き、`HostMsg::Fatal` を送らない** (上の `catch_unwind` で回復するため)。メイン以外で `IN_JOB` が立っていないスレッド (入力スレッド等) のフックはメインへ `HostMsg::Fatal` を送るだけで、緊急退避は書かず (退避の「1 回だけ」の CAS にも参加しない、§11.2.1)、**退避と端末の復元はメイン (Host) が `Fatal` を受けて行う**。メインのパニックは `catch_unwind` で捕まえた後に Host が退避と復元を行う (§11.2)。入力スレッドの終了 (パニック・読取不能) は Fatal として扱い、緊急退避 (§11.2) してから終了する。
 - **共有の禁止**: ワーカーとメインの間で Mutex を共有しない (メッセージのみ)。ワーカーのパニックでロックが poison されることを防ぐ。例外はログで、それも専用スレッドへのチャネルにする。
@@ -1274,10 +1397,10 @@ TUI と、ヘッドレスの消費者 (シナリオ・駆動 API・ヘッドレ�
 
 | 仕様 | v0.2.0 の実装 | 扱い |
 |---|---|---|
-| `bg` に載せるもの: 検索 (`Search` / 単発の検索)、Undo の実体化、`ReplaceUnmappable` / `ReplaceAll` / `ConvertEol` の構築、スワップの書出し、`WriteRecovery`、クリップボードの文字列化 | `bg` は検索 (`Search` と単発の検索 `FindNext`)・すべて置換 (`ReplaceAll`)・1 件置換の確かめ (`ReplaceOne`) だけ (`FindNext` と `ReplaceAll` は v0.4 の M24 の (3) で `io` から移した。先着順の `bg` で全件の走査の後ろに待たないよう、core が走っている `Search` を取り消して投げ直す、03 §12.3.1)。`ReplaceUnmappable`・`ConvertEol`・`Swap`・`WriteRecovery` と、仕様に無い種別 (`ReadTheme`・`ReadConfig`・`LastVersion`・`SwapRead`・`SwapRemove`・`SwapDiscard`・`LeftoverAct`) はすべて `io` (`eve-host` の `ThreadJobSpawner::is_bg`) | 振り分けを変えると振る舞い (順序と待ち) が変わるので、v0.3 の M16 で決める。特に `WriteRecovery` と `Swap` が `io` にあると、応答の無い保存の後ろで退避が待たされ得る (仕様が `bg` に置いた理由と逆) |
+| `bg` に載せるもの: 検索 (`Search` / 単発の検索)、Undo の実体化、`ReplaceUnmappable` / `ReplaceAll` / `ConvertEol` / `TextTransform` の構築、スワップの書出し、`WriteRecovery`、クリップボードの文字列化 | `bg` は検索 (`Search` と単発の検索 `FindNext`)・すべて置換 (`ReplaceAll`)・1 件置換の確かめ (`ReplaceOne`) だけ (`FindNext` と `ReplaceAll` は v0.4 の M24 の (3) で `io` から移した。先着順の `bg` で全件の走査の後ろに待たないよう、core が走っている `Search` を取り消して投げ直す、03 §12.3.1)。`ReplaceUnmappable`・`ConvertEol`・`Swap`・`WriteRecovery` と、仕様に無い種別 (`ReadTheme`・`ReadConfig`・`LastVersion`・`SwapRead`・`SwapRemove`・`SwapDiscard`・`LeftoverAct`) はすべて `io` (`eve-host` の `ThreadJobSpawner::is_bg`) | 振り分けを変えると振る舞い (順序と待ち) が変わるので、v0.3 の M16 で決める。特に `WriteRecovery` と `Swap` が `io` にあると、応答の無い保存の後ろで退避が待たされ得る (仕様が `bg` に置いた理由と逆) |
 | Undo の実体化 (`Materialize`、§14.1 MR1) | 無い | 未実装。Undo の大きな削除を Slice で持つ版で入れる |
 | クリップボードの文字列化は `bg` (`HostTasks`、§4.4) | 使い捨てのスレッド `eve-clip-write` | §4.4 の「v0.2.0 の実装との差」 |
-| `bg` のキューの順序 (提案、OQ-198)、`io` の監視 (提案、OQ-179) | 無い (単純な FIFO。`io` の監視なし) | 提案のまま。OQ の回答の後に入れる |
+| `bg` のキューの順序 (提案、OQ-198)、`io` の監視 (提案、OQ-179) | 無い (単純な FIFO。`io` の監視なし。v0.5 の M31 の段 4 から、区切って譲るジョブ (`JobStep::Continue`、§9.3) の続きをレーンの末尾に積む経路はある。段の順の並べ替えは無い) | 提案のまま。OQ の回答の後に入れる |
 
 
 ### 9.2 メインループ (擬似コード)
@@ -1530,7 +1653,18 @@ struct JobRequest {
     kind: JobKind,
 }
 
-fn run_job(req: &JobRequest, ports: &JobPorts, cancel: &CancelToken, emit: &mut dyn FnMut(JobOutput));
+fn run_job(req: JobRequest, ports: &JobPorts, cancel: &CancelToken, emit: &mut dyn FnMut(JobOutput)) -> JobStep;
+    // 依頼は値で受け取る (v0.5 の M31 の段 4 で `&JobRequest` から改めた): 積み直しの状態 (WorkspaceWalk) を複製せずに続きへ移し、
+    // 解放するジョブ (ReleaseCandidates) の一覧を run_job の中 (= ワーカーのスレッド) で手放すため
+enum JobStep { Done, Continue(JobKind) }  // v0.5 の M31 で足す (03 §12.7.2): 区切って譲るジョブ (WorkspaceScan / WorkspaceSearch、v0.5 の M33 の段 6 から io の ReadEditorConfig も) は、1 区切りを終えると
+    // 終端の結果を送らずに続きの JobKind (積み直しの状態を持つ) を返す。ワーカーのレーンはそれを **同じ JobId・同じ CancelToken のまま** 自分のキューの
+    // 末尾へ積む (間に投入されたジョブが先に走る。JobSpawner::cancel は続きにも効き、取り消されていれば続きを積まずに Failed { Cancelled } を送る)。
+    // ManualJobSpawner も同じく続きを自分のキューの末尾に積み、run_jobs() はキューが空になるまで、run_one() は 1 区切りだけ回す (走査の途中の状態を
+    // 決定的に作れる)。ほかのジョブは Done だけを返す。v0.2.0〜v0.4 の実装の Lane は単純な FIFO で、ジョブが続きを積む経路が無い
+    // (エディタ内の検索は core が取り消して投げ直す、§9.1 の「v0.2.0 の実装との差」)。この経路は M31 の段 4 (03 §12.7.9) で eve-host と一緒に入れた
+    // (レーンの不変条件は crates/eve-host/src/workers.rs のモジュールの説明の (I1)〜(I4): 続きを積む前に届いている投入をすべて手元の列に移し、
+    // 続きを返した時点で取り消されていれば積まずに Failed { Cancelled } を送る。この積み直しと取消しの規則は JobStep::requeue にまとめ、
+    // レーンと ManualJobSpawner が共通に使う。JobStep は #[must_use] で、続きを捨てると終端の結果が届かないことを型で知らせる)。
     // 1 つのジョブを実行する。結果はすべて emit で送る (進捗・検索結果のように 1 つのジョブが複数の結果を送る種別がある)。
     // 最後に送るのは終端の結果 1 つ (Progress と SearchBatch 以外の変種。Search の終端は SearchDone)。cancel は長い処理の区切りで見る
     // (検索: 一定バイト毎、デコード・エンコード: チャンク毎)。立っていたら一時ファイル等を片付けて Failed { err: JobError::Cancelled } を送る。
@@ -1544,7 +1678,8 @@ fn run_job(req: &JobRequest, ports: &JobPorts, cancel: &CancelToken, emit: &mut 
 
 enum JobKind {                     // Port は持たない (run_job が JobPorts から取る、§4.4)。#[non_exhaustive]。
                                    // io / bg の振り分けは eve-host の JobSpawner の実装が決める (下の「io」「bg」は仕様の意図。v0.2.0 の実装は Search だけが bg で、v0.4 の M24 の (3) から FindNext と ReplaceAll も bg、§9.1 の「v0.2.0 の実装との差」)
-    Open     { path: FsPath, opts: OpenOptions },                                                     // io
+    Open     { path: FsPath, opts: OpenOptions,
+               known_ids: Vec<KnownFileId> /*v0.5 の M31: 投入した時点の文書のうち信頼できる識別を持つもの { path, file_id }。古い識別の確かめ (03 §12.7.6 の 0) に使う。再読込・開き直しは空*/ }, // io
     OpenStdin { opts: OpenOptions },                                                                  // v0.4 の M25 (03 §9.2.2)。OQ-219 の 8 (ADR-0006 の改訂) により io でも bg でもなく専用のワーカー eve-stdin-job (§9.1)。
                                                                       // JobPorts.stdin から ReadChunks を取って読む。opts は forced (--encoding)・user_read_only (--readonly)・
                                                                       // default_eol・huge_file_warn_bytes (上限)・long_line_threshold だけを使い、read_only_requested を立てて読む (確認を出さない)。
@@ -1560,13 +1695,16 @@ enum JobKind {                     // Port は持たない (run_job が JobPorts
                                          書く文字コードが文書の文字コードと同じで、保持が効いている (PreserveStatus::Active) ときだけ表を渡し、ほかは空 (記録を使わない)*/,
                expected: Expect, strategy: SaveStrategy, clear_readonly: bool /*FR-116*/, create_link_target: bool /*FR-106*/ }, // io。
                                                                       // 保存点の履歴ノードはジョブに渡さず、core が投入時にジョブ表 (Pending::Save) に持つ
-    Metadata { path: FsPath, purpose: MetaPurpose },                                                  // io
+    Metadata { path: FsPath, purpose: MetaPurpose, known_ids: Vec<KnownFileId> /*v0.5 の M31: SaveAsTarget だけが入れる (Open と同じ)。ほかは空*/ }, // io
     ReplaceUnmappable { snapshot: Snapshot, encoding: Encoding, escape: EscapePolicy /*Save と同じ*/, preserved: PreservedMap /*v0.4: 元のバイト列を書く記録の範囲は置換の対象にしない (03 §8.6 E2)*/ },  // bg。03 §8.6 E3 の置換: 全文に E1 の照合を走らせ、表現不能の全件から ChangeSet を作る
                                                                       // (ISO-2022-JP の保存での半角カナ → 全角カナ、それ以外 → `?`)
     ReplaceAll { snapshot: Snapshot, query: SearchQuery, replacement: String }, // bg。03 §12.5 のすべて置換: 全一致から ChangeSet を直接作る (一致は保持しない)。
                                                                       // v0.4 の M24: io から bg へ移した ((3))。同一視で当たった件数も返す ((5)、03 §12.3.1 / §12.4.1)。
                                                                       // 探さなかった・重すぎて打ち切ったら SearchLimited を返す
     ConvertEol { snapshot: Snapshot, eol: LineEnding },              // bg。03 §8.4 の改行コードの変換: `eol` 以外の改行をすべて `eol` に置き換える ChangeSet を作る
+    TextTransform { snapshot: Snapshot, op: TransformOp, ranges: Vec<ByteRange> }, // bg (v0.5 の M34)。`TRANSFORM_SYNC_BYTES` (1 MiB) を超えるテキスト変換 (03 §15.8 の TXT-6) の
+                                                                      // ChangeSet を作る。TransformOp = Upper | Lower | SortAscending | SortDescending | TrimTrailing。ranges は対象 (Range・行のブロック。全体なら 1 つ)。
+                                                                      // Pending::busy_doc に入れる (監視の読み直し・再読込と重ねない)。保存時の変換 (FR-216) はジョブを持たず、保存の投入の直前に同期で当てる (03 §9.3.1)
     Search   { snapshot: Snapshot, query: SearchQuery, from: ByteOff, max_matches: usize, count_limit: u64 }, // bg。全件の走査: from の行から末尾まで、続けて先頭から
                                                                       // (行をまたぐ検索語は文書の先頭から末尾まで。from 以降の最初の一致を first_after で知らせる、03 §12.3.1)。
                                                                       // 一致を SearchBatch で順に返し SearchDone で終わる。保持は max_matches 件、数えるのは count_limit 件まで
@@ -1581,6 +1719,20 @@ enum JobKind {                     // Port は持たない (run_job が JobPorts
                                                                       // その後ろに同じ条件の Search を投げ直す (全件の走査の後ろで待たない、03 §12.3.1)
                                                                       // 同じ (Revision, 起点, 向き) の単発が走っている間は取り消さない (連打の回数は main が数える。03 §12.3.1)
     // SearchLines (可視範囲の行検索) と Materialize (§14.1 MR1) は v0.2.0 の実装に無い (§9.1 の「v0.2.0 の実装との差」)
+    // ── ワークスペース (v0.5 の M31。03 §12.7。細目と結果の型は 03 §12.7.1〜§12.7.7) ──
+    WorkspaceRoot { explicit: Option<FsPath> /*--workspace*/, args: Vec<FsPath> /*位置引数 (`-` を除く)*/, cwd: FsPath, markers: Vec<String> },
+                                                                      // io。起動時に 1 回、起動時のパスを開くジョブの後ろに積む (03 §12.7.1、規則は 07 §12.1)。doc は None
+    WorkspaceScan { root: FsPath, exclude: Arc<ExcludeConfig>, generation: u64, walk: Option<Box<WorkspaceWalk>> /*積み直しの続き*/ },
+                                                                      // bg。ファインダの候補の走査。ディレクトリ 16 個ごとに自分を積み直す (03 §12.7.2)
+    FinderMatch { chunks: Vec<Arc<[Candidate]>>, query: Arc<str>, top: usize, generation: u64 }, // bg。ファインダの照合 (03 §12.7.4)
+    WorkspaceSearch { root: FsPath, query: SearchQuery, exclude: Arc<ExcludeConfig>, open_docs: Vec<OpenDocRef /*パス・canonical・FileId・file_id_unique・中身 (Snapshot か飛ばす印)*/>,
+                      max_file_size: u64, max_lines: usize, generation: u64, state: Option<Box<WorkspaceSearchState>> },
+                                                                      // bg。横断検索 (03 §12.7.5)。区切りはディレクトリ 16 個・ファイル 64 個・中身 1 MiB・8 ms の早いほう。
+                                                                      // 復号は読込と同じ判定の関数 (DetectOptions の既定) を使う (03 §12.7.5 の 3。M31 の段 7)
+    ReleaseCandidates { chunks: Vec<Arc<[Candidate]>>, hits: Vec<WsHit> },              // bg。古い候補の一覧・横断検索の結果を bg で解放する (主スレッドで大きな一覧を drop しない、03 §12.7.2)。
+                                                                      // 終端の結果は Released だけ。取消し (CancelToken・spawner の drop) を見ず、常に Released を返す
+                                                                      // (run_job の入口の取消しの確かめからも外す。ManualJobSpawner の cancel もキューに残す)。
+                                                                      // hits は横断検索の古い結果 (M31 の段 7 で足した。ファインダは空の Vec を渡す)
     Swap     { doc: Arc<DocSnapshot> /*1 文書分*/ },                                                  // bg (v0.2)。FileSystem::write_swap (§4.5) が置き場所を決めて書く
     SwapRead { entry: SwapEntry }, SwapRemove { entry: SwapEntry },   // io (v0.2)。他のプロセスが残したスワップの適用・破棄 (03 §10.3)
     SwapDiscard { doc: DocumentId, path: Option<FsPath> },            // io (v0.2)。自分のスワップを消す (03 §10.2)
@@ -1597,6 +1749,28 @@ enum JobKind {                     // Port は持たない (run_job が JobPorts
     LastVersion { current: String },                                  // io (v0.2)。前回起動した版の記録 (last_version.toml) を読んで今の版と比べ、書き直す (FR-518、07 §18.8)
     ReadConfig { files: Vec<FsPath>, keymap: Option<FsPath>, locales: Option<(FsPath, Locale)> },        // io (v0.2)。config.reload の設定ファイルとキーマップの読込 (07 §6)
     ReadTheme { dir: FsPath, name: String },                          // io (v0.2)。テーマファイルを inherits の親までたどって読む (07 §8.6)
+    // ── 設定と言語 (v0.5 の M33。07 §9.6 / §12.5 / §10.3) ──
+    ReadLanguages { dir: Option<FsPath> /*<config_dir>/languages。--no-config は None*/, config: Vec<LanguageDef> /*config.toml の [[language]]*/,
+                    workspace: Vec<LanguageDef> /*.eve/config.toml の [[language]]*/, precompile: bool /*起動時の 1 回のほか (config.reload・ワークスペース層が届いた契機) はジョブで正規表現まで組む*/,
+                    workspace_files: Vec<String> },
+                                                                      // io。起動時に、起動時のパスを開くジョブより前に積む (07 §9.6 の LANG-2)。config.reload でも積む。
+                                                                      // 名前の順に *.toml を読み (256 ファイル・1 ファイル 256 KiB まで)、解析し、config の後に重ね、file_globs の glob を
+                                                                      // 組んで、定義の集まり (Arc<LanguageSet>) と診断を返す (M33 の段 2 で決めた: 主スレッドで解析しない。WSC-2 と同じ形)
+    PrecompileLanguages { set: Arc<LanguageSet>, workspace: Option<Arc<LanguageSet>>, workspace_files: Vec<String> },
+                                                                      // eve-config の禁止事項のとおり主スレッドで組まない)、組めない値の診断を返す (07 §9.6 の段 2 の細目)。正規表現は
+                                                                      // OnceLock に置くので、このジョブが組んでいる最中に主スレッドが同じ正規表現で判定すると、組み終わるまで待つ
+                                                                      // (1 つにつき 1 ms 未満。組み終わっていなければ主スレッドが組む)
+    ReadWorkspaceConfig { root: FsPath, conditions: Conditions /*07 §3.4 の COND-2*/,
+                          safe_dirs: Vec<FsPath> /*workspace.safe_directories*/ },
+                                                                      // io。WorkspaceRoot の結果の後と config.reload で積む (07 §12.5 の WSC-1)。read_checked で .eve/config.toml と .eve/keymap.toml を読み
+                                                                      // (dir は <root>/.eve、links = NoFollowFromEve、safe_dirs をそのまま渡す。安全な場所の下かは Port が開いたディレクトリの最終のパスで決める、§4.5)、
+                                                                      // 解析・条件の解決・検証までジョブの中で行い (WSC-2)、書かれた値と書いた所・キーの割当・診断を返す。分類 (07 §12.3) は主スレッドで重ねるたびに今のユーザー層と比べて行う。doc は None
+    ReadEditorConfig { path: FsPath /*文書の開いたときの絶対パス*/, safe_dirs: Arc<[FsPath]>, walk: Option<Box<EditorConfigWalk>> },
+                                                                      // io。文書の読込の完了・名前を付けて保存・config.reload で積む (07 §10.3 の EC-1)。上へ read_checked で .editorconfig を集めて読み
+                                                                      // (dir は各祖先、links = Follow、safe_dirs をそのまま渡す)、解析と glob の照合までジョブの中で行い、当たったプロパティ (由来つき) と診断を返す。
+                                                                      // 祖先 1 段ごとに区切って譲る (JobStep::Continue。walk に集めた途中の状態を持つ。最初の投入は None)。
+                                                                      // 区切りの間に積んだ保存・読込が先に走り、取り消すと続きを積まない (07 §10.3 の EC-8。M33 の段 6 のレビューで足した)。
+                                                                      // bg に移さない (横断検索・ワークスペースの走査の後ろで字下げが遅れないように)
 }
 struct OpenOptions {               // 開くジョブの指定 (Copy)。確認 (ConfirmAsk) の回答で立てて先頭から再投入する。前の回答で立てたものは引き継ぐ (選択肢の正本は 03 §9.2 の表)
     forced: Option<Encoding>,      // --encoding か「文字コードを指定して開く」(FR-111)。判定とバイナリ・UTF-32 の BOM の確認を行わない
@@ -1609,6 +1783,8 @@ struct OpenOptions {               // 開くジョブの指定 (Copy)。確認 (
                                    // 理由の保持場所はここだけにする (再投入で JobId が変わっても OpenOptions ごと引き継ぐので失われない)。
                                    // main は Complete を受けたら pending ∪ Complete.detected ∪ (meta から決まる理由、03 §9.6) を文書に付ける
     default_eol: Option<LineEnding>, huge_file_warn_bytes: Option<u64>, long_line_threshold: Option<usize>, // 開くときの設定の値 (07 §5)。None は既定値
+    must_exist: bool,              // v0.5 の M31: パスが無ければ新規の文書にせず Failed { Fs(NotFound) } で終える。ファインダ・横断検索から開くときだけ立てる
+                                   // (走査の後に消えたファイルを空の新規の文書にしない。03 §9.2 手順 2、§12.7.4)
     partial: bool,                 // v0.4 の M25: 先行表示 (JobResult::Partial) を送ってよい。core が新しく開く読込 (file.open・起動時のパス) のときだけ立てる。
                                    // 再読込・開き直し・OpenStdin では立てない。確認からの再投入は引き継ぐ (03 §9.2.1)
     // v0.1 の案の confirmed_invalid_bytes は置かなかった (ManyInvalidBytes の確認の回答は read_only_requested で表す)
@@ -1621,8 +1797,10 @@ enum SaveStrategy {                // 既定は Atomic { hardlink: Ask }
 }
 enum MetaPurpose {
     UnchangedSave,                 // 未編集の上書き保存の照合 (03 §9.3 手順 0)
-    SaveAsTarget,                  // 名前を付けて保存の保存先の照合 (03 §9.7 (a) の CheckTarget)
+    SaveAsTarget,                  // 名前を付けて保存の保存先の照合 (03 §9.7 (a) の CheckTarget)。v0.5 の M31 から metadata に加えて canonical のパスも返す
+                                   // (保存先が無ければ親を canonicalize してファイル名を付けたもの。SAF-28、03 §12.7.6)
     ExternalCheck,                 // フォーカス復帰時・明示コマンドの外部変更確認 (v0.2、03 §9.5)
+    WatchCheck,                    // v0.5 の M33: 監視のイベントを待ち合わせた後の照合 (03 §9.5.1 の WATCH-5)。結果の扱いだけが ExternalCheck と違う (確認を出さず、印を付ける)
 }
 enum ConfirmAsk {                  // 開くジョブが確認のために終了するときの理由 (03 §9.2)
     HugeFile { len: u64 },         // file.huge_file_warn_bytes 超 (FR-127)
@@ -1646,8 +1824,9 @@ enum JobResult {                   // #[non_exhaustive]
     Partial      { head: Text /*固定の先頭 (1 MiB まで、行の区切りで切る。全文の接頭辞)*/, format: TextFormat /*先頭の時点の形式。表示にだけ使う*/ },
                                                                 // v0.4 の M25 (03 §9.2.1)。非終端。読込が 200 ms を過ぎても終わらないとき 1 回 (判定のやり直しの後は送り直す)。OpenOptions.partial が立った Open だけが送る
     NeedsConfirm { ask: ConfirmAsk }, // ジョブはここで終了 (下の「確認を待ってブロックしない」)
-    // v0.1 の案の Identity (二重オープン判定用の中間結果) は v0.2.0 の実装に無い。v0.2.0 の二重オープンの判定は、開くジョブの前に正規化したパスの
-    // 文字列を比べるだけ (FileId を使わない。§4.5 の規則の表の「二重オープン」と食い違う。名前を付けて保存の同一の判定 (SAF-28) と一緒に v0.4 以降で直す)
+    Identity     { file_id: Option<FileId>, file_id_unique: bool /*path 自身を canonicalize できなければ false (03 §12.7.6 の 0)*/, canonical: Option<FsPath>, stale: Vec<KnownFileId> /*known_ids のうち、識別が今は違う文書 (主スレッドがその文書の file_id_unique を下ろす)*/ }, // 非終端。metadata と canonicalize の後、読込と確認 (NeedsConfirm) の前に 1 回 (03 §9.2 手順 2b、§12.7.6)。
+                                                                // v0.1 の案にあったが v0.2.0〜v0.4 の実装に無かった (二重オープンの判定は、開くジョブの前に正規化したパスの文字列を比べるだけ)。
+                                                                // **v0.5 の M31 で入れた** (SAF-28。名前を付けて保存の同一の判定と一緒に)。新規のファイル (NotFound) では NewFile の前に送る
     NewFile      { interrupted_save: Option<InterruptedSave> /*§4.5。残っていた保存中フラグ*/,
                    parent_missing: Option<FsPath> /*親フォルダが無い (FsErrorDetail::ParentMissing の dir)。msg.open.parent_missing を出す (03 §9.2)*/ }, // パスが存在しない
     Complete     { text: Text, format: TextFormat, meta: FileMeta, stamp: FileStamp, changed_during_load: bool,
@@ -1679,7 +1858,9 @@ enum JobResult {                   // #[non_exhaustive]
     // EscapeMergeApproval { total: u64, recorded: Vec<EscapeMergeAt>, digest: u64 /*全件 (位置・強調の範囲・局所の復号) のダイジェスト。XXH3-64*/ }
     //                 /*承認した結果。JobKind::Save の escape_merge_ok に入れる。ジョブは結果 (件数・先頭 100 件・全件のダイジェスト) がこれと同じときだけ止めない*/
     // ── metadata の照合 (io) ──
-    Meta         { meta: FileMeta, stamp: FileStamp },          // MetaPurpose のいずれか (未編集の上書き保存の照合、名前を付けて保存の保存先、フォーカス復帰時の確認 (v0.2))
+    Meta         { meta: FileMeta, stamp: FileStamp, canonical: Option<FsPath> /*v0.5 の M31: SaveAsTarget だけが入れる (03 §12.7.6 の 2)。ほかは None。SaveAsTarget では path 自身を canonicalize できなければ meta.file_id_unique を false にする*/, stale: Vec<KnownFileId> /*SaveAsTarget だけ。Identity と同じ*/ }, // MetaPurpose のいずれか (未編集の上書き保存の照合、名前を付けて保存の保存先、フォーカス復帰時の確認 (v0.2))
+    TargetAbsent { err: FsError /*NotFound。detail に ParentMissing / DanglingLink*/, canonical: Option<FsPath> /*親を canonicalize してファイル名を付けたもの*/ },
+                                   // v0.5 の M31: SaveAsTarget で保存先が無かった (Failed では無い保存先の canonical を運べないため。03 §9.7 (a) の 1b / 2 / 3、§12.7.6 の 2)
     // ── E3 の置換 (03 §8.6) ──
     UnmappableReplacement { changes: ChangeSet /*投入時の Revision の全文に対する置換*/,
                             targets: Vec<ReplaceTarget> /*位置・元の文字・置換後。先頭の一部。位置は投入時の Revision の座標*/,
@@ -1689,6 +1870,7 @@ enum JobResult {                   // #[non_exhaustive]
     ReplaceAllDone { changes: ChangeSet /*投入時の Revision の全文に対する変更*/, count: u64 /*置き換えた一致の数*/,
                      folded: u64 /*v0.4 の M24 の (5): そのうち CP932 互換文字の同一視で当たった数 (03 §12.4.1。知らせを分ける)*/ },
     ConvertEolDone { changes: ChangeSet },                      // count = 0 (変更なし) なら changes は空で、core は文書を変えずに通知だけする
+    TextTransformDone { changes: ChangeSet, sort_skipped_cr_lf: bool }, // v0.5 の M34。投入時の Revision の全文に対する変更 (変わらなければ空)。sort_skipped_cr_lf は CR と LF がつながるので並べ替えなかったブロックがある (03 §15.8 の TXT-3)
     // ── 検索 (03 §12.2) ──
     SearchBatch  { matches: Vec<ByteRange>,                     // 非終端。一定の件数・時間ごとにまとめる (§9.2)
                    first_after: Option<ByteRange> },            // v0.4 の M24: 起点 (Search の from) 以降の最初の一致。行をまたぐ検索語で、
@@ -1711,9 +1893,18 @@ enum JobResult {                   // #[non_exhaustive]
     ConfigRead   { config: Vec<ConfigFile>, keymap: Option<ConfigFile>, locales: Option<LocaleScan> },
     ThemeRead    { name: String, theme: Option<Theme>, reports: Vec<(String, Vec<Diagnostic>)> },
     LastVersionChecked { outcome: LastVersionOutcome },
+    // ── ワークスペース (v0.5 の M31。型の細目は 03 §12.7.1〜§12.7.5) ──
+    WorkspaceRoot { root: FsPath, source: RootSource /*Explicit | Dir | Marker | Cwd*/, dir_args: Vec<FsPath>, explicit_error: Option<FsError> /*--workspace を使えなかった理由*/ },
+    ScanBatch    { generation: u64, chunk: Arc<[Candidate]>, unreadable_dirs: u64 }, // 非終端。WorkspaceScan の束
+    ScanDone     { generation: u64, total: u64, truncated: bool },                    // WorkspaceScan の終端 (ルートが読めなければ Failed)
+    Released,                                                                        // ReleaseCandidates の終端 (受け手は何もしない。v0.5 の M31 の段 4)
+    FinderMatched { generation: u64, matched: usize, top: Vec<FinderHit> },
+    WorkspaceHits { generation: u64, hits: Vec<WsHit>, progress: WsProgress },        // 非終端。WorkspaceSearch の区切りごと (結果の無い区切りは 100 ms ごとの進捗だけ)。
+                                                                                     // WsProgress は files・hit_files・skipped_{large,binary,other}・unreadable_dirs (03 §12.7.5)
+    WorkspaceSearchDone { generation: u64, progress: WsProgress, truncated: bool },   // WorkspaceSearch の終端
     // ── 共通 ──
     Failed       { err: JobError },
-    // v0.1 の案の Identity・Materialized は v0.2.0 の実装に無い。ChangesBuilt は ReplaceAllDone / ConvertEolDone に、SearchHits は SearchBatch / SearchDone に分けた
+    // v0.1 の案の Identity は v0.5 の M31 で入れる (上の「開く」)。Materialized は v0.2.0 の実装に無い。ChangesBuilt は ReplaceAllDone / ConvertEolDone に、SearchHits は SearchBatch / SearchDone に分けた
 }
 enum JobError {                    // #[non_exhaustive]
     Fs(FsError),                   // §4.5。読込の途中の I/O 失敗も ChunkError::Io の FsError をそのまま入れる
@@ -1757,6 +1948,7 @@ enum JobError {                    // #[non_exhaustive]
 | `Swap` (v0.2) | `SwapWritten` / `Failed` | 採用 (書いた Revision を記録するだけ。Revision はジョブ表が持つ)。待っている要求があれば最新の Snapshot で 1 回だけ再実行 | 破棄 | キャンセル済み: `SwapWritten` は採用 (書いた事実の記録だけ)。ジョブ表に無い: 破棄 | 03 §10.2 |
 | `ReplaceUnmappable` | `UnmappableReplacement` / `Failed` | 破棄 (ChangeSet と一覧は base の座標なので適用しない)。E3 の確認は続いているので、現在の Snapshot で再要求する。一覧を示している間 (承認待ち) に Revision が進んだ場合も、承認の時点で照合して同じく再要求する | 破棄 | 破棄 | 03 §8.6 |
 | `ReplaceAll` / `ConvertEol` | `ReplaceAllDone` / `ConvertEolDone` / `Failed` | 破棄し、現在の Snapshot で 1 回だけ再要求する。再要求の結果も古ければ適用せず `msg.search.replace_stale` / `msg.eol.convert_stale` を出す (入力が続いている) | 破棄 | 破棄 (検索バーを閉じた・同じ種別の新しい要求が来た) | 03 §12.5 / §8.4 |
+| `TextTransform` (v0.5 の M34。テキスト変換 FR-214 だけ) | `TextTransformDone` / `Failed` | 破棄し、投入したときの対象の範囲 (`ranges`) をその後の ChangeSet で写像した範囲で、現在の Snapshot から 1 回だけ再要求する (今の選択は読まない)。写像した範囲が消えていれば (1 つでも) `msg.transform.target_gone`。再要求の結果も古ければ適用せず `msg.transform.stale`。`Failed` は `msg.transform.failed`。待つ間にその文書の再読込 (`Origin::Reload`) を始めたら、その時点でキャンセルして `msg.transform.target_gone` | 破棄 | 破棄 (同じ文書に新しい変換を頼んだ・再読込を始めた) | 03 §15.8 / §17.2 |
 | `WriteRecovery` | `RecoveryWritten` / `Failed` | **採用** (書いた場所を `info.save.to_recovery` で示すだけで、文書の状態 (`saved`・dirty・format) は変えない)。`Failed` も採用して `msg.save.recovery_failed` を示す | **採用** (同じメッセージを示す。書いた事実と場所は文書が無くても利用者に要る) | キャンセル済み: **採用** (書いた事実は取り消せない。左の列と同じ)。ジョブ表に無い: 破棄 (終端の後) | 03 §9.7 (e) |
 | `RecoveryScan` | `RecoveryFound` / `Failed` | **採用** (ディスク側の情報で、文書の Revision に依らない)。`dirs` が空でなければ起動時の退避の案内 (04 §15.2) を 1 回示す。v0.1 の案内は退避の中身 (manifest・本文) を読まず、名前と場所だけで決める (形式の版も見ない。形式不明・新しい版の形式の案内は v0.2 の復旧 UI、§11.2.1)。キーは、`kind = Emergency` の退避 (代替の退避先のものを含む) が 1 件以上あれば `msg.recovery.found`、`Rescue` だけなら `msg.recovery.found_rescue`。`{dir}` はそのキーの kind の退避のうち名前の UTC timestamp が最も新しい 1 件のディレクトリ **自身** の絶対パス (緊急退避は `recovery/` 直下、「退避先に保存」は `recovery/rescue/` の中、代替の退避先 (`alternate = true`) はさらに別の場所で、親が揃わないため親は示さない)。`{count}` は `dirs` の全件数 (両方の kind と代替の退避先を含む)。`Failed` は `warn!` ログだけで、利用者には示さない (案内は補助で、起動を妨げない) | **採用** (同上。走査は文書と無関係) | 破棄 (キャンセルしないので通常は起きない) | 03 §10.1 |
 - **開く**: core はまず Document を `Loading` 状態で作成し (パスだけを持つ)、`metadata` → `canonicalize` → `FileId` による二重オープン判定 → 読込をすべて **`io` ジョブ内** で行う (ADR-0020)。メインスレッドでは `stat` もしない。
@@ -1782,10 +1974,10 @@ enum JobError {                    // #[non_exhaustive]
 2. 設定読込 (**メインスレッドで同期**。ADR-0020 の例外。数 KB の TOML、予算 ≤ 2 ms (p50。テーマの段の解決と同梱の言語ファイルの読込を含む。07 §3.2、09 BM-101a の内訳と同じ。v0.4 のユーザーの言語ファイル (07 §17.4) も、選んだ言語のものだけをここで読み、同梱の文言に重ねる。全訳のファイルでの増分は 3 ms 以下が目安 (参考値。M26 の (2) で 1 ms から改めた。下の計測と 07 §17.4)。最悪の場合 (上限の 1 MiB のファイルで、診断が 1 ファイルの上限の 100 件と「ほか N 件」に達する) でも、読込・検査・重ね合わせは 20 ms 以内を目安とし (参考値。BM-101a の参考の行で測る)、起動は止めない。M26 の (1) の計測 (開発機の release ビルドで、ヒープの使用量の山を数えた参考値): 書ける構造の上限 (07 §17.4。インラインの表・配列を書けず、キーは 8 段まで、キーの段の総数は 2 万まで) の近くまで表とキーを並べた 1 MiB のファイルで約 20 ms・約 27 MiB、上限を超えて構文を読む前に拒むファイル (配列・インラインの表・深いキー・2 万を超えるキーの段) は 1 ms 未満・0.1 MiB、全訳のファイル (約 60 KB) は約 3 ms・約 1 MiB。M26 の (2) で、よくある文字 (ASCII・かな・CJK 統合漢字) の表を引かない近道を検査に足して約 2.2 ms (検査が約 0.8 ms、位置付きの構文の木が約 0.3 ms、重ね合わせが約 0.15 ms) になり、BM-101a の参考の行 (同じ回に交互に測った言語ファイルの無い起動との差の中央値、開発機で 100 回) は約 3.0 ms (言語ファイルの無い起動は約 3.1 ms) だった。目安を 3 ms に改めた。上限を置く前は、配列を並べた 1 MiB のファイルで約 113 MiB・110 ms、深い表を並べたファイルで約 310 MiB・240 ms だった。ファイルの一覧・開き方・上限は 07 §17.4)、正規表現は遅延コンパイル。エラーは保留して後で表示)。テーマ解決で 4 段の Style 表を作る (色の数はたかだか数十)。保留した診断は `Editor::new` の直後に `Editor::report(HostReport::ConfigDiagnostics(..))` で core に渡し、core が最初の Frame の後に示す (§5.4、07 §4.3)。
    - **大きすぎる設定と遅い設定ディレクトリへの備え** (提案、OQ-190): (a) `config.toml` が **1 MiB** を超えたら読まずに (内容を解析せず) 診断を 1 件出し、ユーザー層を欠いた状態 (既定値) で起動する (数 KB を想定した 2 ms の予算と NFR-101 を守る。TOML 構文エラーと同じ「そのファイルを無視」の扱い、07 §3.3)。(b) 設定の読込を `io` ワーカーのジョブで行い、メインは最大 **200 ms** だけ待つ。間に合わなければ既定値で起動を続け、届いた時点で反映する (ネットワーク上のホーム・`EVE_CONFIG_DIR` で読込が止まっても起動が止まらない)。後から反映するときは、`FrontendConfig` に載る項目 (`Frontend::init` に渡し済み) だけは次の起動から効くことを診断で示す。(b) を採るなら §4.4 規則 4 の例外 (メインスレッドでの同期の読込) は不要になる。
 3. ログの準備 (購読者の登録だけ。**ファイルを開く・state_dir を作るのは最初の warn 以上のイベントまで遅延**。既定レベル warn。`EVE_LOG` は単純なレベル名のみ受理)。
-4. `Frontend::init(&FrontendConfig)` で端末初期化 (raw モード、代替スクリーン、ブラケットペースト (Unix のみ。Windows は送らない)。拡張キーボードプロトコル (kitty keyboard protocol) の有効化は v0.2 で入れ、そのときも **問い合わせず無条件に push** する。v0.1 は push しない (ADR-0039、01 FR-606))。端末への能力問い合わせは起動経路で行わない (応答待ちが NFR-101 を圧迫し、応答の解析が入力ストリームと混ざるため)。能力は受信したイベントの形式から後で判明し `CapabilitiesChanged` で core に伝える。色深度は `theme.color_mode` と環境変数だけで判定する (04 §5)。`init` が返した Capabilities で `Editor::new` を呼ぶ。`init` の直後に `Frontend::emergency_restore_info()` を取得して保持する (受信スレッドが使う、§9.6)。Unix では、同じ値で異常終了のシグナル (SIGSEGV など) のハンドラ `term::install_crash_restore` も付ける (端末の復元だけを行う、05 §11.1)。
+4. `Frontend::init(&FrontendConfig)` で端末初期化 (raw モード、代替スクリーン、ブラケットペースト (Unix のみ。Windows は送らない)。拡張キーボードプロトコル (kitty keyboard protocol) の有効化は v0.2 で入れ、そのときも **問い合わせず無条件に push** する。v0.1 は push しない (ADR-0039、01 FR-606))。端末への能力問い合わせは起動経路で行わない (応答待ちが NFR-101 を圧迫し、応答の解析が入力ストリームと混ざるため。起動の後も問い合わせない、OQ-61 (確定 (推奨案、2026-11-20)))。能力は受信したイベントの形式から後で判明し `CapabilitiesChanged` で core に伝える。色深度は `theme.color_mode` と環境変数だけで判定する (04 §5)。`init` が返した Capabilities で `Editor::new` を呼ぶ。`init` の直後に `Frontend::emergency_restore_info()` を取得して保持する (受信スレッドが使う、§9.6)。Unix では、同じ値で異常終了のシグナル (SIGSEGV など) のハンドラ `term::install_crash_restore` も付ける (端末の復元だけを行う、05 §11.1)。
    - **任意の端末機能の有効化の失敗は起動エラーにしない**: ブラケットペーストの有効化 (`?2004h`) や拡張キーボードプロトコルの push が `Unsupported` 等のエラーを返したら、無視して起動を続け、`Capabilities` の該当項目 (`bracketed_paste` / `enhanced_keys`) を false にして知らせる。起動エラーにするのは raw モード・代替スクリーン等の必須の初期化の失敗だけ (04 §14.1)。kitty keyboard protocol の push は Unix だけで行い、Windows では行わない。Windows はブラケットペースト (`?2004h`) を送らない (入力は自前の `ReadConsoleInputW` ループで、貼り付けは個別のキーとして届くのでバースト検出で合成する、04 §6.6。`Capabilities.bracketed_paste` は false)。
 5. 入力スレッドと `io` ワーカーの起動 (`bg` とログスレッドは遅延)。Windows ではセッション終了通知のスレッドも起動する (v0.2。隠しウィンドウの作成はそのスレッドで行い、メインスレッドは待たない。§11.2.1。コストは 09 BM-101a で計測)。クリップボードはここでは初期化しない (§6.3)。
-6. 端末サイズ取得 → `Resize` を core に送る → `Editor::open_initial_files(files, read_only, forced)` (ファイル読込ジョブ投入) → **空/読込中の最初の Frame を即描画**。
+6. 端末サイズ取得 → `Resize` を core に送る → `Editor::open_initial_files(files, read_only, forced)` (ファイル読込ジョブ投入。v0.5 の M33 から、その前に言語定義の読込 `ReadLanguages` (07 §9.6 の LANG-2) を `io` に積む。`io` は直列なので、起動時の文書は定義が届いた後に開き終わる) → **空/読込中の最初の Frame を即描画**。
    - **標準入力 (`evoeditor -`、v0.4 の M25)**: 標準入力が端末でないとき、Host は手順 4 の前に `StdinSource` を作って `eve-stdin` を始め、**OQ-219 の 9** により最初のデータか EOF (または上限・読取の失敗) が届くまで手順 4 (端末の初期化) を遅らせる (待つ間は stderr に `stderr.stdin.waiting` の 1 組。03 §9.2.2 の「端末の初期化の時期」)。この待ちは NFR-101 の起動の区間に含めない。読み終えたら端末のモードを入れ直して全面を描き直す (SIGCONT の再初期化と同じ経路、05 §11.1)。**実装 (M25 の (9))**: bin が `PlatformStdin` を作って `JobPorts.stdin` に入れ (Host の組み立て)、`PlatformStdin::wait_ready` で最初の知らせを待ってから (100 ms の間に届かなければ `stderr.stdin.waiting`)、終了の要求の受信を入れて `Host::run` (手順 4) に進む。待った後にメインの `Arc` を手放し、`ThreadJobSpawner` は標準入力を `io` / `bg` に渡さず `OpenStdin` の投入で `eve-stdin-job` へ移す (`Arc` を最後に手放すのを `eve-stdin-job` にする)。読み終えた (`StdinDone`) ら Host が `Frontend::reinit_terminal` を呼ぶ
 7. 以降、遅延初期化: 検索ワーカー・ログファイル・クリップボード・(v0.6) シンタックス文法・ファイル監視・(v1.L) LSP/AI は必要時に起動。
 
@@ -1795,7 +1987,7 @@ enum JobError {                    // #[non_exhaustive]
 
 | 契機 | 対話 | 手順 |
 |---|---|---|
-| ユーザー操作 (`app.quit`、`Ctrl+Q`) | **あり** (未保存確認、FR-107) | 確認 → 実行中の保存ジョブの完了を待つ。**5 秒** を超えても終わらなければ `ui.confirm.quit_saving` (`[W] 待つ` ★ / `[Q] 保存を中止して終了`。`Esc` は「待つ」。04 §15.2、05 §11.5) を出す。「保存を中止して終了」は実行中の保存ジョブに cancel を送り (ジョブの段は見ない。置換・上書きを始めたジョブは取消しを無視して完了する、§4.5 の「取消し」)、ジョブの終端の結果を待ち、**dirty な文書を退避してから** (§11.2.1 の書き手と形式。`reason = "quit_aborted_save"`。core は `Effect::Quit { rescue: QuitRescue::DirtyDocuments, stderr, .. }` で Host に求める、§6.3) 進む → `Frontend::restore` → **置換中フラグが下りるまで待つ** (タイムアウトなし。下記) → stderr の行 (`Effect::Quit.stderr` と、退避したときの `stderr.recovery.*`) を出す → 終了 |
+| ユーザー操作 (`app.quit`、`Ctrl+Q`) | **あり** (未保存確認、FR-107) | 確認 → 実行中の保存ジョブの完了を待つ。**5 秒** を超えても終わらなければ `ui.confirm.quit_saving` (`[W] 待つ` ★ / `[Q] 保存を中止して終了`。`Esc` は「待つ」。04 §15.2、05 §11.5) を出す。「保存を中止して終了」は実行中の保存ジョブに cancel を送り (ジョブの段は見ない。置換・上書きを始めたジョブは取消しを無視して完了する、§4.5 の「取消し」)、ジョブの終端の結果を待ち、**dirty な文書 (と、まだ名前を付けて保存していない標準入力の文書。v0.5 の M29、03 §10.1 の「対象」) を退避してから** (§11.2.1 の書き手と形式。`reason = "quit_aborted_save"`。core は `Effect::Quit { rescue: QuitRescue::DirtyDocuments, stderr, .. }` で Host に求める、§6.3) 進む → `Frontend::restore` → **置換中フラグが下りるまで待つ** (タイムアウトなし。下記) → stderr の行 (`Effect::Quit.stderr` と、退避したときの `stderr.recovery.*`) を出す → 終了 |
 | Windows のコンソールクローズ・外部からの CTRL_C / CTRL_BREAK (v0.1)、ログオフ・シャットダウン (v0.2、ベストエフォート)、SIGTERM / SIGHUP / 外部からの SIGINT / SSH 切断 (macOS / Linux を出荷する版) | **なし** (送信者は停止を期待しており、対話は届かない) | 下記の役割分担 |
 | SIGTSTP (Unix) | なし | 端末復元 → 停止 → SIGCONT で再初期化・全再描画 (04 §14.5)。サスペンドのコマンドは v0.2 |
 
@@ -1921,7 +2113,9 @@ enum ReadOnlyReasonView {                          // eve-core の ReadOnlyReaso
     FileAttribute, UserRequested, NoWritePermission, InvalidBytes, StatefulEncodingWithInvalidBytes,
     Binary, LargeFileViewer, LoadIncomplete,
 }
-struct WindowInfo { window: WindowId, views: Vec<ViewId>, focus: FocusTarget /*§8.2*/ }
+struct WindowInfo { window: WindowId, views: Vec<ViewId> /*v0.5: 全ペインの表示中の View (レイアウトの木の葉の順、03 §9.9)*/, focus: FocusTarget /*§8.2*/ }
+// DocumentInfo.views は、その文書の View 全部 (どのペインにも表示していない View、ペインに属さない View を含む。03 §9.9 の PANE-1)。今の実装と同じ意味で、
+// eve-view の doc コメントの「表示している View」は FR-509 の PR で直す
 struct ByteRange { start: u64, end: u64 }          // eve-view の位置の範囲 (バイトオフセット、ADR-0010)。eve-text の同名の型 (ByteOff (usize) の組、03 §19) とは別の型で、
                                                    // eve-view は他の eve-* に依存しないので別に持つ。所有と変換規則は §12.2
 ```
@@ -2054,7 +2248,7 @@ struct Hunk {
 
 | 項目 | 規定 |
 |---|---|
-| 公開 | `eve-host` は Editor の状態を変える呼出し (`open_initial` / `handle_input` / `on_job_result` / `tick` / `execute`) の **直後に毎回**、`Editor::take_snapshot_updates()` が返した文書 (Transaction の適用・保存の完了・読込の完了・閉じた文書) の **スロット** だけを `Editor::emergency_snapshot(doc)` の結果で更新する (§9.2 の `sync_emergency`)。`drain_events` には依存しない (`Host::step` が `Signal` / `Fatal` で抜ける前に処理したメッセージの分も公開済みになる) **スロット表は容量を固定せず、文書を開くときに伸ばす** (`ArcSwap<Arc<[Arc<ArcSwapOption<DocSnapshot>>]>>`、§14.1 MR12。arc-swap を使う。`DocSnapshot` の型は §5.4)。文書は開いたときに空きスロットを 1 つ割り当て (空きが無ければメインが表を 1 つ足して差し替える)、閉じたときに返す。文書の数に上限は設けず、全文書が緊急退避の対象になる。打鍵ごとの更新はその文書のスロットだけで、確保は `ArcSwapOption::store` に渡す小さな `Arc<DocSnapshot>` の 1 回だけ (本文の rope は clone で共有し、全文の複写はしない)。スロットを空にする条件は「文書が dirty でない (履歴の現在位置が保存点にある)」「読込中 (`Loading` / `Partial`。v0.4 の先行表示は `Loading` と同じく対象外)」「閉じた」の 3 つだけで判定する (03 §10.1・§5.4 の `emergency_snapshot` と同じ。保存中に入力した分は保存の完了の後も dirty なので消えない)。保存ジョブの実行中に閉じた文書のスロットは、その保存の完了まで空にしない (03 §9.2 の「閉じる手順」) |
+| 公開 | `eve-host` は Editor の状態を変える呼出し (`open_initial` / `handle_input` / `on_job_result` / `tick` / `execute`) の **直後に毎回**、`Editor::take_snapshot_updates()` が返した文書 (Transaction の適用・保存の完了・読込の完了・閉じた文書) の **スロット** だけを `Editor::emergency_snapshot(doc)` の結果で更新する (§9.2 の `sync_emergency`)。`drain_events` には依存しない (`Host::step` が `Signal` / `Fatal` で抜ける前に処理したメッセージの分も公開済みになる) **スロット表は容量を固定せず、文書を開くときに伸ばす** (`ArcSwap<Arc<[Arc<ArcSwapOption<DocSnapshot>>]>>`、§14.1 MR12。arc-swap を使う。`DocSnapshot` の型は §5.4)。文書は開いたときに空きスロットを 1 つ割り当て (空きが無ければメインが表を 1 つ足して差し替える)、閉じたときに返す。文書の数に上限は設けず、全文書が緊急退避の対象になる。打鍵ごとの更新はその文書のスロットだけで、確保は `ArcSwapOption::store` に渡す小さな `Arc<DocSnapshot>` の 1 回だけ (本文の rope は clone で共有し、全文の複写はしない)。スロットを空にする条件は「文書が dirty でない (履歴の現在位置が保存点にある。まだ名前を付けて保存していない標準入力の文書は例外で、dirty でなくても空にしない。v0.5 の M29)」「読込中 (`Loading` / `Partial`。v0.4 の先行表示は `Loading` と同じく対象外)」「閉じた」の 3 つだけで判定する (03 §10.1・§5.4 の `emergency_snapshot` と同じ。保存中に入力した分は保存の完了の後も dirty なので消えない)。保存ジョブの実行中に閉じた文書のスロットは、その保存の完了まで空にしない (03 §9.2 の「閉じる手順」) |
 | ロックの規則 | 退避の経路とパニックフック (ログの書込と `Fatal` の送信) では **ブロックするロックを取らない** (ArcSwap、または try_lock + 最大 50 ms の再試行)。パニックフックはパニックを起こしたスレッドで実行され、そのスレッドがロックを持っていればデッドロックするため。受信スレッドはメインやワーカーがロックを持ったまま止まっていても進めなければならないため |
 | 書き手 | パニック (メインの `catch_unwind`。パニックフックは書かない: `IN_JOB` のワーカーではログだけ、それ以外のメイン以外のスレッドでは `HostMsg::Fatal` を送るだけで、退避はそれを受けたメインが書く、§11.2)、Windows コンソールイベント (`CTRL_CLOSE_EVENT` 等のハンドラスレッド)、入力スレッドの死亡など非メインスレッドのパニック (`HostMsg::Fatal` を受けたメイン)、Windows セッション終了通知 (下記、v0.2)、シグナル (Unix: signal-hook の専用スレッド。macOS / Linux を出荷する版) のいずれからも、公開済みの `EmergencySnapshot` だけを読んで書く。シグナル系は **メインを待たずに直ちに書く** (§9.6)。書込そのものは eve-platform の Host 部品 (安全な関数。`std::fs` を直接使い、Port を通さない。ディレクトリとファイルは所有者のみの DACL / 0700・0600 で作る) が行い、eve-host はそれを呼ぶ (R5)。Port を通さないのは、注入された Port の状態 (テスト用の偽物・ジョブのキュー) に左右されないため |
 | スワップの書き手 (v0.2) | スワップは `bg` ワーカーのジョブ (`JobKind::Swap`) が **`FileSystem` Port** を `SaveOptions { private: true, state_file: true, expected: Expect::Any, .. }` で使って書く (原子的保存で置き換える)。緊急退避とは書き手が異なるが、本文と manifest の形式 (下記) と、それを作るシリアライズの関数は共用する。書込中のスワップはキャンセルせず、完了後に最新で 1 回だけ再実行する (§9.1) |
@@ -2174,7 +2368,7 @@ sensitive = false                     # 任意 (無ければ false)。秘密フ�
 | 権限 | eve-core | 02 §10.4 (骨子) → 06 (AI)、07 (プラグイン) |
 | `EmergencySnapshot`、緊急退避の manifest | eve-host | 02 §11.2.1 (方式とスキーマの正本) → 05 (OS 別の書き手・配置・命名)、03 §10.1 (core 側の契約) |
 | 設定値の型 (`ResolvedConfig`、テーマの 4 段 Style 表) | eve-config | 07 |
-| UI 文言 (`MessageKey` と同梱の言語ファイル。v0.1 は `ja` のみ) | `MessageKey` の型: eve-core (Frame には解決済みの文字列だけが入る、§8.2)。同梱の言語ファイル (`include_str!`) の解析・検証: eve-config。MessageKey → 文字列の解決: eve-core (Frame 生成時)。v0.1 は言語を `ja` に固定し、言語の選択 (eve-config) と OS ロケールの検出 (eve-platform、05 §6.1) は英語 UI を同梱する v0.2 で入れる (確定 (ユーザー回答)、OQ-21)。言語を足すときは言語ファイルを足すだけで、MessageKey と解決の経路は変えない。v0.4 のユーザーの言語ファイル (`<config_dir>/locales/<lang>.toml`、07 §17.4): 読むのは bin (起動時に 1 回。`config.reload` では読み直さない)、検査と同梱の文言への重ね合わせは eve-config (I/O をしない。検査は `xtask i18n` と同じ関数)、core は重ねた表 (`Arc`) を持って解決する。言語ファイルの診断の文言と、端末を戻した後に bin が stderr へ出す行は、同梱の表だけで解決する (07 §17.4 の「重ねた表を使わないもの」)。起動前・パニック時の stderr の文言 (v0.1 は `ja` のみ。英語 (ASCII) の行の併記は v0.2、OQ-67、01 §4.6): eve-host の定数表。core が出す stderr の行は `StderrLine` (キーと引数) で渡し、文言の解決は eve-host が行う (§6.3) | 07 §17 (書式・選択順・翻訳対象)、01 NFR-603 |
+| UI 文言 (`MessageKey` と同梱の言語ファイル。v0.1 は `ja` のみ) | `MessageKey` の型: eve-core (Frame には解決済みの文字列だけが入る、§8.2)。同梱の言語ファイルの解析・検証: eve-config (v0.5 の M29 からは、`xtask gen-locales` が eve-config の解析 (`Catalog::parse`) で生成した静的な表 `locales_gen.rs` を埋め込み、起動時に解析しない。07 §17.1。v0.4 までは `include_str!` の原文を起動時に解析した)。MessageKey → 文字列の解決: eve-core (Frame 生成時)。v0.1 は言語を `ja` に固定し、言語の選択 (eve-config) と OS ロケールの検出 (eve-platform、05 §6.1) は英語 UI を同梱する v0.2 で入れる (確定 (ユーザー回答)、OQ-21)。言語を足すときは言語ファイルを足すだけで、MessageKey と解決の経路は変えない。v0.4 のユーザーの言語ファイル (`<config_dir>/locales/<lang>.toml`、07 §17.4): 読むのは bin (起動時に 1 回。`config.reload` では読み直さない)、検査と同梱の文言への重ね合わせは eve-config (I/O をしない。検査は `xtask i18n` と同じ関数)、core は重ねた表 (`Arc`) を持って解決する。言語ファイルの診断の文言と、端末を戻した後に bin が stderr へ出す行は、同梱の表だけで解決する (07 §17.4 の「重ねた表を使わないもの」)。起動前・パニック時の stderr の文言 (v0.1 は `ja` のみ。英語 (ASCII) の行の併記は v0.2、OQ-67、01 §4.6): eve-host の定数表。core が出す stderr の行は `StderrLine` (キーと引数) で渡し、文言の解決は eve-host が行う (§6.3) | 07 §17 (書式・選択順・翻訳対象)、01 NFR-603 |
 | 駆動 API のメソッド | eve-protocol | 02 §10.5 (正本) → 11 (使い方) |
 
 ### 12.3 正本マップ (本書が正本の概念)
@@ -2249,8 +2443,8 @@ sensitive = false                     # 任意 (無ければ false)。秘密フ�
 | **regex** | 線形時間保証 (ReDoS なし)、高速 | 後方参照・先読みなし | **採用**。v0.1 は大文字小文字を区別しないリテラル検索の内部経路だけで使い、利用者が書く正規表現の検索は v0.2 (01 FR-402、03 §12.3)。feature は `std`・`unicode`・`perf` (v0.4 の M21 から `perf` の全部。それまでは `perf-inline`・`perf-literal` だけで、遅延 DFA などの実行部分が無く、文字クラスで始まるパターンが 10 倍以上遅かった。クレートは増えず、実行ファイルが約 0.2 MB 増える)。**v0.4 の M24 から `regex-syntax` も eve-core の直接の依存にする** (検索語の AST の書き換えと、一致がまたぐ行の数の上限・最大の長さの計算。03 §12.3.1。`regex` の依存として既に入っている crate で、crate の数は増やさない)。指定は `regex-syntax = { version = "0.8.11", default-features = false, features = ["std", "unicode"] }` とし、`regex` の feature (`std`・`unicode`) とそろえる。`regex` と `regex-syntax` は一緒に上げる。`regex-syntax` は 1 つの版だけを許し、版が重複したら `cargo xtask check-deps` を失敗にする (M24 の (1) で足した。`Cargo.lock` の解決 (dev 依存を含む) の中の版の数を数える。08 §2.5)。**M24 の (5) から `regex-automata` も eve-core の直接の依存にする** (すべて置換と検索バーの印で、CP932 互換文字の同一視で当たった一致を見分ける。同一視を切った検索語を、文書の前後の文脈のまま、一致の始端に固定し範囲を一致に限って PikeVM で探す。`regex` の API にはこの口が無い。03 §12.4.1)。`regex` の依存として既に入っている crate で、crate の数は増やさない。feature は `regex` が既に有効にしているもの (`std`・`syntax`・`nfa-pikevm`・`unicode`) だけにする |
 | **memchr (memmem)** | リテラル検索で 1 GB/s 超 | — | **採用** (リテラル検索、チャンク境界は重なり分だけ連結して走査) |
 | regex-cursor | rope のチャンクを跨いで regex を実行 (全文の連結不要) | 小規模プロジェクト (0.1.x、regex-automata 内部 API に密結合、リリースが止まっている)。キャプチャ・CRLF モードの対応が未確認。rope 対応 (`ropey` feature) は **ropey ^1.6.1 にだけ** 対応する (0.1.5 時点) ので、S-02 で ropey 1.x 以外を選んだ場合は `Cursor` を自前で実装する必要がある | **不採用** (OQ-60、S-04 の実測で 2026-11-11 に確定)。0.1.5 は、前段のリテラルの絞り込みがチャンクの境目の近くで一致を取りこぼす・短く切る (差分 fuzz で不一致。絞り込みを切ると無くなるが、10 MB の 1 行で全文連結の 3.8〜3.9 倍かかる)。リリースは 2025-02 から止まっている。複数行の正規表現 (v0.4) は、crate の数を増やさずに **行の窓の方式** で実行する (03 §12.3)。検索語の書き換えと一致がまたぐ行の数の上限の計算には、`regex` の依存の `regex-syntax` を eve-core から直接使う (crate の数は増えない。03 §12.3.1)。v0.3 までの正規表現は **行単位の実行** (1 行ずつ切り出して実行) で、`\n` を含むパターンは「未対応」と表示する |
-| ignore + grep-searcher (ripgrep 部品) | ワークスペース横断検索・.gitignore | — | v0.5 採用候補 |
-| nucleo | ファジーマッチ (Helix) | — | v0.2 (パレット) / v0.5 (ファインダ) の採用候補 |
+| ignore + grep-searcher (ripgrep 部品) | ワークスペース横断検索・.gitignore | `std::fs` を直接呼ぶので FileSystem Port と `MemFs` の試験を通らない。`ignore::WalkParallel` は自前でスレッドを作る (ADR-0006 の固定 2 本・R11 に反する)。`grep-searcher` は UTF-8 と BOM 付き UTF-16 だけを扱い、Shift_JIS / EUC-JP のファイルで当たらない | **不採用** (v0.5 の計画、2026-11-20。v0.5-plan §1.2・WS-01 / WS-02)。走査は `FileSystem::read_dir` と `bg` のジョブ、gitignore の照合は eve-core の純粋関数 (06 X10)、照合はファイルごとに eve-encoding で復号して eve-core の照合器で探す (03 §12.7)。照合の正しさ・速さが git との差分試験と BM で足りなければ、§13.0 の手順で `ignore` (の照合の部分) を評価し直す |
+| nucleo | ファジーマッチ (Helix) | MPL-2.0 で許可リスト (05 §17.1) に無く、rayon と parking_lot を連れてくる (未確認) | **不採用** (v0.5 の計画、2026-11-20。v0.5-plan §1.2)。ファインダ (FR-125) の照合は自作する: パレットの採点の規則 (07 §11.4) をパス用に詰めた形で作り直し、`bg` のジョブで照らし、新しい入力で前のジョブを取り消し、上位 N 件だけを返す (メインスレッドで照らすと 10 万件で NFR-103 を割る恐れがある) |
 
 ### 13.6 並行処理
 
@@ -2258,14 +2452,14 @@ sensitive = false                     # 任意 (無ければ false)。秘密フ�
 |---|---|---|---|
 | **std::thread + std::sync::mpsc** | 依存ゼロ、起動コストなし、決定的で追跡しやすい | select がない (→ 受信口 1 本の設計で不要化) | **採用 (core/host、固定 2 ワーカー)** |
 | crossbeam-channel | select、高速 | 依存追加 | 必要になれば採用 (受信口を分けたくなった場合) |
-| rayon | データ並列 (全件検索の並列化) | プールの二重化 | v0.5 (横断検索) で再評価 (OQ-103) |
+| rayon | データ並列 (全件検索の並列化) | プールの二重化 | v0.5 で再評価し、採らない (OQ-103、2026-11-21。S-26 で自前の 8 本が `WalkParallel` より速かった) |
 | **tokio** | LSP/HTTP ストリーミング/多数の IO 待ちに最適、エコシステム | ランタイムの起動・サイズ、async が core に漏れると全体が複雑化 | **採用 (eve-lsp / eve-ai の内部に限定、v1.L、feature で除外可能)** |
 
 ### 13.7 その他
 
 | 用途 | 採用案 | 採用理由 / リスク |
 |---|---|---|
-| ファイル監視 (v0.5) | notify (+ debouncer)。ライセンス CC0-1.0 | OS ネイティブ監視。ネットワーク FS・inotify 上限・エディタ自身の保存イベント除外に注意 → 監視失敗時は **イベント駆動 (保存前・フォーカス復帰時の metadata 比較) で代替** し、ポーリングはユーザーが明示設定した場合のみ (最小間隔 2 s、OQ-78)。NFR-204 の例外として 01 に明記 |
+| ファイル監視 (v0.5) | notify。ライセンス CC0-1.0。**debouncer の crate (`notify-debouncer-mini` / `-full`) は使わない** (定期の起床がある (未確認)。待ち合わせは core の期限で自前に行い、Host の待機がそれを待つ、05 §12.2。v0.5-plan §1.2)。**版の決め方** (M33 の仕様の PR、2026-11-22。S-24): 段 7 の PR (07 §12.6.2) の時点で 9.0.0 の安定版があればそれを使う。無ければ 9.0.0-rc を `=` で固定して入れ (8.2.2 は Windows の監視のスレッドが 100 ms ごとに起き、01 FR-117 AC-10 に反する。9.0.0-rc.9 は起きない)、安定版が出たら上げる。v0.5.0 の凍結までに rc の不具合が見つかったら 8.2.x に戻し、Windows の起床を既知の制約にする (FR-117 AC-10 を Windows では CPU 使用率だけで判定するよう、AC を先に直す)。ただし 8.2.x の Windows の backend は、イベントのあふれ (0 バイトの完了) を読み違え、`ERROR_NOTIFY_ENUM_DIR` で監視を黙って外す (Rescan を送らない。docs.rs の 8.2.0 のソースで確かめた) ので、戻すときは「1 つのディレクトリで多数の変更があると取りこぼし、監視が止まり得る」も既知の制約にし、FR-117 AC-9 の縮退の知らせが出ないことを AC に書く。段 7 の試験に、1 つのディレクトリで数千のファイルを書き換えて `Rescan` が届くことを足す (Windows と、Linux の `IN_Q_OVERFLOW`)。`default-features = false`。依存の数は S-24 で +12 (73 → 85。NFR-207 の目安 90 の内)、`links` を持つ crate は 0。**段 7 の PR (2026-11-23) の記録**: 9.0.0 の安定版 (2026-11 の時点の crates.io の最新) があったので `9.0.0` を入れた (`=` で固定しない。rust-version 1.91 で、MSRV (1.99) の内)。`cargo xtask check-deps` の推移的依存は 73 → 85 (+12、S-24 の見込みどおり)。数え方: `check-deps` は全 target の和で数える。`Cargo.lock` に足された 11 個 (notify・notify-types・walkdir・same-file・winapi-util・inotify・inotify-sys・mio・kqueue・kqueue-sys・wasi) と、前から `Cargo.lock` にあって (dev と xtask だけが使っていた) 製品から届くようになった `log` の 12 個。kqueue・kqueue-sys・wasi は BSD・WASI の target の依存で、Windows・Linux ではビルドされない。実際にビルドされる新しい crate は、Windows が notify・notify-types・walkdir・same-file・winapi-util・log の 6 個、Linux が notify・notify-types・inotify・inotify-sys・mio・walkdir・same-file・log の 8 個。**mio と無通信 (NFR-501)**: notify の Linux の backend は inotify の fd を待つのに mio (`os-poll`・`os-ext`) を使う。ソケットの型を持つ `net` の feature は有効でなく、09 §3.6 の「無通信」の扱い (`net` が有効でない mio は許す) で検査する、C を含む依存 0 (`inotify-sys` の `build.rs` は NetBSD / OpenBSD だけで libinotify をリンクし、Windows / Linux では何もしない)、`cargo deny check` は通り、重複する版は増えない。ライセンスは notify が CC0-1.0、inotify / inotify-sys が ISC、ほかは MIT か MIT との選択 (05 §17.1 の許可リストの内。`THIRD-PARTY-NOTICES.md` を作り直した) | OS ネイティブ監視。ネットワーク FS・inotify 上限・エディタ自身の保存イベント除外に注意 → 監視失敗時と、監視しない FS (`FsKind::Network`・WSL の DrvFs) は **イベント駆動 (保存前・フォーカス復帰時の metadata 比較) で代替** する。ポーリングはユーザーが明示設定した場合のみ (最小間隔 2 s、OQ-78。確定、実装は v0.6 以降)。NFR-204 の例外として 01 に明記。C を含む依存 (`links`) を持たないことを v0.5 の M29 のスパイクで確かめる (08 §3 末尾) |
 | シンタックス (v0.6) | tree-sitter ([ADR-0015](10-decisions.md#adr-0015-シンタックスハイライト方式)) | インクリメンタル・構文選択/インデントにも使える。リスク: C コンパイラが必要、文法ごとのサイズ、ABI 版、クエリの保守/ライセンス ([OQ-22](10-decisions.md#oq-22-tree-sitter-文法の同梱方式)) |
 | 設定 | serde + toml (書き戻し時は toml_edit) | Rust 界隈で標準、コメント可、人間が書きやすい |
 | エラー | thiserror (lib) / anyhow (bin) | 標準的・軽量 |
@@ -2281,7 +2475,7 @@ sensitive = false                     # 任意 (無ければ false)。秘密フ�
 | 秘密値のゼロ化・SSE 解析 (v1.L) | zeroize/secrecy 系、SSE パーサ | v1.L の依存追加チェックリストで評価 |
 | ハッシュ (外部変更検知・保存中フラグのキー) | XXH3-64 の純 Rust の実装。`eve-core` の内容ハッシュ (`ContentHash([u8; 8])`、§4.5) は `twox-hash`、`eve-platform` の保存中フラグの置き場所のキー (`hash(path)`、05 §4.6 / §7.5) は `xxhash-rust` (`eve-platform` は `eve-core` に依存できないため別の crate。同じアルゴリズムなので、どちらかにそろえるのは v0.2 の整理の候補) | C/asm 依存を v0.x に入れない (05 §17.2)。暗号学的な強度は要らない (偶然の一致を避ければ足りる) |
 | C ランタイム (Windows) | 静的リンク (`+crt-static`)。`.cargo/config.toml` に `[target.x86_64-pc-windows-msvc] rustflags = ["-C", "target-feature=+crt-static"]` を書く (§17.1) | 確定 (ユーザー回答)。配布物が VC++ 再頒布可能パッケージに依存しない (単一の実行ファイルで動く) |
-| JSON (駆動 API) | serde_json (dev feature `headless` のみ。v0.2 以降) | 配布同梱は OQ-120 |
+| JSON (駆動 API) | serde_json (dev feature `headless` のみ。v0.2 以降) | 配布同梱は OQ-120 (v0.x は同梱しない) |
 | テスト | `eve_testkit::golden::check` (テキストのゴールデン。`EVE_UPDATE_GOLDEN=1` で作る・書き換える。insta は入れない、2026-11-05)、proptest、cargo-fuzz | 09 で確定 |
 | アロケータ | システム既定 | C を含むアロケータは使わない。musl の malloc の性能は OQ-112 で計測 |
 
@@ -2328,7 +2522,7 @@ sensitive = false                     # 任意 (無ければ false)。秘密フ�
 | ユーザーのキー入力・コマンド | 信頼 | — |
 | ユーザー設定ファイル | 信頼 (ただし誤り得る) | 検証して不正値は既定値 (FR-703) |
 | ファイル内容 | **非信頼データ** | 描画前に制御文字を無害化 (NFR-503)、内容によってコマンド実行しない (モードライン無効、NFR-502)、パーサは fuzz |
-| ワークスペース設定 (`.eve/` (OQ-01), `.editorconfig`) (v0.5) | 半信頼 | 「ワークスペースを信頼」するまで安全な項目 (インデント等) のみ適用。外部コマンド・LSP 起動設定は信頼後のみ (07)。**所有者が自分でない、または world-writable なディレクトリ以下のワークスペース設定・`.editorconfig` は無視して診断で通知** (提案、OQ-35)。AI 関連項目は信頼後も適用しない (OQ-36)。v0.x の v0.1〜v0.5 はワークスペース設定を読まない |
+| ワークスペース設定 (`.eve/` (OQ-01), `.editorconfig`) (v0.5) | 半信頼 | 「ワークスペースを信頼」するまで安全な項目 (インデント等) のみ適用。外部コマンド・LSP 起動設定は信頼後のみ (07)。**所有者が自分でない、または world-writable なディレクトリ以下のワークスペース設定・`.editorconfig` は無視して診断で通知** (確定 (ユーザー回答、2026-11-20)、OQ-35)。AI 関連項目は信頼後も適用しない (OQ-36)。v0.4 まではワークスペース設定を読まない。v0.5 は安全な項目の適用・所有者の検査・`.editorconfig` だけを入れ、準安全・危険な項目は保留して診断を出す。信頼の仕組み (記録・確認ダイアログ・`--trust`) は最初の危険な項目と一緒に入れる (07 §12 の「版」。PO の決定 2026-11-20)。v0.5 の細目 (M33 の仕様の PR、2026-11-22): 所有者の検査は置き場所のディレクトリとファイルの両方を同じハンドルで判定して読む (07 §12.1 の OWN-1〜OWN-8。所有者を判定できない FS は読まない。逃げ道はユーザー層の `workspace.safe_directories` だけ)、分類の基準と公開キーごとの分類は 07 §12.3、解析と分類は `io` のジョブの中で行う (07 §12.5)、キーの割当は `.eve/keymap.toml` で、下の層のキーの上書き・印字キー・`args` を持つ割当を使わない (07 §7.4 の WKEY-2) |
 | 外部プロセス (LSP・フィルタ・プラグイン) | 非信頼 | プロセス境界、出力は検証、文書変更は Transaction 経由。**実行ファイルの探索は絶対パスの PATH 要素のみ** (cwd・相対要素・空要素を探索しない、05 §13)。ツール自体がリポジトリ内のコードを実行し得ることを信頼ダイアログで示す。クリップボード用の外部コマンドは `/usr/bin` 配下の絶対パスに限る (OQ-111) |
 | 駆動 API のクライアント (`--headless`) | 半信頼 (ユーザーが明示的に起動) | 主体は External。`exec` / `net` / `edit.apply` は常に拒否、保存は `--allow-write` 明示時のみ。ネットワーク経由のトランスポートなし (§10.5) |
 | AI 応答 | **非信頼** | 自動実行しない。Proposal として提示し承認後のみ適用。応答中のエスケープシーケンスも無害化 |
@@ -2396,6 +2590,7 @@ evoeditor/                    # 公開リポジトリ (案、12 §3.3)
 ├─ xtask/                    # bin、publish = false (§4.1)。Windows / Linux の両方でビルドする (§4.7)。サブコマンドの正本は 11 §1。
 │                            # v0.1: check, check-deps, check-themes, i18n, gen-corpus, gen-reference (v0.3 に送った), nightly, bench。
 │                            # v0.2: spec-index (生成), trace, scenario run / scenario check, screenshot, check-docs, check-assets (同梱資産の台帳。最初の同梱資産と同時)。
+│                            # v0.5: gen-locales (同梱の言語の表の生成と --check、07 §17.1)。
 │                            # v1.L: ai-mock / ai-record
 ├─ fuzz/                     # cargo-fuzz の独立したワークスペース (本体の workspace に含めない。夜間 CI、09)
 ├─ tests/scenarios/          # シナリオ DSL (TOML、v0.2) の置き場所。v0.1 は使わない (v0.1 のテストは各 crate の tests/)

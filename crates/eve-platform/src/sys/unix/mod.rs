@@ -3,18 +3,23 @@
 //! - この mod: 実効ユーザー・所有者のみのディレクトリ・空き容量・プロセスの起動時刻と生存・ホーム・自プロセスの強制終了 (テストのフック)。
 //! - `fs`: 書けるかの問い合わせ・xattr・上書きしない名前の変更・領域の確保・fsync。Linux 専用のもの (`renameat2`・`f*xattr`・
 //!   `fallocate`) は `cfg(target_os = "linux")` に閉じ、他の Unix は「使えない」の値を返す差し替え点にする (中身は v1.x)。
+//! - `owner`: 所有者の検査 (07 §12.1) の `fstatat`・`openat`・`fstatfs`・uid の名前。
 
 #![allow(unsafe_code)]
 
 mod fs;
+pub(crate) mod owner;
 
 use std::io;
 use std::path::Path;
 
 use eve_core::FileTime;
 
+use crate::save_check::IdAcrossReplace;
+
 pub(crate) use fs::{
-    can_write, fallocate_keep_size, fsync, get_xattr, list_xattrs, rename_noreplace, set_xattr,
+    can_write, clear_nonblocking, fallocate_keep_size, fsync, get_xattr, list_xattrs,
+    rename_noreplace, set_xattr,
 };
 
 pub(crate) fn euid() -> u32 {
@@ -45,6 +50,165 @@ pub(crate) fn free_bytes(path: &Path) -> Option<u64> {
     }
     #[allow(clippy::useless_conversion)]
     Some(u64::from(st.f_bavail).saturating_mul(u64::from(st.f_frsize)))
+}
+
+/// FS の種類 (05 §5.5 の `FsKind` の判定) と、そこの `(st_dev, st_ino)` を同じファイルの判定に使ってよいか (05 §5.4 の (1)、
+/// `FileMeta.file_id_unique`)、置換 (`rename`・`link`) をまたいで識別が保たれるか (05 §5.4 の「置換をまたいで識別が保たれる FS」、
+/// §4.1 手順 7)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FsClass {
+    /// FS の種類。
+    pub kind: eve_core::FsKind,
+    /// 識別を同じファイルの判定に使ってよい。
+    pub id_trusted: bool,
+    /// 置換をまたいで識別が保たれるか (`id_trusted` とは別の性質。今は材料が同じ)。
+    pub across_replace: IdAcrossReplace,
+}
+
+impl FsClass {
+    /// 判定できなかった (`Unknown`。識別は信頼せず、置換をまたいで保たれるとも見ない)。
+    const UNKNOWN: FsClass = FsClass {
+        kind: eve_core::FsKind::Unknown,
+        id_trusted: false,
+        across_replace: IdAcrossReplace::MayChange,
+    };
+}
+
+/// ネットワーク・共有の FS の `f_type` (05 §5.5)。値はカーネルの公開されたヘッダで確かめたものだけ (`linux/magic.h` の
+/// NFS・SMB・CIFS・SMB2・9p (WSL の `DrvFs` を含む)・FUSE・AFS・kAFS・Coda・Ceph・NCP・OCFS2 と、`linux/gfs2_ondisk.h` の
+/// GFS2)。Lustre・GPFS は公開されたヘッダに値が無いので入れない (`Local` になる)。vboxsf はカーネルのソースの値で、
+/// `FsKind` では `Local` のまま、所有者の検査では判定できない側に入れる (`OWNER_MAPPED_FS`)。
+#[cfg(any(target_os = "linux", test))]
+const NETWORK_FS: [(u32, &str); 13] = [
+    (0x6969, "nfs"),
+    (0x517B, "smb"),
+    (0xFF53_4D42, "cifs"),
+    (0xFE53_4D42, "smb2"),
+    (0x0102_1997, "9p"),
+    (0x6573_5546, "fuse"),
+    (0x5346_414F, "afs"),
+    (0x6B41_4653, "kafs"),
+    (0x7375_7245, "coda"),
+    (0x00C3_6400, "ceph"),
+    (0x564C, "ncp"),
+    (0x7461_636F, "ocfs2"),
+    (0x0116_1970, "gfs2"),
+];
+
+/// 識別を信頼しない FS の `f_type` (`linux/magic.h` の MSDOS (vfat を含む)・`exFAT`)。識別はカーネルが割り当てる番号
+/// (`iunique()`) で、ディスクには無い。rename では保たれるが、inode のキャッシュから追い出された後に読み直すと別の番号になる
+/// ことがあり、削除の後に使い回される (05 §5.4)。
+#[cfg(any(target_os = "linux", test))]
+const REUSED_ID_FS: [u32; 2] = [0x4D44, 0x2011_BAB0];
+
+/// 所有者と mode をマウントの指定で写す、ローカルの FS の `f_type` (07 §12.1 の OWN-3 の (ii))。値は `linux/magic.h`
+/// (MSDOS (vfat を含む)・`exFAT`・ISO 9660・UDF。NTFS (古いドライバ) は Linux 6.8 までの `linux/magic.h` の
+/// `NTFS_SB_MAGIC`) と、カーネルのソースの定数 (`fs/ntfs3/super.c` の `s_magic`、`fs/vboxsf/super.c` の
+/// `VBOXSF_SUPER_MAGIC`、`include/linux/hfs_common.h` の `HFS_SUPER_MAGIC`・`HFSPLUS_SUPER_MAGIC` (statfs が返す値)) で
+/// 確かめた (2026-11-23)。ntfs-3g は FUSE なので `NETWORK_FS` の側で判定できない。
+#[cfg(any(target_os = "linux", test))]
+const OWNER_MAPPED_FS: [(u32, &str); 9] = [
+    (0x4D44, "vfat"),
+    (0x2011_BAB0, "exfat"),
+    (0x7366_746E, "ntfs3"),
+    (0x5346_544E, "ntfs"),
+    (0x9660, "iso9660"),
+    (0x1501_3346, "udf"),
+    (0x786F_4256, "vboxsf"),
+    (0x4244, "hfs"),
+    (0x482B, "hfsplus"),
+];
+
+/// 所有者を判定できない FS なら、その名前 (07 §12.1 の OWN-3。05 §5.5 の `FsKind::Network` の FS のすべてと、
+/// 所有者を写すローカルの FS)。判定できる FS (ext4・xfs・btrfs・tmpfs・zfs・overlayfs など) は `None`。
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn owner_unknown_fs(f_type: u32) -> Option<&'static str> {
+    NETWORK_FS
+        .iter()
+        .chain(OWNER_MAPPED_FS.iter())
+        .find(|(t, _)| *t == f_type)
+        .map(|(_, name)| *name)
+}
+
+/// `statfs` の `f_type` (下位 32 bit) から FS の種類を決める (純粋な関数。05 §5.5 の表)。
+#[cfg(any(target_os = "linux", test))]
+pub(crate) fn classify(f_type: u32) -> FsClass {
+    if NETWORK_FS.iter().any(|(t, _)| *t == f_type) {
+        // FUSE・9p (WSL の DrvFs) を含む: 後ろの FS 次第なので、置換をまたいで保たれるとも見ない
+        FsClass {
+            kind: eve_core::FsKind::Network,
+            id_trusted: false,
+            across_replace: IdAcrossReplace::MayChange,
+        }
+    } else {
+        let fat = REUSED_ID_FS.contains(&f_type);
+        FsClass {
+            kind: eve_core::FsKind::Local,
+            id_trusted: !fat,
+            across_replace: if fat {
+                IdAcrossReplace::MayChange
+            } else {
+                IdAcrossReplace::Kept
+            },
+        }
+    }
+}
+
+/// `path` のある FS の種類 (`classify`)。Linux は `statfs` の `f_type` で見分ける (シンボリックリンクは辿った先の FS)。
+/// `statfs` の失敗と Linux 以外の Unix は `FsClass::UNKNOWN`。
+#[cfg(target_os = "linux")]
+pub(crate) fn fs_class(path: &Path) -> FsClass {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return FsClass::UNKNOWN;
+    };
+    // SAFETY: ゼロ初期化した `statfs` (全フィールドが整数) に書かせる。
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: NUL 終端のパスと有効な書込先。
+    if unsafe { libc::statfs(c.as_ptr(), &raw mut st) } != 0 {
+        return FsClass::UNKNOWN;
+    }
+    classify(f_type_bits(&st))
+}
+
+/// `path` のある FS の `statfs` の `f_type` (下位 32 bit。シンボリックリンクは辿った先の FS)。ファイル監視の FS の判定
+/// (05 §12.2 の 4) に使う。
+///
+/// # Errors
+///
+/// `statfs` の失敗 (無い・権限が無いなど) と、パスが NUL を含むとき。
+#[cfg(target_os = "linux")]
+pub(crate) fn statfs_type(path: &Path) -> io::Result<u32> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: ゼロ初期化した `statfs` (全フィールドが整数) に書かせる。
+    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+    // SAFETY: NUL 終端のパスと有効な書込先。
+    if unsafe { libc::statfs(c.as_ptr(), &raw mut st) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(f_type_bits(&st))
+}
+
+/// `statfs` の `f_type` の下位 32 bit (`linux/magic.h` の値と比べる形)。`f_type` の型は libc と target ごとに違い
+/// (glibc は符号付きで 64 bit では `i64`・32 bit では `i32`、musl は符号無し、macOS は `u32`)、`0x9123683E` のような値は
+/// 符号付きの型では負になる。`as` でビットをそのまま下位 32 bit にする (`try_from` は負の値で失敗し、`& 0xFFFF_FFFF` は
+/// 32 bit の型で桁あふれのリテラルになる)。
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::unnecessary_cast,
+    reason = "f_type の型が target ごとに違い、どの lint が出るかも target で変わる (expect にすると出ない target で警告になる)"
+)]
+pub(crate) fn f_type_bits(st: &libc::statfs) -> u32 {
+    st.f_type as u32
+}
+
+/// Linux 以外の Unix: 判定しない (`Unknown`。識別は信頼しない)。macOS へ移すときは `statfs` の `f_fstypename` で見分ける。
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn fs_class(_path: &Path) -> FsClass {
+    FsClass::UNKNOWN
 }
 
 /// 1 段だけ 0700 で作る (05 §5.6。在れば何もしない)。
@@ -133,6 +297,75 @@ pub(crate) fn kill_self() -> ! {
 mod tests {
     use super::*;
     use crate::sys::create_private;
+
+    #[test]
+    fn fs_の種類の表() {
+        use eve_core::FsKind;
+        let net = FsClass {
+            kind: FsKind::Network,
+            id_trusted: false,
+            across_replace: IdAcrossReplace::MayChange,
+        };
+        let local = |id_trusted, across_replace| FsClass {
+            kind: FsKind::Local,
+            id_trusted,
+            across_replace,
+        };
+        // ネットワーク・共有の FS は識別を信頼しない (値は linux/magic.h・linux/gfs2_ondisk.h)
+        for (t, name) in NETWORK_FS {
+            assert_eq!(classify(t), net, "{name} ({t:#x})");
+        }
+        // ローカルでも FAT (msdos・vfat)・exFAT は識別を信頼せず、置換をまたいで保たれるとも見ない
+        let fat = local(false, IdAcrossReplace::MayChange);
+        assert_eq!(classify(0x4D44), fat, "msdos");
+        assert_eq!(classify(0x2011_BAB0), fat, "exfat");
+        // ext4・tmpfs・btrfs・xfs は信頼し、置換をまたいで保たれる
+        for t in [0xEF53, 0x0102_1994, 0x9123_683E, 0x5846_5342] {
+            assert_eq!(classify(t), local(true, IdAcrossReplace::Kept), "{t:#x}");
+        }
+        // FUSE・9p (WSL の DrvFs) はネットワークの側 (保たれない側)
+        assert_eq!(classify(0x6573_5546), net, "fuse");
+        assert_eq!(classify(0x0102_1997), net, "9p");
+        assert_eq!(FsClass::UNKNOWN.across_replace, IdAcrossReplace::MayChange);
+    }
+
+    #[test]
+    fn 所有者を判定できない_fs_の表() {
+        // ネットワーク・共有の FS (05 §5.5 の表をそのまま引く) は名前を返す
+        for (t, name) in NETWORK_FS {
+            assert_eq!(owner_unknown_fs(t), Some(name), "{t:#x}");
+        }
+        assert_eq!(owner_unknown_fs(0x0102_1997), Some("9p"), "WSL2 の DrvFs");
+        assert_eq!(
+            owner_unknown_fs(0x6573_5546),
+            Some("fuse"),
+            "virtiofs・sshfs・ntfs-3g"
+        );
+        // 所有者を写すローカルの FS
+        for (t, name) in [
+            (0x4D44, "vfat"),
+            (0x2011_BAB0, "exfat"),
+            (0x7366_746E, "ntfs3"),
+            (0x9660, "iso9660"),
+            (0x1501_3346, "udf"),
+            (0x786F_4256, "vboxsf"),
+            (0x4244, "hfs"),
+            (0x482B, "hfsplus"),
+        ] {
+            assert_eq!(owner_unknown_fs(t), Some(name), "{t:#x}");
+        }
+        // ext4・tmpfs・btrfs・xfs・zfs・overlayfs は判定する
+        for t in [
+            0xEF53,
+            0x0102_1994,
+            0x9123_683E,
+            0x5846_5342,
+            0x2FC1_2FC1,
+            0x794C_7630,
+        ] {
+            assert_eq!(owner_unknown_fs(t), None, "{t:#x}");
+        }
+    }
 
     #[test]
     fn 自分の起動時刻と生存を取れる() {

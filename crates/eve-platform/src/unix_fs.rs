@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use eve_core::{
     AttrKind, ChunkError, Expect, FileId, FileKind, FileMeta, FileStamp, FileSystem, FileTime,
-    FsError, FsErrorDetail, FsErrorKind, FsKind, FsPath, FsyncLevel, HardlinkPolicy, ReadChunks,
+    FsError, FsErrorDetail, FsErrorKind, FsPath, FsyncLevel, HardlinkPolicy, ReadChunks,
     SaveMethod, SaveOptions, SaveReport, SaveWarning,
 };
 
@@ -85,6 +85,7 @@ pub fn map_io_error(e: io::Error, path: &FsPath) -> FsError {
 
 use crate::hooks;
 use crate::inflight::FlagGuard;
+use crate::save_check::{self, Written};
 use crate::sys::{
     can_write, euid, fsync, get_xattr, list_xattrs, matches, rename_noreplace, same_file_state,
     set_xattr,
@@ -92,6 +93,7 @@ use crate::sys::{
 
 fn meta_of(p: &Path, meta: &fs::Metadata) -> FileMeta {
     let kind = file_kind(meta);
+    let class = crate::sys::fs_class(p);
     FileMeta {
         kind,
         len: meta.len(),
@@ -106,9 +108,12 @@ fn meta_of(p: &Path, meta: &fs::Metadata) -> FileMeta {
         }),
         nlink: u32::try_from(meta.nlink()).unwrap_or(u32::MAX),
         link: link_info(p),
-        fs_kind: FsKind::Unknown,
+        fs_kind: class.kind,
         // root は他人のファイルの所有者も保てるので「自分の」として扱う (05 §4.4)
         owner_is_me: Some(meta.uid() == my_euid() || my_euid() == 0),
+        offline: false,
+        // 同じファイルの判定に (dev, ino) を使ってよいのは、ローカルの FS (FAT / exFAT を除く) だけ (05 §5.4 の (1))
+        file_id_unique: kind == FileKind::File && class.id_trusted,
     }
 }
 
@@ -287,6 +292,21 @@ impl FileSystem for UnixFs {
         crate::fs_common::list_dir_names(dir)
     }
 
+    fn read_dir(&self, dir: &FsPath, max_entries: usize) -> Result<eve_core::DirListing, FsError> {
+        crate::read_dir::read_dir(dir, max_entries)
+    }
+
+    fn read_checked(
+        &self,
+        dir: &FsPath,
+        name: &std::ffi::OsStr,
+        max_len: u64,
+        safe_dirs: &[FsPath],
+        links: eve_core::DirLinks,
+    ) -> Result<eve_core::CheckedRead, FsError> {
+        crate::read_checked::read_checked(dir, name, max_len, safe_dirs, links)
+    }
+
     fn metadata(&self, path: &FsPath) -> Result<FileMeta, FsError> {
         let p = path.as_path();
         fs::metadata(p)
@@ -318,13 +338,14 @@ impl FileSystem for UnixFs {
         fs::remove_file(path.as_path()).map_err(|e| map_io_error(e, path))
     }
 
+    // spec: 05 §4.1, 05 §4.3
     fn write_atomic(
         &self,
         path: &FsPath,
         data: &mut dyn ReadChunks,
         opts: &SaveOptions,
     ) -> Result<SaveReport, FsError> {
-        let conflict = |current| FsError::new(FsErrorKind::Conflict { current });
+        let conflict = FsError::conflict;
 
         // 0a. シンボリックリンクなら最終リンク先 T を対象にする
         let target = resolve_target(path, opts.create_link_target)?;
@@ -461,7 +482,8 @@ impl FileSystem for UnixFs {
             }
         }
 
-        // 2. 本文
+        // 2. 本文 (書いたバイト数は手順 7 で控える長さ)
+        let mut written_len: u64 = 0;
         loop {
             match data.next_chunk() {
                 Ok(Some(chunk)) => {
@@ -469,6 +491,7 @@ impl FileSystem for UnixFs {
                         abort(Some(file), &mut flag);
                         return Err(map_io_error(e, path));
                     }
+                    written_len += chunk.len() as u64;
                 }
                 Ok(None) => break,
                 Err(e) => {
@@ -561,8 +584,18 @@ impl FileSystem for UnixFs {
                 warnings.push(SaveWarning::PermissionNarrowed);
             }
         }
-        let tmp_meta = file.metadata().ok().map(|m| meta_of(&tmp, &m));
+        // 3b. 閉じる前に fd で識別を控え、閉じた後にパスで更新時刻と、置換をまたいで識別が保たれる FS かを控える
+        // (fstat が失敗したら、取り直したパスの識別に退く (`Written::with_reread`。別のファイルのものかもしれないので、`verify`
+        // は更新時刻も比べる)。statfs が失敗したら保たれない側)
+        // (閉じるときに更新時刻を付け直す FS (Windows の FAT 系と、それを後ろに持つ 9p など) がある。05 §4.1 手順 7)
+        let tmp_id = file.metadata().ok().map(|m| FileId {
+            volume: m.dev(),
+            index: u128::from(m.ino()),
+        });
         drop(file);
+        let written = Written::replaced(tmp_id, written_len)
+            .with_reread(self.metadata(&FsPath::new(tmp.clone())).ok().as_ref());
+        let across_replace = crate::sys::fs_class(&tmp).across_replace;
         hooks::hit("kill_after_flush");
 
         // 4b. 置換の直前の照合
@@ -636,17 +669,14 @@ impl FileSystem for UnixFs {
             warnings.push(SaveWarning::FsyncFailed);
         }
 
-        // 7. 事後: 置換後の T が自分の書いたものか (FileId) を確かめて new_stamp にする
+        hooks::point("after_replace");
+        // 7. 事後: 置換後の T が自分の書いたものかを確かめて new_stamp にする (rename・renameat2・link の退路のどれも同じ規則)。
+        // 確かめられなければ自分の書いた値を返して警告を積む (次の保存の照合は、中身が同じでなければ Conflict になる)。
+        // 事後の metadata を取れなくても、T はもう新しい内容なので保存は成功のまま返し、自分の書いた値と警告にする
+        // (後片付けも同じに行う。直接上書きの SAF-20 と揃える。Issue #637)
         let after = self.metadata(&target_path).ok();
-        let new_stamp = match (&after, &tmp_meta) {
-            (Some(a), Some(t)) if a.file_id == t.file_id => FileStamp::from_meta(a, None),
-            (Some(_), Some(t)) => {
-                warnings.push(SaveWarning::ChangedAfterSave);
-                FileStamp::from_meta(t, None)
-            }
-            (Some(a), None) => FileStamp::from_meta(a, None),
-            (None, _) => return Err(FsError::new(FsErrorKind::Other)),
-        };
+        let new_stamp = save_check::after_replace(&written, after.as_ref(), across_replace)
+            .into_stamp(&mut warnings);
         // 8. 成功: フラグ (と同じキーに残る他の記録) を消す。一時ファイルが残ったときは自分のフラグを残す (SAF-40)
         if !leftover_tmp {
             flag.finish_success();
@@ -706,6 +736,23 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|n| n.contains(".eve-"))
             .collect()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ローカルの_fs_の識別は同じファイルの判定に使う() {
+        // 一時ディレクトリはローカル (ext4・tmpfs 等): 識別を信頼する (05 §5.4 の (1))。ディレクトリは識別を判定に使わない
+        use eve_core::FsKind;
+        let t = Tmp::new("fsclass");
+        fs::write(t.p("a.txt"), b"a").unwrap();
+        let ufs = UnixFs::default();
+        let m = ufs.metadata(&FsPath::new(t.p("a.txt"))).unwrap();
+        if m.fs_kind == FsKind::Network {
+            return; // 一時ディレクトリがネットワーク上の環境では確かめない
+        }
+        assert_eq!(m.fs_kind, FsKind::Local);
+        assert!(m.file_id_unique);
+        assert!(!ufs.metadata(&FsPath::new(&t.0)).unwrap().file_id_unique);
     }
 
     // verifies: NFR-401
@@ -1306,6 +1353,125 @@ true
             e.detail,
             Some(FsErrorDetail::Hardlink { nlink: 2 })
         ));
+    }
+
+    // ---- 置換の後に事後の metadata(T) を取れないとき (05 §4.1 手順 7、Issue #637) ----
+    // 呼び出し点 `after_replace` (hooks::on_point) で T を消すか、親のディレクトリの検索の権限を外して metadata を失敗させる。
+    // 既存の T の rename と新規ファイルの renameat2 は save_check の on_disk の試験 (Windows と Linux) が確かめる
+
+    /// `after_replace` で T を消す (事後の metadata(T) は `NotFound`)。
+    fn remove_after_replace(a: &Path) {
+        let a = a.to_path_buf();
+        hooks::on_point("after_replace", move || {
+            fs::remove_file(&a).expect("T を消す");
+        });
+    }
+
+    #[test]
+    fn 退路の_link_で作った後に事後の_metadata_を取れなくても成功のまま警告しフラグを消す() {
+        let t = Tmp::new("postmeta-link");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = hooks::inject_errno("rename_noreplace", libc::ENOSYS);
+        remove_after_replace(&a);
+        let r = save(&ufs, &a, b"one\n", Expect::Absent).expect("失敗にしない");
+        assert_eq!(r.method, SaveMethod::NewFile);
+        assert_eq!(r.warnings, vec![SaveWarning::ChangedAfterSave]);
+        assert_eq!(r.new_stamp.len, 4, "自分の書いた長さ");
+        assert!(r.new_stamp.file_id.is_some(), "控えた識別");
+        assert!(!a.exists());
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_files(&t), 0, "保存中フラグを消す");
+    }
+
+    // 退路の link の後に一時ファイルを消せなかったときは、事後の metadata を取れなくても、フラグを残す規則 (SAF-40) のまま
+    #[test]
+    fn 退路で一時ファイルも事後の_metadata_も失敗すれば両方を警告しフラグを残す() {
+        let t = Tmp::new("postmeta-link-unlink");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g1 = hooks::inject_errno("rename_noreplace", libc::ENOSYS);
+        let _g2 = hooks::inject_errno("unlink_after_link", libc::EIO);
+        remove_after_replace(&a);
+        let r = save(&ufs, &a, b"one\n", Expect::Absent).expect("失敗にしない");
+        let tmp = leftovers_outside_state(&t)
+            .into_iter()
+            .find(|n| n.contains(".eve-tmp-"))
+            .expect("一時ファイルが残る");
+        assert_eq!(
+            r.warnings,
+            vec![
+                SaveWarning::TempNotRemoved {
+                    path: FsPath::new(t.p(&tmp))
+                },
+                SaveWarning::ChangedAfterSave
+            ]
+        );
+        assert_eq!(flag_files(&t), 1, "フラグは残る");
+    }
+
+    /// 落とすと (パニックでも) ディレクトリの権限を `0o755` に戻す (作業ディレクトリを消せるように)。
+    struct RestoreMode(PathBuf);
+
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = fs::set_permissions(&self.0, fs::Permissions::from_mode(0o755));
+        }
+    }
+
+    // 権限で取れない (EACCES): 置換の後に親のディレクトリの検索の権限を外す。root は外しても取れるので確かめない
+    #[test]
+    fn 置換の後に事後の_metadata_が_eacces_でも成功のまま警告しフラグを消す() {
+        if euid() == 0 {
+            return; // root は検索の権限に縛られない
+        }
+        let t = Tmp::new("postmeta-eacces");
+        let ufs = with_state(&t);
+        let sub = t.p("sub");
+        fs::create_dir(&sub).unwrap();
+        let _restore = RestoreMode(sub.clone());
+        let a = sub.join("a.txt");
+        fs::write(&a, b"old\n").unwrap();
+        let expect = stamp_of(&ufs, &a);
+        let blocked = std::rc::Rc::new(std::cell::Cell::new(false));
+        {
+            let (a, sub, blocked) = (a.clone(), sub.clone(), std::rc::Rc::clone(&blocked));
+            hooks::on_point("after_replace", move || {
+                fs::set_permissions(&sub, fs::Permissions::from_mode(0o600)).unwrap();
+                blocked
+                    .set(fs::metadata(&a).is_err_and(|e| e.raw_os_error() == Some(libc::EACCES)));
+            });
+        }
+        let r = save(&ufs, &a, b"new\n", expect);
+        fs::set_permissions(&sub, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(
+            blocked.get(),
+            "割り込みで事後の metadata が EACCES になっていない"
+        );
+        let r = r.expect("失敗にしない");
+        assert_eq!(r.method, SaveMethod::Atomic);
+        assert_eq!(r.warnings, vec![SaveWarning::ChangedAfterSave]);
+        assert_eq!(r.new_stamp.len, 4, "自分の書いた長さ");
+        // 識別も更新時刻も控えられたので、控えた値はディスクの値と同じ (Port の照合 (mtime, len, FileId) が合い、
+        // 被せられていなければ次の保存は通る)。控えられなかった更新時刻の最小値 (照合で必ず止まる) は save_check の単体試験
+        let disk = FileStamp::from_meta(&ufs.metadata(&FsPath::new(a.clone())).unwrap(), None);
+        assert_eq!(r.new_stamp, disk, "控えた値はディスクの値と同じ");
+        assert_eq!(fs::read(&a).unwrap(), b"new\n");
+        assert_eq!(flag_files(&t), 0, "保存中フラグを消す");
+        assert!(
+            fs::read_dir(&sub)
+                .unwrap()
+                .flatten()
+                .all(|e| !e.file_name().to_string_lossy().contains(".eve-")),
+            "一時ファイルを残さない"
+        );
+        // (i) 同じ長さの別の内容をパスで被せる (rename で置き換える): 識別が変わるので、次の保存は照合で Conflict
+        let other = sub.join("other");
+        fs::write(&other, b"them").unwrap();
+        fs::rename(&other, &a).unwrap();
+        let e = save(&ufs, &a, b"next", Expect::Stamp(r.new_stamp)).unwrap_err();
+        assert!(matches!(e.kind, FsErrorKind::Conflict { .. }), "{e:?}");
+        assert_eq!(fs::read(&a).unwrap(), b"them", "他者の内容が残る");
     }
 
     // 05 §4.1 手順 6・§4.3: ディレクトリの fsync の失敗は (置換の後なので) 警告にする

@@ -31,6 +31,9 @@ pub fn hidden(id: &str) -> bool {
                 | ids::UI_LIST_PAGE_DOWN
                 | ids::UI_LIST_PAGE_UP
                 | ids::UI_DIALOG_CHOOSE
+                // 入力欄の履歴 (パレットから選ぶとフォーカスがパレットに移り、効く欄が無い。07 §11.6)
+                | ids::UI_HISTORY_PREV
+                | ids::UI_HISTORY_NEXT
         )
 }
 
@@ -121,6 +124,10 @@ pub(crate) struct PaletteState {
     pub buffers: bool,
     /// 設定の診断の一覧 (`config.show_diagnostics`、07 §4.3)。パレットと同じリスト部品で、候補が診断になる。
     pub diagnostics: bool,
+    /// 設定の値と由来の一覧 (`config.show`、07 §3.5)。パレットと同じリスト部品で、候補が公開キーになる。
+    pub settings: bool,
+    /// 言語の一覧 (`lang.set` の引数を尋ねる、07 §9.6 の LANG-8)。候補は `auto` と言語。
+    pub languages: bool,
 }
 
 struct Hit {
@@ -405,6 +412,7 @@ impl EditorState {
                 "doc.has_path" => Some("no_path"),
                 "doc.dirty" => Some("no_changes"),
                 "selection.empty" => Some("no_selection"),
+                "pane.split" => Some("single_pane"),
                 _ => None,
             })
             .unwrap_or("unavailable");
@@ -422,6 +430,8 @@ impl EditorState {
         match p.stage {
             _ if p.buffers => self.buffer_hits(&p.text).len(),
             _ if p.diagnostics => self.config_diagnostic_hits(&p.text).len(),
+            _ if p.settings => self.config_show_hits(&p.text).len(),
+            _ if p.languages => self.lang_set_hits(&p.text).len(),
             Some(def) => self.arg_hits(def, &p.text).len(),
             None => self.palette_hits(&p.text).len(),
         }
@@ -483,6 +493,12 @@ impl EditorState {
         }
         if p.diagnostics {
             return self.config_diagnostics_confirm();
+        }
+        if p.settings {
+            return self.config_show_confirm();
+        }
+        if p.languages {
+            return self.lang_set_confirm();
         }
         if let Some(def) = p.stage {
             // 引数の値を選んだ: パレットを閉じて、その値でコマンドを実行する
@@ -592,6 +608,12 @@ impl EditorState {
         }
         if p.diagnostics {
             return self.config_diagnostics_model(p);
+        }
+        if p.settings {
+            return self.config_show_model(p);
+        }
+        if p.languages {
+            return self.lang_set_model(p);
         }
         if let Some(def) = p.stage {
             return self.arg_model(p, def);

@@ -20,7 +20,7 @@ mod word;
 
 pub use changeset::{
     Bias, ChangeSet, ChangeSetError, ComposeError, Edit, EditError, InsertText, Op, OverlapKind,
-    RangeMap,
+    RangeMap, map_sorted_steps,
 };
 pub use cluster::first_grapheme_len;
 pub use grapheme::{
@@ -28,7 +28,7 @@ pub use grapheme::{
     prev_grapheme_boundary, snap_to_grapheme, snap_to_nearest_grapheme,
 };
 pub use join::{GRAPHEME_JOIN_UNICODE_VERSION, may_join_grapheme};
-pub use selection::{MapPolicy, Range, Selection};
+pub use selection::{MAX_CURSORS, MapPolicy, Range, Selection};
 pub use text::{Chunks, Snapshot, Text, TextBuilder, TextRead};
 pub use types::{ByteOff, ByteRange, CharIdx, LineEnding, LineIdx, Pos, Utf16Off};
 pub use width::{
@@ -38,5 +38,5 @@ pub use width::{
 };
 pub use word::{
     ScriptClass, classify_grapheme, next_word_stop, next_word_stop_near, prev_word_stop,
-    prev_word_stop_near, word_boundaries,
+    prev_word_stop_near, unit_at, unit_before, word_at, word_boundaries,
 };

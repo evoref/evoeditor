@@ -4,13 +4,14 @@
 use eve_view::{DocumentId, MessageLevel, ViewId};
 
 use crate::document::Document;
-use crate::io::fs::{Expect, FsError, FsErrorDetail, FsErrorKind};
+use crate::editor::window::PaneRef;
+use crate::io::fs::Expect;
 use crate::io::fspath::FsPath;
 use crate::io::io_jobs::OpenOptions;
-use crate::jobs::{ConfirmAsk, JobError, JobKind, JobResult, SaveStrategy};
+use crate::jobs::{ConfirmAsk, JobKind, JobResult, SaveStrategy};
 use crate::ui_model::keys;
 
-use super::file::*;
+use super::error_keys::{open_failure, reason_label};
 use super::pending::*;
 use super::save::*;
 use crate::command::CommandResult;
@@ -25,6 +26,19 @@ pub(crate) enum OpenKind {
     Reopen,
     /// 再読込: `Origin::Reload` の Transaction で適用する (Undo できる)。
     Reload,
+    /// ファイル監視からの再読込 (03 §9.5.1 の WATCH-6): `Reload` と同じく適用し、開く前の確認が要る内容・失敗・取消しでは
+    /// 確認を出さずに外部変更の印にする。
+    WatchReload,
+}
+
+/// `file.open` の読込を始めた時点のフォーカスのペインと、そこに出ていた文書 (切り替え元。03 §9.8、§9.9 の PANE-8 (b))。
+/// 読込の完了・先行表示での切り替えと、失敗・取消しで開く前の文書へ戻すのは、このペインだけで行う。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct OpenFrom {
+    /// 開いた時点のフォーカスのペイン。
+    pub pane: PaneRef,
+    /// そのペインに出ていた文書。
+    pub doc: DocumentId,
 }
 
 /// 開くときの確認 (`ui.confirm.open.*`、03 §9.2) に答えるための材料。読込中の文書 (Loading) は確認の間も残す。
@@ -33,7 +47,7 @@ pub(crate) struct OpenAsk {
     pub doc: DocumentId,
     pub view: ViewId,
     pub path: FsPath,
-    pub replace: Option<DocumentId>,
+    pub replace: Option<OpenFrom>,
     pub opts: OpenOptions,
     pub ask: ConfirmAsk,
     /// 用途 (開き直し・再読込は同じ文書の中身を差し替える)。
@@ -225,7 +239,7 @@ impl EditorState {
         doc_id: DocumentId,
         view: ViewId,
         path: FsPath,
-        replace: Option<DocumentId>,
+        replace: Option<OpenFrom>,
         opts: OpenOptions,
         kind: OpenKind,
         r: JobResult,
@@ -239,7 +253,7 @@ impl EditorState {
                 text,
                 format,
                 preserved,
-                meta: _,
+                meta,
                 stamp,
                 changed_during_load,
                 detected,
@@ -266,6 +280,9 @@ impl EditorState {
                     self.snap_views_after_partial(doc_id);
                 }
                 self.io.partial_end_noted.remove(&doc_id);
+                // 開いた: 文書のディレクトリを監視する (03 §9.5.1 の WATCH-1。ネットワークの FS は頼まずに縮退する)
+                self.watch_note_fs(doc_id, meta.fs_kind);
+                self.watch_sync_doc(doc_id);
                 if long_lines > 0 {
                     self.message(
                         MessageLevel::Info,
@@ -304,6 +321,11 @@ impl EditorState {
                 if let Some(is) = &interrupted_save {
                     self.show_interrupted(&path, is);
                 }
+                // `.editorconfig` はジョブで読む。届くまでは (5) を除いた値で表示・編集する (07 §10.3 の EC-1、§3.6 の LAYER-3)
+                self.start_editorconfig_read(
+                    doc_id,
+                    crate::io::editorconfig::EditorConfigTrigger::Open,
+                );
                 self.complete_open(doc_id, view, replace);
             }
             JobResult::NewFile {
@@ -314,7 +336,15 @@ impl EditorState {
                 // 存在しないパス: 空の新規文書 (dirty ではない)。保存すると作成する
                 let mut d = self.blank_document();
                 d.path = Some(path.clone());
+                // パスが決まったので、新しいファイルの形をその文書ごとの値で決め直す (07 §3.6 の LAYER-4)
+                self.set_new_file_format(&mut d);
                 self.put_document(doc_id, d);
+                // フォルダがあれば監視する (無いフォルダは、保存で作られた後に張る。03 §9.5.1 の WATCH-1)
+                if parent_missing.is_some() {
+                    self.watch_note_no_parent(doc_id);
+                } else {
+                    self.watch_sync_doc(doc_id);
+                }
                 let key = if parent_missing.is_some() {
                     keys::MSG_OPEN_PARENT_MISSING
                 } else {
@@ -336,6 +366,11 @@ impl EditorState {
                 if let Some(is) = &interrupted_save {
                     self.show_interrupted(&path, is);
                 }
+                // 新しいファイルの改行と文字コードは、`.editorconfig` が届いたら決め直す (まだ編集していなければ、LAYER-4)
+                self.start_editorconfig_read(
+                    doc_id,
+                    crate::io::editorconfig::EditorConfigTrigger::Open,
+                );
                 self.complete_open(doc_id, view, replace);
             }
             // 確認が要る: 読込中の文書は残したまま確認を出し、回答で先頭から読み直す (03 §9.2)。先行表示の後なら先頭を
@@ -353,15 +388,38 @@ impl EditorState {
                 });
             }
             JobResult::Failed { err, .. } => {
-                let reason = reason_label(&err);
-                let (level, key) = match err {
-                    JobError::Cancelled => (MessageLevel::Info, keys::INFO_OPEN_CANCELLED),
-                    JobError::Fs(e) => (MessageLevel::Error, open_error_key(&e)),
-                    JobError::OutOfMemory { .. } => {
-                        (MessageLevel::Error, keys::MSG_OPEN_OUT_OF_MEMORY)
+                // 起動時のパスがディレクトリだった: 知らせはルートの検出の結果まで保留する (03 §12.7.1)
+                if self.hold_startup_dir(doc_id, &path, &err) {
+                    self.drop_failed_open(doc_id, replace);
+                    return;
+                }
+                // ファインダで選んだファイルが走査の後に消えた: 新規の文書にせず知らせる。リンク先の無いシンボリックリンクなら
+                // リンク先を示す (03 §12.7.4 の「開く」)
+                if opts.must_exist
+                    && let crate::jobs::JobError::Fs(e) = &err
+                    && e.kind == crate::io::fs::FsErrorKind::NotFound
+                {
+                    let shown = path.display();
+                    match &e.detail {
+                        Some(crate::io::fs::FsErrorDetail::DanglingLink { target }) => {
+                            let target = target.display();
+                            self.show_message(
+                                MessageLevel::Warn,
+                                keys::MSG_FINDER_DANGLING_LINK,
+                                &[("path", &shown), ("target", &target)],
+                            );
+                        }
+                        _ => self.show_message(
+                            MessageLevel::Warn,
+                            keys::MSG_FINDER_NOT_FOUND,
+                            &[("path", &shown)],
+                        ),
                     }
-                    _ => (MessageLevel::Error, keys::MSG_OPEN_FAILED),
-                };
+                    self.drop_failed_open(doc_id, replace);
+                    return;
+                }
+                let reason = reason_label(&err);
+                let (level, key) = open_failure(&err);
                 self.open_failed(doc_id, replace, level, key, &path, &reason);
             }
             _ => {}
@@ -484,12 +542,14 @@ impl EditorState {
 
     /// 確認の回答の後、同じ読込中の文書へ `opts` で先頭から読み直すジョブを投入する。
     pub(crate) fn respawn_open(&mut self, ask: OpenAsk, opts: OpenOptions) -> CommandResult {
+        let known_ids = self.known_file_ids(Some(ask.doc));
         let job = self.jobs.spawn(
             Some(ask.doc),
             eve_view::Revision::INITIAL,
             JobKind::Open {
                 path: ask.path.clone(),
                 opts,
+                known_ids,
             },
         );
         self.io.pending.insert(
@@ -534,7 +594,7 @@ impl EditorState {
         &mut self,
         doc: DocumentId,
         view: ViewId,
-        replace: Option<DocumentId>,
+        replace: Option<OpenFrom>,
     ) {
         // 読込の間に別の文書へ切り替えていなければ、新しいバッファへ切り替える (03 §9.8)。何も入力していない無題の
         // バッファは、開いたファイルで置き換える (何も失わない。起動直後の Ctrl+O で空のバッファが残らない)。先行表示で
@@ -544,13 +604,15 @@ impl EditorState {
         if let Some((line, col)) = self.io.open_jumps.remove(&doc) {
             self.jump_to_line_col(view, doc, line, col);
         }
+        // 横断検索の結果から開いた: 開いた時点のペインにまだ出ていれば一致の位置へ移る (03 §12.7.5 の「ジャンプ」)
+        self.finish_ws_jump(doc);
         self.mark_snapshot_update(doc);
     }
 
     pub(crate) fn open_failed(
         &mut self,
         doc: DocumentId,
-        replace: Option<DocumentId>,
+        replace: Option<OpenFrom>,
         level: MessageLevel,
         key: &str,
         path: &FsPath,
@@ -562,11 +624,13 @@ impl EditorState {
 
     /// 読込に失敗した文書を閉じる (メッセージは呼び側が出す)。表示中なら §9.8 の順で別の文書を表示する。標準入力の読込の
     /// 失敗 (パニック、03 §9.2.2) も同じ経路。
-    pub(crate) fn drop_failed_open(&mut self, doc: DocumentId, replace: Option<DocumentId>) {
+    pub(crate) fn drop_failed_open(&mut self, doc: DocumentId, replace: Option<OpenFrom>) {
         // 先頭も捨てる (03 §9.2.1 の「失敗・取消し・閉じる」。文書ごと閉じる)
         self.forget_partial_state(doc);
-        if self.active_document() == Some(doc) || self.focused_window().is_none() {
+        // どれかのペインが表示している (フォーカスの無いペインでも。03 §9.9 の PANE-8)
+        if !self.panes_showing(doc).is_empty() || self.focused_window().is_none() {
             self.io.open_jumps.remove(&doc);
+            self.io.ws_jumps.remove(&doc);
             // オーバーレイ・検索バーの間は、表示を移さずに先頭だけを捨てて待つ (閉じた後に移す。03 §9.2.1 の「失敗・
             // 取消し・閉じる」。パレットで選んだコマンドが、開いたときと別の文書に効かないため)
             if self.focused_window().is_some() && self.auto_switch_blocked() {
@@ -581,19 +645,24 @@ impl EditorState {
     }
 
     /// 表示中の文書の読込に失敗 (起動時の文書、または読込中に切り替えて表示していた足したバッファ): 失敗した文書は閉じ、
-    /// 開く前の文書 (残っていれば)・ほかの文書・無題の文書の順で表示する (再試行できる、03 §9.2 の「失敗」・§9.8)。
-    /// 表示を移さずに閉じると、Window が消えた View を指したままになる (`fuzz_editor` で見つけた)。ほかの読込の切り替え元は
-    /// 書き換えない (戻した先を基準に表示を奪わない側に倒す、03 §9.8 の「切り替え元の書き換え」)。表示していなければ
-    /// 閉じるだけ (保留の間に利用者が表示を移したとき)。
-    pub(crate) fn leave_failed_open(&mut self, doc: DocumentId, replace: Option<DocumentId>) {
-        if self.focused_window().is_some() && self.active_document() != Some(doc) {
-            self.close_document(doc);
-            return;
-        }
-        let others = replace
+    /// 開いた時点のペイン (切り替え元の無い読込はフォーカスのペイン) には、開く前の文書 (残っていれば)・開いた順で最初の
+    /// 文書・無題の文書の順で表示する (再試行できる、03 §9.2 の「失敗」・§9.8)。戻すのはそのペインだけで、ほかに表示して
+    /// いるペインは閉じる文書と同じ規則 (PANE-9) で次の文書を出す (03 §9.9 の PANE-8 (b))。表示を移さずに閉じると、
+    /// ペインが消えた View を指したままになる (`fuzz_editor` で見つけた)。ほかの読込の切り替え元は書き換えない (戻した先を
+    /// 基準に表示を奪わない側に倒す、03 §9.8 の「切り替え元の書き換え」)。表示していなければ閉じるだけ (保留の間に利用者が
+    /// 表示を移したとき)。
+    pub(crate) fn leave_failed_open(&mut self, doc: DocumentId, replace: Option<OpenFrom>) {
+        let back = replace
+            .map(|r| r.doc)
             .filter(|r| *r != doc && self.docs.documents.contains_key(r))
             .or_else(|| self.docs.documents.keys().copied().find(|d| *d != doc));
-        match others {
+        if self.focused_window().is_some() {
+            let pane = replace.map(|r| r.pane).or_else(|| self.focused_pane());
+            self.close_shown_document(doc, pane.zip(back));
+            return;
+        }
+        // Window がまだ無い (起動時の文書の読込に失敗した)
+        match back {
             Some(next) => {
                 self.activate_document(next);
                 self.close_document(doc);
@@ -620,16 +689,5 @@ pub(crate) fn human_size(n: u64) -> String {
         format!("{n} B")
     } else {
         format!("{v:.1} {}", UNITS[u])
-    }
-}
-
-/// 開く失敗の `MessageKey` (04 §15.2)。
-pub(crate) fn open_error_key(e: &FsError) -> &'static str {
-    match (&e.kind, &e.detail) {
-        (FsErrorKind::PermissionDenied, _) => keys::MSG_OPEN_PERMISSION_DENIED,
-        (FsErrorKind::Busy, _) => keys::MSG_OPEN_BUSY,
-        (_, Some(FsErrorDetail::NotAFile)) => keys::MSG_OPEN_NOT_A_FILE,
-        (_, Some(FsErrorDetail::ReservedName)) => keys::MSG_OPEN_RESERVED_NAME,
-        _ => keys::MSG_OPEN_FAILED,
     }
 }

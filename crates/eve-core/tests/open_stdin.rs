@@ -50,7 +50,7 @@ fn run_stdin_with(
         kind: JobKind::OpenStdin { opts },
     };
     let mut out = Vec::new();
-    run_job(&req, &p, cancel, &mut |r| out.push(r));
+    assert!(run_job(req, &p, cancel, &mut |r| out.push(r)).is_done());
     let last = out.pop().expect("終端の結果");
     let JobResult::StdinDone {
         text,
@@ -109,10 +109,11 @@ fn open_as_file(bytes: &[u8], opts: OpenOptions) -> Done {
                 read_only_requested: true,
                 ..opts
             },
+            known_ids: Vec::new(),
         },
     };
     let mut out = Vec::new();
-    run_job(&req, &p, &CancelToken::new(), &mut |r| out.push(r));
+    assert!(run_job(req, &p, &CancelToken::new(), &mut |r| out.push(r)).is_done());
     let Some(JobResult::Complete {
         text,
         format,
@@ -624,7 +625,10 @@ fn harness(fake: &FakeStdin) -> Harness {
         .defer_start()
         .stdin(Arc::new(fake.clone()))
         .build();
-    let doc = h.editor.state_mut().open_stdin(OpenOptions::default());
+    let doc = h
+        .editor
+        .state_mut()
+        .open_stdin(OpenOptions::default(), eve_core::StdinKind::Stream);
     h.started();
     assert_eq!(h.editor.state().active_document(), Some(doc));
     h
@@ -736,7 +740,7 @@ fn 一バイト以上読んで取り消した読込の_stdin_done_を採用す�
             },
         };
         let mut out = Vec::new();
-        run_job(&req, &p, &cancel, &mut |r| out.push(r));
+        assert!(run_job(req, &p, &cancel, &mut |r| out.push(r)).is_done());
         ((), out)
     };
     let last = out.pop().expect("終端");
@@ -798,6 +802,7 @@ fn 読み込んだだけの印はどの_origin_の編集でも_redo_でも外れ
     let pristine = Some(StdinDoc {
         bytes_read: 3,
         pristine: true,
+        replayable: false,
     });
     // 駆動 API の Ai / External は、まだ `Origin` に無い (その版で足す)。どの `Origin` でも外れることを、今ある種類で確かめる
     let origins = [

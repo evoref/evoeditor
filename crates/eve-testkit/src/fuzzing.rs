@@ -7,6 +7,7 @@
 //! - Span の文字列に制御文字 (`\x00..\x1f`・`\x7f`・`\u{80}..\u{9f}`) が無い (NFR-503 の無害化)
 //! - 主カーソルの位置が文書の長さ以下で、char の境界にある
 //! - 文書の Revision が単調に増える (同じ文書で減らない)
+//! - 文書・ペイン・View の関係 (docs/03 §9.9 の PANE-1。`EditorState::check_panes`)
 //! - 不正バイトを含む文書の編集 (docs/03 §8.3.1、v0.4 の M23) の不変条件:
 //!   (a) `escape_encoding` は `None` か `Some(encoding)` (`Some` なら `pua_escape == Enabled` で状態付きでない)、
 //!   (b) 解除の記録があるバイトの文書に `InvalidBytes` の理由が付いていない、
@@ -103,6 +104,59 @@ fn is_control(c: char) -> bool {
 }
 
 fn check_frame(f: &Frame, step: usize) {
+    // 複数ペインの Frame の不変条件 (03 §9.9 の PANE-10): Window のフォーカスのペイン (`active`) はちょうど 1 つ。
+    // 見出しはペインが 2 つ以上のときだけ全ペインにある (縮退表示ではフォーカスのペインだけで見出しが無い)。ペインが 1 つなら
+    // 区切りは無い。見出しと区切りの矩形は編集面 (`Frame.size`) の中
+    let active = f.panes.iter().filter(|p| p.active).count();
+    assert_eq!(active, 1, "step {step}: active のペインが {active} 個");
+    let split = f.panes.len() >= 2;
+    for p in &f.panes {
+        assert_eq!(
+            p.bar.is_some(),
+            split,
+            "step {step}: ペイン {} 個で {:?} の見出しが {:?}",
+            f.panes.len(),
+            p.view,
+            p.bar.as_ref().map(|b| b.rect)
+        );
+    }
+    if !split {
+        assert_eq!(
+            f.dividers,
+            Vec::new(),
+            "step {step}: ペインが 1 つなのに区切りがある"
+        );
+    }
+    // タブライン (FR-510、03 §9.9 の PANE-12): タブは 1 つ以上で、アクティブはその中。タブの文書は重ならない
+    if let Some(t) = &f.tab_line {
+        assert!(!t.tabs.is_empty(), "step {step}: タブの無いタブライン");
+        if let Some(a) = t.active {
+            assert!(a < t.tabs.len(), "step {step}: アクティブ {a} がタブの外");
+        }
+        let mut docs: Vec<DocumentId> = t.tabs.iter().map(|x| x.doc).collect();
+        docs.dedup();
+        assert_eq!(docs.len(), t.tabs.len(), "step {step}: タブの文書が重なる");
+        assert!(
+            t.tabs.windows(2).all(|w| w[0].doc < w[1].doc),
+            "step {step}: タブが開いた順でない"
+        );
+    }
+    let inside = |r: &eve_view::CellRect| {
+        u32::from(r.col) + u32::from(r.cols) <= u32::from(f.size.cols)
+            && u32::from(r.row) + u32::from(r.rows) <= u32::from(f.size.rows)
+    };
+    for r in f
+        .panes
+        .iter()
+        .filter_map(|p| p.bar.as_ref().map(|b| b.rect))
+        .chain(f.dividers.iter().map(|d| d.rect))
+    {
+        assert!(
+            inside(&r),
+            "step {step}: 見出し・区切りの {r:?} が編集面 {:?} の外に出る",
+            f.size
+        );
+    }
     for p in &f.panes {
         for (r, row) in p.rows.iter().enumerate() {
             let w: u32 = row
@@ -127,6 +181,63 @@ fn check_frame(f: &Frame, step: usize) {
     }
 }
 
+/// 各ペインの先頭の行は View の先頭の論理行で、折り返しの表示行の番号 (`wrap_idx`) はその行の表示行の数より小さい
+/// (03 §14.3.1。折り返し幅が変わった後に戻し忘れると、先頭の論理行を飛ばして描く)。
+fn check_wrap_top(h: &Harness, f: &Frame, step: usize) {
+    use eve_text::TextRead;
+    let st = h.editor.state();
+    for p in &f.panes {
+        let Some(eve_view::RowSource::Line { line, wrap_idx }) = p.rows.first().map(|r| r.source)
+        else {
+            continue;
+        };
+        let Some(v) = st.view(p.view) else {
+            continue;
+        };
+        let Some(d) = st.document(v.doc) else {
+            continue;
+        };
+        let top = d.text().byte_to_line(v.scroll.top).0;
+        assert_eq!(
+            usize::try_from(line).unwrap_or(usize::MAX),
+            top,
+            "step {step}: {:?} の先頭の行が先頭の論理行でない (wrap_idx {} が表示行の数を超えた)",
+            p.view,
+            v.scroll.wrap_idx
+        );
+        if wrap_idx > 0 {
+            assert_eq!(
+                wrap_idx, v.scroll.wrap_idx,
+                "step {step}: {:?} の先頭の表示行の番号",
+                p.view
+            );
+        }
+    }
+}
+
+/// タブラインの不変条件 (03 §9.9 の PANE-12): タブラインがあれば、アクティブは `Some` でフォーカスのペインの文書と一致し、
+/// 編集面は 3 行以上残る (PANE-12 (b))。
+fn check_tab_line(h: &Harness, f: &Frame, step: usize) {
+    let Some(t) = &f.tab_line else {
+        return;
+    };
+    let Some(a) = t.active else {
+        panic!("step {step}: タブラインのアクティブが無い");
+    };
+    let focus = f.panes.iter().find(|p| p.active).map(|p| p.view);
+    let doc = focus.and_then(|v| h.editor.state().view(v)).map(|v| v.doc);
+    assert_eq!(
+        t.tabs.get(a).map(|x| x.doc),
+        doc,
+        "step {step}: アクティブなタブがフォーカスのペインの文書でない"
+    );
+    assert!(
+        f.size.rows >= 3,
+        "step {step}: タブラインを出して編集面が {} 行",
+        f.size.rows
+    );
+}
+
 fn check_state(h: &Harness, revs: &mut BTreeMap<DocumentId, u64>, step: usize) {
     let st = h.editor.state();
     if let Ok(Answer::Documents(docs)) = h.query(&Query::Documents) {
@@ -138,6 +249,57 @@ fn check_state(h: &Harness, revs: &mut BTreeMap<DocumentId, u64>, step: usize) {
                 "step {step}: {:?} の Revision が {prev} → {r} に減った",
                 d.doc
             );
+        }
+    }
+    // 文書・ペイン・View の関係 (docs/03 §9.9 の PANE-1)
+    if let Err(e) = st.check_panes() {
+        panic!("step {step}: ペインの不変条件に反する: {e}");
+    }
+    // 全 View (ペインの表示中の View・表に残っている View・ペインに属さない View) の全 Range の anchor / head が、文書の
+    // 範囲内で char の境界にあり、選択が正規化済み (09 §3.2 の「eve-core 複数ペイン」の (e))。ペインが表示中の View は
+    // 必ずある
+    if let Ok(Answer::Windows(ws)) = h.query(&Query::Windows) {
+        for v in ws.iter().flat_map(|w| w.views.iter()) {
+            assert!(
+                st.view(*v).is_some_and(|x| st.document(x.doc).is_some()),
+                "step {step}: ペインの View {v:?} か、その文書が無い"
+            );
+        }
+    }
+    if let Ok(Answer::Documents(docs)) = h.query(&Query::Documents) {
+        use eve_text::TextRead as _;
+        for info in docs {
+            let Some(d) = st.document(info.doc) else {
+                continue;
+            };
+            let t = d.text();
+            for v in &info.views {
+                let Some(view) = st.view(*v) else {
+                    panic!("step {step}: {:?} の View {v:?} が無い", info.doc);
+                };
+                for r in view.selection.iter() {
+                    for p in [r.anchor, r.head] {
+                        assert!(
+                            p.0 <= t.len_bytes() && t.is_char_boundary(p),
+                            "step {step}: {v:?} の選択の端 {p:?} が文書 ({} バイト) の範囲・char の境界の外",
+                            t.len_bytes()
+                        );
+                    }
+                }
+                assert_eq!(
+                    view.selection.clone().normalized(t),
+                    view.selection,
+                    "step {step}: {v:?} の選択が正規化されていない"
+                );
+                // INV-S3 (docs/03 §4.5.1 の MCUR-6): Range の数は上限以下で、主は範囲内
+                assert!(
+                    view.selection.len() <= eve_text::MAX_CURSORS
+                        && view.selection.primary_index() < view.selection.len(),
+                    "step {step}: {v:?} の Range の数 {} / 主 {}",
+                    view.selection.len(),
+                    view.selection.primary_index()
+                );
+            }
         }
     }
     if let Some(w) = st.first_window()
@@ -510,15 +672,800 @@ fn command_with_args(b: &mut Bytes<'_>) -> (&'static str, Args) {
     }
 }
 
+/// ペインの操作を 1 つ (docs/03 §9.9、09 §3.2 の「eve-core 複数ペイン」)。分割を多めに選び、2 つ以上のペインに届かせる。
+fn pane_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    use eve_view::{Modifiers, MouseButton, MouseKind};
+    const CMDS: [&str; 12] = [
+        "pane.split_right",
+        "pane.split_down",
+        "pane.close",
+        "pane.focus_next",
+        "pane.focus_prev",
+        "pane.focus_left",
+        "pane.focus_right",
+        "pane.focus_up",
+        "pane.focus_down",
+        "pane.grow",
+        "pane.shrink",
+        "pane.equalize",
+    ];
+    let x = b.u8();
+    match x % 18 {
+        i @ 0..=11 => {
+            let id = CMDS[usize::from(i)];
+            let cells = b.u8();
+            if matches!(i, 9 | 10) && cells & 1 == 1 {
+                let n = i64::from(cells >> 1);
+                h.cmd_with(id, Args::new().with_int("cells", n));
+                format!("{id} cells {n}")
+            } else {
+                let docs = h.editor.state().documents_len();
+                h.cmd(id);
+                if id == "pane.close" {
+                    // ペインを閉じても文書の数は変わらない (09 §3.2 の「eve-core 複数ペイン」の (d))
+                    assert_eq!(
+                        h.editor.state().documents_len(),
+                        docs,
+                        "pane.close で文書の数が変わった"
+                    );
+                }
+                id.to_owned()
+            }
+        }
+        12 | 13 => {
+            let id = if x % 18 == 12 {
+                "pane.split_right"
+            } else {
+                "pane.split_down"
+            };
+            h.cmd(id);
+            id.to_owned()
+        }
+        14 | 15 => {
+            // 表示中の View の i 番目のペインを押す・ホイール (フォーカスの無いペインのクリック、ポインタの下のホイール)
+            let Ok(Answer::Windows(ws)) = h.query(&Query::Windows) else {
+                return "pane mouse (Window なし)".to_owned();
+            };
+            let views = ws.first().map(|w| w.views.clone()).unwrap_or_default();
+            if views.is_empty() {
+                return "pane mouse (ペインなし)".to_owned();
+            }
+            let v = views[usize::from(b.u8()) % views.len()];
+            let (r, c) = (i32::from(b.u8() % 30), i32::from(b.u8() % 60));
+            if x % 18 == 14 {
+                h.mouse_in(v, MouseKind::Down(MouseButton::Left), Modifiers::NONE, r, c);
+                h.mouse_in(v, MouseKind::Up(MouseButton::Left), Modifiers::NONE, r, c);
+                format!("pane click {v:?} {r},{c}")
+            } else {
+                h.mouse_in(v, MouseKind::WheelDown, Modifiers::NONE, r, c);
+                format!("pane wheel {v:?} {r},{c}")
+            }
+        }
+        16 => {
+            // 最小の前後 (左右 2 つは 41 列、上下 2 つは 8 行) の大きさ
+            let c = 38 + u16::from(b.u8() % 8);
+            let r = 5 + u16::from(b.u8() % 6);
+            h.resize(c, r);
+            format!("resize {c}x{r} (最小の前後)")
+        }
+        _ => {
+            let c = 60 + u16::from(b.u8() % 61);
+            let r = 16 + u16::from(b.u8() % 30);
+            h.resize(c, r);
+            format!("resize {c}x{r}")
+        }
+    }
+}
+
+/// カーソルを足すコマンドを 1 つ以上 (docs/03 §4.5.1、§4.7.1 の fuzz。v0.5 の M32 の段 3)。次の一致を足す・すべて選ぶ・上下に
+/// 足すを 1〜8 回実行し (ときどき検索のジョブを走らせる)、続けて `esc`・文字の入力・ジョブの実行のどれかをする。
+fn add_cursor_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const CMDS: [&str; 4] = [
+        "select.add_next_match",
+        "select.all_matches",
+        "select.add_cursor_above",
+        "select.add_cursor_below",
+    ];
+    let n = 1 + usize::from(b.u8() % 8);
+    let mut done = Vec::with_capacity(n);
+    for _ in 0..n {
+        let id = CMDS[usize::from(b.u8()) % CMDS.len()];
+        h.cmd(id);
+        done.push(id);
+        if b.u8() & 3 == 0 {
+            h.run_jobs();
+        }
+    }
+    let what = format!("add_cursor {done:?}");
+    match b.u8() % 4 {
+        0 => {
+            h.keys("escape");
+            format!("{what} + esc")
+        }
+        1 => {
+            let t = b.text(4);
+            h.text(&t);
+            format!("{what} + text {t:?}")
+        }
+        2 => {
+            h.run_jobs();
+            format!("{what} + run_jobs")
+        }
+        _ => what,
+    }
+}
+
+/// 対応括弧の操作 (docs/03 §5.7、§4.7.1 の fuzz。v0.5 の M32 の段 4)。半分は先に括弧を含む文字列を入力し、
+/// `cursor.goto_bracket` を 1〜4 回実行して Frame を作る (強調の経路)。移動は文書を変えない (Motion)。
+fn bracket_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const PIECES: [&str; 8] = ["(", ")", "「", "」", "[", "]", "a", "\n"];
+    let typed = if b.u8() & 1 == 0 {
+        let n = 1 + usize::from(b.u8() % 6);
+        let t: String = (0..n)
+            .map(|_| PIECES[usize::from(b.u8()) % PIECES.len()])
+            .collect();
+        h.text(&t);
+        Some(t)
+    } else {
+        None
+    };
+    let before = h.doc_text();
+    let n = 1 + b.u8() % 4;
+    for _ in 0..n {
+        h.cmd("cursor.goto_bracket");
+    }
+    assert_eq!(h.doc_text(), before, "cursor.goto_bracket は文書を変えない");
+    let _ = h.frame();
+    format!("bracket {typed:?} + goto_bracket ×{n}")
+}
+
+/// 全文書の (ID, Revision)。
+fn revisions(h: &Harness) -> Vec<(DocumentId, u64)> {
+    match h.query(&Query::Documents) {
+        Ok(Answer::Documents(docs)) => docs.iter().map(|d| (d.doc, d.revision.0)).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// ジャンプ履歴 (docs/03 §5.9 の JMP-1〜JMP-7、§15.9.1 と docs/09 §3.3 の `fuzz_editor`。v0.5 の M34 の段 8)。行へ移動・
+/// 文書の端・文書の切り替えを 0〜3 回して、`cursor.jump_back` / `cursor.jump_forward` を 1〜6 回実行する。戻る・進むは
+/// どの文書も変えない (Motion)。履歴の不変条件 (上限・今の位置・閉じた文書・位置が本文の範囲と書記素の境界) は、各操作の
+/// 後の `check_panes` が確かめる (編集・閉じる・再読込・分割などのほかの操作と混ざる)。
+fn jump_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    let moves = b.u8() % 4;
+    for _ in 0..moves {
+        match b.u8() % 4 {
+            0 => {
+                let line = 1 + i64::from(b.u8() % 40);
+                h.cmd_with("cursor.goto_line", Args::new().with_int("line", line));
+            }
+            1 => {
+                h.cmd("cursor.doc_end");
+            }
+            2 => {
+                h.cmd("cursor.doc_start");
+            }
+            _ => {
+                h.cmd("buffer.next");
+            }
+        }
+    }
+    let before = revisions(h);
+    let k = 1 + b.u8() % 6;
+    let mut dirs = String::new();
+    for _ in 0..k {
+        if b.u8() & 1 == 0 {
+            h.cmd("cursor.jump_back");
+            dirs.push('<');
+        } else {
+            h.cmd("cursor.jump_forward");
+            dirs.push('>');
+        }
+    }
+    assert_eq!(revisions(h), before, "戻る・進むは文書を変えない");
+    let _ = h.frame();
+    format!("jump moves {moves} {dirs}")
+}
+
+/// フォーカスのペインの View に 1〜8 個の Range (重なり・同じ位置・逆向き・文書の外を含む。置くときに正規化される) を置き、
+/// 置いた数を返す。View が無ければ `None`。
+fn place_ranges(h: &mut Harness, b: &mut Bytes<'_>) -> Option<usize> {
+    let st = h.editor.state();
+    let view = st.first_window().and_then(|w| st.window_view(w))?;
+    let len = st
+        .view(view)
+        .and_then(|v| st.document(v.doc))
+        .map_or(0, eve_core::Document::len_bytes);
+    let n = 1 + usize::from(b.u8() % 8);
+    // 文書の長さ + 2 までを選ぶ (外の位置は正規化で末尾に収まる)
+    let at = |b: &mut Bytes<'_>| {
+        eve_text::ByteOff(usize::from(u16::from_le_bytes([b.u8(), b.u8()])) % (len + 3))
+    };
+    let ranges: Vec<eve_text::Range> = (0..n)
+        .map(|_| {
+            let anchor = at(b);
+            let head = if b.u8() & 1 == 0 { anchor } else { at(b) };
+            eve_text::Range::new(anchor, head)
+        })
+        .collect();
+    let primary = usize::from(b.u8()) % n;
+    if let Some(sel) = eve_text::Selection::new(ranges, primary) {
+        h.set_selection(sel);
+    }
+    Some(n)
+}
+
+/// フォーカスのペインの View の Selection。
+fn focused_selection(h: &Harness) -> Option<eve_text::Selection> {
+    let st = h.editor.state();
+    let view = st.first_window().and_then(|w| st.window_view(w))?;
+    st.view(view).map(|v| v.selection.clone())
+}
+
+/// 選択の拡張 (docs/03 §5.7 の SEL-1〜SEL-7、§15.9.1 と docs/09 §3.3 の `fuzz_editor`。v0.5 の M34 の段 5)。フォーカスの
+/// ペインの View に 1〜8 個の Range を置き、`select.expand` を k 回 (1〜6)、`select.shrink` を k 回実行して、元の Selection に
+/// 戻ることを確かめる。半分は続けて `select.line` を 1〜2 回実行する。どれも文書を変えない (Motion)。
+fn select_expand_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    let Some(n) = place_ranges(h, b) else {
+        return "select_expand (View なし)".to_owned();
+    };
+    let before = h.doc_text();
+    let start = focused_selection(h);
+    let k = 1 + b.u8() % 6;
+    for _ in 0..k {
+        h.cmd("select.expand");
+    }
+    for _ in 0..k {
+        h.cmd("select.shrink");
+    }
+    assert_eq!(
+        focused_selection(h),
+        start,
+        "select.expand ×{k} と select.shrink ×{k} で元の Selection に戻る"
+    );
+    let lines = if b.u8() & 1 == 0 { 1 + b.u8() % 2 } else { 0 };
+    for _ in 0..lines {
+        h.cmd("select.line");
+    }
+    assert_eq!(h.doc_text(), before, "選択の拡張は文書を変えない");
+    let _ = h.frame();
+    format!("select_expand ranges {n} ×{k} line ×{lines}")
+}
+
+/// ダブル / トリプルクリック (docs/03 §5.8.2 の CLK-1〜CLK-7、§15.9.1 と docs/09 §3.3 の `fuzz_editor`。v0.5 の M34 の段 6)。
+/// 半分はフォーカスのペインの View に 1〜8 個の Range を置いてから、面の任意のセル (面の外を含む) を 2〜4 回続けて押し、
+/// 半分は最後の押下から単位のドラッグ (面の外へ出て自動スクロールの時間を進めることを含む) をして離す。文書を変えず、押下が
+/// 届いたとき (オーバーレイ・検索バーが無い) は Range が 1 つになることを確かめる。
+fn multi_click_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    use eve_view::{Modifiers, MouseButton, MouseKind};
+    let placed = if b.u8() & 1 == 0 {
+        place_ranges(h, b)
+    } else {
+        None
+    };
+    let before = h.doc_text();
+    let (r, c) = (i32::from(b.u8() % 40) - 4, i32::from(b.u8()));
+    let n = 2 + b.u8() % 3;
+    // 1 回目は時計を多重クリックの間隔より進めてから押す (`Harness::click`)
+    h.click(r, c);
+    for _ in 2..n {
+        h.mouse(MouseKind::Down(MouseButton::Left), Modifiers::NONE, r, c);
+        h.mouse(MouseKind::Up(MouseButton::Left), Modifiers::NONE, r, c);
+    }
+    h.mouse(MouseKind::Down(MouseButton::Left), Modifiers::NONE, r, c);
+    let reached = h.overlay().is_empty() && h.frame().search.is_none();
+    let mut what = format!("multi_click ranges {placed:?} {r},{c} ×{n}");
+    if b.u8() & 1 == 0 {
+        let (r1, c1) = (i32::from(b.u8() % 80) - 20, i32::from(b.u8()));
+        let ms = u64::from(b.u8() % 4) * 50;
+        h.mouse(MouseKind::Drag(MouseButton::Left), Modifiers::NONE, r1, c1);
+        h.advance_ms(ms);
+        h.mouse(MouseKind::Up(MouseButton::Left), Modifiers::NONE, r1, c1);
+        what.push_str(&format!(" drag {r1},{c1} +{ms}ms"));
+    } else {
+        h.mouse(MouseKind::Up(MouseButton::Left), Modifiers::NONE, r, c);
+    }
+    assert_eq!(
+        h.doc_text(),
+        before,
+        "ダブル / トリプルクリックは文書を変えない"
+    );
+    if reached {
+        let len = focused_selection(h).map_or(1, |s| s.len());
+        assert_eq!(len, 1, "どの回数の押下も Range を 1 つにする ({what})");
+    }
+    let _ = h.frame();
+    what
+}
+
+/// 矩形選択のモードで選択を伸ばすコマンド (docs/03 §4.8 の BOX-2)。
+const BOX_EXTENDS: [&str; 12] = [
+    "select.extend_left",
+    "select.extend_right",
+    "select.extend_up",
+    "select.extend_down",
+    "select.extend_word_left",
+    "select.extend_word_right",
+    "select.extend_home",
+    "select.extend_end",
+    "select.extend_page_up",
+    "select.extend_page_down",
+    "select.extend_to_doc_start",
+    "select.extend_to_doc_end",
+];
+
+/// フォーカスのペインの View の矩形 (docs/03 §4.8 の BOX-3) の検査: 矩形があれば、Range の数が矩形の行の数以下で、各 Range が
+/// 1 つの行の中にあり、その行は矩形の行の範囲にあって、同じ行に 2 つの Range が無い。
+fn check_box(h: &Harness, what: &str) {
+    use eve_text::TextRead;
+    let st = h.editor.state();
+    let Some(view) = st.first_window().and_then(|w| st.window_view(w)) else {
+        return;
+    };
+    let (Some((rows, _)), Some((top, bottom)), Some(v)) =
+        (st.box_size(view), st.box_lines(view), st.view(view))
+    else {
+        return;
+    };
+    let Some(d) = st.document(v.doc) else {
+        return;
+    };
+    let t = d.text();
+    assert!(
+        v.selection.len() <= rows,
+        "矩形の Range の数 {} が行の数 {rows} 以下 ({what})",
+        v.selection.len()
+    );
+    let mut prev: Option<usize> = None;
+    for r in v.selection.iter() {
+        let line = t.byte_to_line(r.start()).0;
+        assert_eq!(
+            line,
+            t.byte_to_line(r.end()).0,
+            "矩形の Range {r:?} は 1 つの行の中 ({what})"
+        );
+        assert!(
+            (top..=bottom).contains(&line),
+            "矩形の Range {r:?} の行 {line} は矩形の行 {top}〜{bottom} の中 ({what})"
+        );
+        assert!(
+            prev.is_none_or(|p| p < line),
+            "矩形の Range は行ごとに 1 つ ({what})"
+        );
+        prev = Some(line);
+    }
+}
+
+/// 矩形選択 (docs/03 §4.8 の BOX-1〜BOX-9、§15.9.1 と docs/09 §3.3 の `fuzz_editor`。v0.5 の M34 の段 7)。半分は 1〜8 個の
+/// Range を置いてから矩形選択のモードを入れ、選択を伸ばすコマンド (`count` 付きを含む)・面のセル (面の外を含む) のドラッグと
+/// 自動スクロール・`Shift` 付きのクリックを 1〜6 回混ぜる。編集の無い間は文書を変えず、矩形の検査 (`check_box`) を満たすことを
+/// 確かめる。半分は続けてコピーか切り取りと貼り付け・文字の入力・Undo のどれかをし、最後に `Esc` を 0〜3 回押す。
+fn box_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    use eve_view::{Modifiers, MouseButton, MouseKind};
+    let placed = if b.u8() & 1 == 0 {
+        place_ranges(h, b)
+    } else {
+        None
+    };
+    let st = h.editor.state();
+    let Some(view) = st.first_window().and_then(|w| st.window_view(w)) else {
+        return "box (View なし)".to_owned();
+    };
+    if !st.box_mode(view) {
+        h.cmd("select.toggle_box");
+    }
+    let before = h.doc_text();
+    let mut what = format!("box ranges {placed:?}");
+    for _ in 0..1 + b.u8() % 6 {
+        match b.u8() % 4 {
+            0 | 1 => {
+                let id = BOX_EXTENDS[usize::from(b.u8()) % BOX_EXTENDS.len()];
+                if b.u8() & 1 == 0 {
+                    h.cmd(id);
+                    what.push_str(&format!(" {id}"));
+                } else {
+                    let n = 1 + i64::from(b.u8() % 20);
+                    h.cmd_with(id, Args::new().with_int("count", n));
+                    what.push_str(&format!(" {id}×{n}"));
+                }
+            }
+            2 => {
+                let (r0, c0) = (i32::from(b.u8() % 40) - 4, i32::from(b.u8()));
+                let (r1, c1) = (i32::from(b.u8() % 80) - 20, i32::from(b.u8()));
+                let ms = u64::from(b.u8() % 4) * 50;
+                // 多重クリックに数えないよう、押す前に時計を間隔より進める
+                h.advance_ms(eve_core::DOUBLE_CLICK_MS.0 + 1);
+                h.mouse(MouseKind::Down(MouseButton::Left), Modifiers::NONE, r0, c0);
+                h.mouse(MouseKind::Drag(MouseButton::Left), Modifiers::NONE, r1, c1);
+                h.advance_ms(ms);
+                h.mouse(MouseKind::Up(MouseButton::Left), Modifiers::NONE, r1, c1);
+                what.push_str(&format!(" drag {r0},{c0} → {r1},{c1} +{ms}ms"));
+            }
+            _ => {
+                let (r, c) = (i32::from(b.u8() % 40) - 4, i32::from(b.u8()));
+                h.mouse(MouseKind::Down(MouseButton::Left), Modifiers::SHIFT, r, c);
+                h.mouse(MouseKind::Up(MouseButton::Left), Modifiers::SHIFT, r, c);
+                what.push_str(&format!(" shift+click {r},{c}"));
+            }
+        }
+        check_box(h, &what);
+    }
+    assert_eq!(h.doc_text(), before, "矩形の選択は文書を変えない ({what})");
+    if b.u8() & 1 == 0 {
+        match b.u8() % 4 {
+            0 | 1 => {
+                let cut = b.u8() & 1 == 0;
+                h.cmd(if cut {
+                    "clipboard.cut"
+                } else {
+                    "clipboard.copy"
+                });
+                // 貼り付ける前に矩形を動かす (高さが同じ・違う矩形)
+                if b.u8() & 1 == 0 {
+                    let id = BOX_EXTENDS[usize::from(b.u8()) % BOX_EXTENDS.len()];
+                    h.cmd(id);
+                }
+                let seen = h.effects().len();
+                h.cmd("edit.paste");
+                let token = h.effects()[seen..].iter().rev().find_map(|e| match e {
+                    eve_view::Effect::RequestClipboard { token, .. } => Some(*token),
+                    _ => None,
+                });
+                let t = (b.u8() & 1 == 0).then(|| b.text(24));
+                if let Some(token) = token {
+                    h.clipboard_content(token, t.as_deref());
+                }
+                what.push_str(&format!(" cut {cut} + edit.paste {t:?}"));
+            }
+            2 => {
+                let t = b.text(4);
+                h.text(&t);
+                what.push_str(&format!(" text {t:?}"));
+            }
+            _ => {
+                h.cmd("edit.undo");
+                what.push_str(" undo");
+            }
+        }
+        check_box(h, &what);
+    }
+    let esc = b.u8() % 4;
+    for _ in 0..esc {
+        h.keys("escape");
+    }
+    let _ = h.frame();
+    format!("{what} esc ×{esc}")
+}
+
+/// 行コメントの切替 (docs/03 §15.6、docs/09 §3.3 の `fuzz_editor`。v0.5 の M33 の段 3)。半分は先に文書の言語を記号のある言語
+/// (`#`・`//`・`;`) か `plain` に替え、フォーカスのペインの View に 1〜8 個の Range (重なり・同じ位置・逆向き・文書の外を
+/// 含む) を置いて `edit.toggle_comment` を 1〜2 回実行し、ときどき Undo する。
+fn toggle_comment_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const LANGS: [&str; 4] = ["python", "rust", "ini", "plain"];
+    let lang = (b.u8() & 1 == 0).then(|| LANGS[usize::from(b.u8()) % LANGS.len()]);
+    if let Some(l) = lang {
+        h.cmd_with("lang.set", Args::new().with_str("language", l));
+    }
+    let Some(n) = place_ranges(h, b) else {
+        return "toggle_comment (View なし)".to_owned();
+    };
+    let times = 1 + b.u8() % 2;
+    for _ in 0..times {
+        h.cmd("edit.toggle_comment");
+    }
+    let undo = b.u8().is_multiple_of(4);
+    if undo {
+        h.cmd("edit.undo");
+    }
+    let _ = h.frame();
+    format!("toggle_comment lang {lang:?} ranges {n} ×{times} undo {undo}")
+}
+
+/// テキスト変換のコマンド (docs/03 §15.8、docs/09 §3.3 の `fuzz_editor`。v0.5 の M34 の段 2)。フォーカスのペインの View に
+/// 1〜8 個の Range (重なり・同じ位置・逆向き・文書の外を含む) を置いて 5 つのうちの 1 つを実行し、半分は続けて文字を
+/// 入れ、ジョブを 1 周だけ走らせ、ときどき Undo する。fuzz の文書は 1 MiB に届かず、この crate は eve-core の `test-hooks`
+/// (上限を小さくする口) を使わない (workspace の build で配布物と同じ eve-core に feature が混ざるため) ので、ジョブの経路は
+/// 通らない (ジョブの経路は eve-core の `tests/text_transform.rs` で確かめる)。
+fn text_transform_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const IDS: [&str; 5] = [
+        "edit.transform_upper",
+        "edit.transform_lower",
+        "edit.sort_lines_ascending",
+        "edit.sort_lines_descending",
+        "edit.trim_trailing_whitespace",
+    ];
+    let st = h.editor.state();
+    let Some(view) = st.first_window().and_then(|w| st.window_view(w)) else {
+        return "text_transform (View なし)".to_owned();
+    };
+    let len = st
+        .view(view)
+        .and_then(|v| st.document(v.doc))
+        .map_or(0, eve_core::Document::len_bytes);
+    let n = 1 + usize::from(b.u8() % 8);
+    // 文書の長さ + 2 までを選ぶ (外の位置は正規化で末尾に収まる)
+    let at = |b: &mut Bytes<'_>| {
+        eve_text::ByteOff(usize::from(u16::from_le_bytes([b.u8(), b.u8()])) % (len + 3))
+    };
+    let ranges: Vec<eve_text::Range> = (0..n)
+        .map(|_| {
+            let anchor = at(b);
+            let head = if b.u8() & 1 == 0 { anchor } else { at(b) };
+            eve_text::Range::new(anchor, head)
+        })
+        .collect();
+    let primary = usize::from(b.u8()) % n;
+    if let Some(sel) = eve_text::Selection::new(ranges, primary) {
+        h.set_selection(sel);
+    }
+    let id = IDS[usize::from(b.u8()) % IDS.len()];
+    h.cmd(id);
+    let typed = b.u8() & 1 == 0;
+    if typed {
+        h.text("x ");
+    }
+    h.run_jobs_once();
+    let undo = b.u8().is_multiple_of(4);
+    if undo {
+        h.cmd("edit.undo");
+    }
+    let _ = h.frame();
+    format!("text_transform {id} ranges {n} typed {typed} undo {undo}")
+}
+
+/// 保存時の変換の設定を切り替えて保存する (docs/03 §9.3.1、§15.9.1 の fuzz。v0.5 の M34 の段 3)。2 つの設定
+/// (`editor.trim_trailing_whitespace_on_save`・`editor.insert_final_newline_on_save`) を引数で選んで設定に入れ、
+/// `file.save` してジョブを走らせ、ときどき Undo する。保存の検査 (d) は、変換を当てた本文 (バッファ) と書いたバイト列が
+/// 一致することを確かめる (変換はバッファにも当たる、§8.5)。
+#[allow(
+    clippy::disallowed_methods,
+    reason = "設定を差し替えるコマンドが無いので、testkit は EditorState に直接触れる (STR-B3)"
+)]
+fn save_transform_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    let x = b.u8();
+    let (trim, final_newline) = (x & 1 != 0, x & 2 != 0);
+    let config = eve_config::Config {
+        trim_trailing_whitespace_on_save: trim,
+        insert_final_newline_on_save: final_newline,
+        ..h.editor.state().config().clone()
+    };
+    h.editor.state_mut().set_config(config);
+    h.cmd("file.save");
+    h.run_jobs();
+    let undo = x & 4 != 0;
+    if undo {
+        h.cmd("edit.undo");
+    }
+    let _ = h.frame();
+    format!("save_transform trim {trim} final_newline {final_newline} undo {undo}")
+}
+
+/// 自動閉じを入れて文字を打つ (docs/03 §15.7 の APR-1〜APR-8、§15.9.1 の fuzz。v0.5 の M34 の段 4)。`editor.auto_pairs` を
+/// 真にし、半分は 1〜8 個の Range を置いてから、組の文字・英数字・空白・全角の文字を混ぜた 1〜4 書記素の `Text` を 1〜6 回
+/// 打ち、ときどき `edit.delete_backward` を挟む。打つ前に時計を結合の時間窓より進め、増えた Undo のノードの数だけ Undo すると
+/// 打つ前の本文に戻ることを確かめる (自動閉じの入力が、ノードを作らずに本文を変えない。APR-7)。
+#[allow(
+    clippy::disallowed_methods,
+    reason = "設定を差し替えるコマンドが無いので、testkit は EditorState に直接触れる (STR-B3)"
+)]
+fn auto_pairs_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const KEYS: [&str; 14] = [
+        "(", ")", "[", "]", "{", "}", "\"", "`", "a", "1", " ", "日", "（", "e\u{301}",
+    ];
+    if !h.editor.state().config().auto_pairs {
+        let config = eve_config::Config {
+            auto_pairs: true,
+            ..h.editor.state().config().clone()
+        };
+        h.editor.state_mut().set_config(config);
+    }
+    let ranges = if b.u8() & 1 == 0 {
+        place_ranges(h, b).unwrap_or(0)
+    } else {
+        0
+    };
+    let nodes = |h: &Harness| {
+        let st = h.editor.state();
+        st.active_document()
+            .and_then(|d| st.document(d))
+            .map_or(0, |d| d.history().undo_len())
+    };
+    h.advance_ms(5_000);
+    // 文字がオーバーレイ・検索バーの入力欄 (確認のアクセラレータを含む) へ行くときは、本文の検査をしない
+    let in_editor = |h: &mut Harness| h.overlay().is_empty() && h.frame().search.is_none();
+    let checked = in_editor(h);
+    let before = h.doc_text();
+    let base = nodes(h);
+    let mut typed = Vec::new();
+    for _ in 0..1 + b.u8() % 6 {
+        if b.u8().is_multiple_of(5) {
+            h.keys("backspace");
+            typed.push("⌫".to_owned());
+            continue;
+        }
+        let s: String = (0..1 + b.u8() % 4)
+            .map(|_| KEYS[usize::from(b.u8()) % KEYS.len()])
+            .collect();
+        h.text(&s);
+        typed.push(s);
+    }
+    let added = nodes(h).saturating_sub(base);
+    let undo = b.u8() & 1 == 0;
+    if undo && checked && in_editor(h) && nodes(h) >= base {
+        for _ in 0..added {
+            h.cmd("edit.undo");
+        }
+        assert_eq!(
+            h.doc_text(),
+            before,
+            "増えた Undo のノード ({added}) だけ戻すと、打つ前の本文に戻る: {typed:?}"
+        );
+    }
+    let _ = h.frame();
+    format!("auto_pairs ranges {ranges} typed {typed:?} nodes +{added} undo {undo}")
+}
+
+/// 複数カーソルの操作を 1 つ (docs/03 §4.5、§4.7.1 の fuzz。v0.5 の M32 の段 2)。フォーカスのペインの View に 1〜8 個の
+/// Range (重なり・同じ位置・逆向き・文書の外を含む。置くときに正規化される) を置き、半分は続けて既存の編集・クリップボード・
+/// 行のコマンドを 1 つ実行する (カーソルを足すコマンドは `cmd` の一覧の外の操作 26 で選ぶ)。
+fn multi_cursor_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    const EDITS: &[&str] = &[
+        "edit.insert_text",
+        "edit.newline",
+        "edit.delete_backward",
+        "edit.delete_forward",
+        "edit.delete_word_backward",
+        "edit.indent",
+        "edit.outdent",
+        "edit.duplicate_line",
+        "edit.delete_line",
+        "edit.move_line_up",
+        "edit.move_line_down",
+        "clipboard.copy",
+        "clipboard.cut",
+        "edit.undo",
+        "edit.redo",
+        "paste",
+        "edit.paste",
+        "edit.delete_word_forward",
+        "file.reload",
+        "search.replace_all",
+    ];
+    let st = h.editor.state();
+    let Some(view) = st.first_window().and_then(|w| st.window_view(w)) else {
+        return "multi_cursor (View なし)".to_owned();
+    };
+    let len = st
+        .view(view)
+        .and_then(|v| st.document(v.doc))
+        .map_or(0, eve_core::Document::len_bytes);
+    let n = 1 + usize::from(b.u8() % 8);
+    // 文書の長さ + 2 までを選ぶ (外の位置は正規化で末尾に収まる)
+    let at = |b: &mut Bytes<'_>| {
+        eve_text::ByteOff(usize::from(u16::from_le_bytes([b.u8(), b.u8()])) % (len + 3))
+    };
+    let ranges: Vec<eve_text::Range> = (0..n)
+        .map(|_| {
+            let anchor = at(b);
+            let head = if b.u8() & 1 == 0 { anchor } else { at(b) };
+            eve_text::Range::new(anchor, head)
+        })
+        .collect();
+    let primary = usize::from(b.u8()) % n;
+    let Some(sel) = eve_text::Selection::new(ranges, primary) else {
+        return "multi_cursor (Selection を作れない)".to_owned();
+    };
+    let what = format!("multi_cursor {:?}", sel.ranges());
+    h.set_selection(sel);
+    if b.u8() & 1 == 0 {
+        return what;
+    }
+    match EDITS[usize::from(b.u8()) % EDITS.len()] {
+        "edit.insert_text" => {
+            let t = b.text(8);
+            h.cmd_with("edit.insert_text", Args::new().with_str("text", &t));
+            format!("{what} + insert_text {t:?}")
+        }
+        "paste" => {
+            let t = b.text(24);
+            h.paste(&t);
+            format!("{what} + paste {t:?}")
+        }
+        "edit.paste" => {
+            // システムのクリップボードの応答 (半分は読み取れなかった扱いで内部レジスタを使う)
+            let seen = h.effects().len();
+            h.cmd("edit.paste");
+            let token = h.effects()[seen..].iter().rev().find_map(|e| match e {
+                eve_view::Effect::RequestClipboard { token, .. } => Some(*token),
+                _ => None,
+            });
+            let t = (b.u8() & 1 == 0).then(|| b.text(24));
+            if let Some(token) = token {
+                h.clipboard_content(token, t.as_deref());
+            }
+            format!("{what} + edit.paste {t:?}")
+        }
+        "file.reload" => {
+            h.cmd("file.reload");
+            h.run_jobs();
+            format!("{what} + file.reload")
+        }
+        "search.replace_all" => {
+            let (find, with) = (b.text(4), b.text(4));
+            h.keys("ctrl+r");
+            h.text(&find);
+            h.keys("tab");
+            h.text(&with);
+            h.keys("alt+a");
+            h.run_jobs();
+            h.keys("escape");
+            format!("{what} + search.replace_all {find:?} → {with:?}")
+        }
+        id => {
+            h.cmd(id);
+            format!("{what} + {id}")
+        }
+    }
+}
+
+/// タブラインの操作を 1 つ (docs/03 §9.9 の PANE-12、03 §4.7.1 の fuzz)。`ui.tab_line` の 3 値の切り替え、開いている・
+/// 閉じた文書のタブへのマウス (左の押下・離す・ホイール・右)、文書を足して 2 つ以上にする。
+fn tab_op(h: &mut Harness, b: &mut Bytes<'_>) -> String {
+    use eve_config::TabLineMode;
+    use eve_view::{Modifiers, MouseButton, MouseKind};
+    let x = b.u8();
+    match x % 6 {
+        0 => {
+            let mode = [TabLineMode::Auto, TabLineMode::Always, TabLineMode::Never]
+                [usize::from(b.u8() % 3)];
+            h.set_tab_line(mode);
+            format!("ui.tab_line {mode:?}")
+        }
+        1 => {
+            h.cmd("file.new");
+            "file.new".to_owned()
+        }
+        n => {
+            // 開いている文書 (閉じた文書の ID も混ぜる) のタブ
+            let docs: Vec<DocumentId> = h
+                .frame()
+                .tab_line
+                .map(|t| t.tabs.iter().map(|x| x.doc).collect())
+                .unwrap_or_default();
+            let pick = usize::from(b.u8());
+            let doc = docs
+                .get(pick % (docs.len() + 1))
+                .copied()
+                .unwrap_or(DocumentId(u64::from(b.u8())));
+            let kind = match n {
+                2 | 3 => MouseKind::Down(MouseButton::Left),
+                4 => MouseKind::Up(MouseButton::Left),
+                _ => [MouseKind::WheelDown, MouseKind::Down(MouseButton::Right)]
+                    [usize::from(b.u8() % 2)],
+            };
+            let before = h.editor.state().documents_len();
+            h.tab_mouse(doc, kind, Modifiers::NONE);
+            // タブのクリックで文書の数は変わらない
+            assert_eq!(
+                h.editor.state().documents_len(),
+                before,
+                "タブのマウスで文書の数が変わった"
+            );
+            format!("tab {kind:?} {doc:?}")
+        }
+    }
+}
+
 /// 1 つの入力を流す。先頭: [0..2] 初期文書の長さ (下位 12 ビット。ビット 12〜14 は初期文書の形、ビット 15 はスワップを積むか。
 /// 下)、続いて文書の本文、[次の 2 バイト] ビューポートの大きさ
 /// (行の数のバイトの最上位ビットが立っていれば、長大行の閾値を 64 バイトに下げた設定で起動する。長大行とジョブの経路に届かせる)、
-/// 残りが操作の列 (操作の種類 1 バイト + 引数)。操作は 23 種類: 文字・キー・貼り付け・大きさ・引数なしのコマンド・ジョブ・時刻・
+/// 残りが操作の列 (操作の種類 1 バイト + 引数)。操作は 24 種類: 文字・キー・貼り付け・大きさ・引数なしのコマンド・ジョブ・時刻・
 /// 確認への答え・クリック・引数付きのコマンド・外部の変更・ジョブを 1 周だけ・ジョブの取消し・マウスのドラッグ・再読込と外部の変更の確認
 /// (docs/review/v0.3-findings.md の §2.7 の 10)、v0.4 の M23 で足した 6 種類 (`file.toggle_read_only`・その確認への答え
 /// (`[A]` / `[E]` / Esc)・再読込 (ジョブまで)・`U+10FF00..` を含む外からの文字列の入力と貼り付け・保存 (ジョブまで)・
 /// 隣とつなげる ASCII の入力)、v0.4 の M25 で足した遅い読込で開く操作 (`slow_open`。先行表示の先頭で止める・取り置いた
-/// 結果を渡す)。
+/// 結果を渡す)、v0.5 の M30 で足したペインの操作 (`pane_op`。分割・閉じる・移動・大きさ・ペインを指すマウス・最小の前後の大きさ)、
+/// v0.5 の M32 で足したタブラインの操作 (`tab_op`。`ui.tab_line` の切り替え・タブのマウス・文書を足す)。
 ///
 /// 初期文書の形 (ビット 12〜14 の値): 0 / 5 = 本文を判定に任せて開く、1〜4 (6・7 は 1・2 と同じ) = 不正なバイトを含むファイルを
 /// UTF-8 / `Shift_JIS` / EUC-JP / UTF-16LE で指定して開く (`invalid_bytes_file`。03 §8.3.1)。ビット 15 が立っていれば、
@@ -575,8 +1522,34 @@ pub fn editor_sequence(data: &[u8]) {
         .registry()
         .iter()
         .map(|s| s.id.as_str().to_owned())
-        // 終了とプロセスの外に出るものは除く (終了は下の Quit の検出で止める)
-        .filter(|id| !id.starts_with("app.quit"))
+        // 終了とプロセスの外に出るものは除く (終了は下の Quit の検出で止める)。ペインのコマンドは操作 23 で、カーソルを足す
+        // コマンドは操作 26 で、対応括弧への移動は操作 27 で選ぶ (この一覧の番号の読み替えを変えず、既存の種の意味を保つ)。
+        // 行コメントの切替 (M33) は操作 28 で、テキスト変換 (M34) は操作 29 で、選択の拡張 (M34) は操作 30 で、保存時の変換 (M34) は操作 31 で、ダブル / トリプルクリック (M34) は操作 32 で、ジャンプ履歴
+        // (M34) は操作 33 で、矩形選択 (M34) は操作 34 で、自動閉じの入力 (M34) は操作 35 で選ぶ
+        .filter(|id| {
+            !id.starts_with("app.quit")
+                && !id.starts_with("pane.")
+                && !matches!(
+                    id.as_str(),
+                    "select.add_next_match"
+                        | "select.all_matches"
+                        | "select.add_cursor_above"
+                        | "select.add_cursor_below"
+                        | "cursor.goto_bracket"
+                        | "edit.toggle_comment"
+                        | "edit.transform_upper"
+                        | "edit.transform_lower"
+                        | "edit.sort_lines_ascending"
+                        | "edit.sort_lines_descending"
+                        | "edit.trim_trailing_whitespace"
+                        | "select.line"
+                        | "select.expand"
+                        | "select.shrink"
+                        | "cursor.jump_back"
+                        | "cursor.jump_forward"
+                        | "select.toggle_box"
+                )
+        })
         .collect();
     let mut revs = BTreeMap::new();
     // 遅い読込で開いたパスと、開いた時点の中身 (先行表示の不変条件の検査に使う)
@@ -596,8 +1569,8 @@ pub fn editor_sequence(data: &[u8]) {
         let mut external = false;
         // (c) 外から入れた文字列の検査の対象 (入れた文字列と、入れる前の今の文書の ID・エスケープ文字の数)
         let mut outside: Option<(String, Option<(DocumentId, usize)>)> = None;
-        // 操作の種類。足すときは剰余を増やし、既存の番号を変えない (コミットした corpus の操作の番号は 22 未満)
-        match b.u8() % 23 {
+        // 操作の種類。足すときは剰余を増やし、既存の番号を変えない (コミットした corpus の操作の番号は 24 未満)
+        match b.u8() % 36 {
             0 => {
                 let t = b.text(16);
                 log(step, &format!("text {t:?}"));
@@ -736,6 +1709,71 @@ pub fn editor_sequence(data: &[u8]) {
                 let what = slow_open(&mut h, &mut b, &mut opened);
                 log(step, &what);
             }
+            23 => {
+                // ペイン (v0.5 の M30。docs/03 §9.9): 分割・閉じる・移動・大きさ・揃える、ペインを指すマウス、最小の前後の大きさ
+                let what = pane_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            24 => {
+                // タブライン (v0.5 の M32。docs/03 §9.9 の PANE-12): `ui.tab_line` の切り替え・タブのマウス・新しい文書
+                let what = tab_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            25 => {
+                // 複数カーソル (v0.5 の M32 の段 2。docs/03 §4.5): 複数の Range を置き、既存の編集を 1 つ
+                let what = multi_cursor_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            26 => {
+                // カーソルを足すコマンド (v0.5 の M32 の段 3。docs/03 §4.5.1)
+                let what = add_cursor_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            27 => {
+                // 対応括弧への移動と強調 (v0.5 の M32 の段 4。docs/03 §5.7)
+                let what = bracket_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            28 => {
+                // 行コメントの切替 (v0.5 の M33 の段 3。docs/03 §15.6)
+                let what = toggle_comment_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            29 => {
+                // テキスト変換 (v0.5 の M34 の段 2。docs/03 §15.8)
+                let what = text_transform_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            30 => {
+                // 選択の拡張 (v0.5 の M34 の段 5。docs/03 §5.7)
+                let what = select_expand_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            31 => {
+                // 保存時の変換の設定を切り替えて保存 (v0.5 の M34 の段 3。docs/03 §9.3.1)
+                let what = save_transform_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            32 => {
+                // ダブル / トリプルクリック (v0.5 の M34 の段 6。docs/03 §5.8.2)
+                let what = multi_click_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            33 => {
+                // ジャンプ履歴 (v0.5 の M34 の段 8。docs/03 §5.9)
+                let what = jump_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            34 => {
+                // 矩形選択 (v0.5 の M34 の段 7。docs/03 §4.8)
+                let what = box_op(&mut h, &mut b);
+                log(step, &what);
+            }
+            35 => {
+                // 自動閉じを入れて文字を打つ (v0.5 の M34 の段 4。docs/03 §15.7)
+                let what = auto_pairs_op(&mut h, &mut b);
+                log(step, &what);
+            }
             _ => {
                 let id = if b.u8() & 1 == 0 {
                     "file.reload"
@@ -765,6 +1803,8 @@ pub fn editor_sequence(data: &[u8]) {
         }
         let f = h.frame();
         check_frame(&f, step);
+        check_tab_line(&h, &f, step);
+        check_wrap_top(&h, &f, step);
         check_state(&h, &mut revs, step);
         check_partial(&h, &opened, step);
         if let Some((t, Some((doc, before)))) = outside

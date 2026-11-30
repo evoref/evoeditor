@@ -6,6 +6,11 @@
 pub(crate) const HINT_UI_CANCEL: &str = "hint.ui.cancel";
 pub(crate) const INFO_APP_RELEASE_SUMMARY: &str = "info.app.release_summary";
 pub(crate) const INFO_APP_UPDATED: &str = "info.app.updated";
+pub(crate) const INFO_BRACKET_NO_MATCH: &str = "info.bracket.no_match";
+pub(crate) const INFO_BRACKET_NONE: &str = "info.bracket.none";
+pub(crate) const INFO_BRACKET_TOO_FAR: &str = "info.bracket.too_far";
+pub(crate) const INFO_COMMENT_NO_LINES: &str = "info.comment.no_lines";
+pub(crate) const INFO_COMMENT_UNSUPPORTED: &str = "info.comment.unsupported";
 pub(crate) const INFO_CONFIG_DIAGNOSTIC_NO_FILE: &str = "info.config.diagnostic_no_file";
 pub(crate) const INFO_CONFIG_LOCALE_RESTART: &str = "info.config.locale_restart";
 pub(crate) const INFO_CONFIG_NO_DIAGNOSTICS: &str = "info.config.no_diagnostics";
@@ -13,6 +18,8 @@ pub(crate) const INFO_CONFIG_RELOAD_RESTART: &str = "info.config.reload_restart"
 pub(crate) const INFO_CONFIG_RELOAD_UNCHANGED: &str = "info.config.reload_unchanged";
 pub(crate) const INFO_CONFIG_RELOADED: &str = "info.config.reloaded";
 pub(crate) const INFO_CONFIG_UNSUPPORTED: &str = "info.config.unsupported";
+pub(crate) const INFO_CURSOR_LIMIT: &str = "info.cursor.limit";
+pub(crate) const INFO_LANG_CHANGED: &str = "info.lang.changed";
 pub(crate) const INFO_EOL_CONVERTED: &str = "info.eol.converted";
 pub(crate) const INFO_EOL_UNCHANGED: &str = "info.eol.unchanged";
 pub(crate) const INFO_EXTERNAL_UNCHANGED: &str = "info.external.unchanged";
@@ -20,6 +27,8 @@ pub(crate) const INFO_GOTO_LINE_CLAMPED: &str = "info.goto_line.clamped";
 pub(crate) const INFO_HINT_BAR_HIDDEN: &str = "info.hint_bar.hidden";
 pub(crate) const INFO_HINT_BAR_SHOWN: &str = "info.hint_bar.shown";
 pub(crate) const INFO_HISTORY_COPIED: &str = "info.history.copied";
+pub(crate) const INFO_JUMP_NO_BACK: &str = "info.jump.no_back";
+pub(crate) const INFO_JUMP_NO_FORWARD: &str = "info.jump.no_forward";
 pub(crate) const INFO_LEFTOVER_DELETED: &str = "info.leftover.deleted";
 pub(crate) const INFO_LEFTOVER_RESTORED: &str = "info.leftover.restored";
 pub(crate) const INFO_MOUSE_DISABLED: &str = "info.mouse.disabled";
@@ -32,9 +41,14 @@ pub(crate) const INFO_OPEN_NEW_FILE: &str = "info.open.new_file";
 pub(crate) const INFO_OPEN_PARTIAL_END: &str = "info.open.partial_end";
 pub(crate) const INFO_OPEN_PRESERVE_OFF: &str = "info.open.preserve_off";
 pub(crate) const INFO_OPEN_PRESERVE_PARTIAL: &str = "info.open.preserve_partial";
+pub(crate) const INFO_OPEN_SAME_FILE: &str = "info.open.same_file";
 pub(crate) const INFO_OPEN_REDETECTED: &str = "info.open.redetected";
+pub(crate) const INFO_PANE_COLLAPSED: &str = "info.pane.collapsed";
+pub(crate) const INFO_PANE_NO_ROOM: &str = "info.pane.no_room";
+pub(crate) const INFO_PANE_SINGLE_PANE: &str = "info.pane.single_pane";
 pub(crate) const INFO_PASTE_AS_BYTES: &str = "info.paste.as_bytes";
 pub(crate) const INFO_PASTE_ESCAPE_AS_TEXT: &str = "info.paste.escape_as_text";
+pub(crate) const INFO_PASTE_MULTI_TOO_LARGE: &str = "info.paste.multi_too_large";
 pub(crate) const INFO_PASTE_NOTATION_AS_TEXT: &str = "info.paste.notation_as_text";
 pub(crate) const INFO_PASTE_PUA_AS_TEXT: &str = "info.paste.pua_as_text";
 pub(crate) const INFO_PASTE_SEARCH_NOTATION: &str = "info.paste.search_notation";
@@ -59,6 +73,10 @@ pub(crate) const INFO_SAVE_UNCHANGED: &str = "info.save.unchanged";
 pub(crate) const INFO_SAVE_ALL_DONE: &str = "info.save_all.done";
 pub(crate) const INFO_SAVE_ALL_DONE_SKIPPED: &str = "info.save_all.done_skipped";
 pub(crate) const INFO_SAVE_ALL_NONE: &str = "info.save_all.none";
+pub(crate) const INFO_SELECT_NO_MORE_MATCHES: &str = "info.select.no_more_matches";
+pub(crate) const INFO_SELECT_NO_WORD: &str = "info.select.no_word";
+pub(crate) const INFO_SELECT_QUERY_TOO_LONG: &str = "info.select.query_too_long";
+pub(crate) const INFO_SELECT_TOO_MANY_MATCHES: &str = "info.select.too_many_matches";
 pub(crate) const INFO_SEARCH_NO_SELECTION: &str = "info.search.no_selection";
 pub(crate) const INFO_SEARCH_REPLACE_EMPTY_QUERY: &str = "info.search.replace_empty_query";
 pub(crate) const INFO_SEARCH_REPLACE_NO_MATCH: &str = "info.search.replace_no_match";
@@ -79,10 +97,12 @@ pub(crate) const INFO_SWAP_DISCARDED: &str = "info.swap.discarded";
 pub(crate) const INFO_SWAP_ENCODING_MISMATCH: &str = "info.swap.encoding_mismatch";
 pub(crate) const INFO_SWAP_RECOVERED: &str = "info.swap.recovered";
 pub(crate) const INFO_UNDO_HISTORY_TRIMMED: &str = "info.undo.history_trimmed";
+pub(crate) const MSG_CLI_DIRECTORY_IGNORED: &str = "msg.cli.directory_ignored";
 pub(crate) const MSG_CLIPBOARD_FALLBACK: &str = "msg.clipboard.fallback";
 pub(crate) const MSG_CONFIG_PROBLEM: &str = "msg.config.problem";
 pub(crate) const MSG_CONFIG_PROBLEMS: &str = "msg.config.problems";
 pub(crate) const MSG_CONFIG_RELOAD_KEPT: &str = "msg.config.reload_kept";
+pub(crate) const MSG_CONFIG_RELOAD_BUSY_KEPT: &str = "msg.config.reload_busy_kept";
 pub(crate) const MSG_EDIT_READ_ONLY: &str = "msg.edit.read_only";
 pub(crate) const MSG_EDIT_READ_ONLY_BINARY: &str = "msg.edit.read_only_binary";
 pub(crate) const MSG_EDIT_READ_ONLY_INVALID_BYTES: &str = "msg.edit.read_only_invalid_bytes";
@@ -91,6 +111,9 @@ pub(crate) const MSG_EDIT_READ_ONLY_PUA_COLLISION: &str = "msg.edit.read_only_pu
 pub(crate) const MSG_EDIT_READ_ONLY_STATEFUL: &str = "msg.edit.read_only_stateful";
 pub(crate) const MSG_EOL_CONVERT_STALE: &str = "msg.eol.convert_stale";
 pub(crate) const MSG_EXTERNAL_CHECK_FAILED: &str = "msg.external.check_failed";
+pub(crate) const MSG_FINDER_DANGLING_LINK: &str = "msg.finder.dangling_link";
+pub(crate) const MSG_FINDER_MATCH_FAILED: &str = "msg.finder.match_failed";
+pub(crate) const MSG_FINDER_NOT_FOUND: &str = "msg.finder.not_found";
 pub(crate) const MSG_LEFTOVER_FAILED: &str = "msg.leftover.failed";
 pub(crate) const MSG_LEFTOVER_TMP_OPENED: &str = "msg.leftover.tmp_opened";
 pub(crate) const MSG_OPEN_BUSY: &str = "msg.open.busy";
@@ -133,7 +156,11 @@ pub(crate) const MSG_SAVE_READ_ONLY_FS: &str = "msg.save.read_only_fs";
 pub(crate) const MSG_SAVE_RECOVERY_FAILED: &str = "msg.save.recovery_failed";
 pub(crate) const MSG_SAVE_TMP_NOT_REMOVED: &str = "msg.save.tmp_not_removed";
 pub(crate) const MSG_SAVE_VERIFY_FAILED: &str = "msg.save.verify_failed";
+pub(crate) const MSG_SAVE_AS_NOT_A_FILE: &str = "msg.save_as.not_a_file";
+pub(crate) const MSG_SAVE_AS_NOW_OPEN_IN_OTHER: &str = "msg.save_as.now_open_in_other";
+pub(crate) const MSG_SAVE_AS_OPEN_IN_OTHER: &str = "msg.save_as.open_in_other";
 pub(crate) const MSG_SAVE_AS_SAME_FILE_READ_ONLY: &str = "msg.save_as.same_file_read_only";
+pub(crate) const MSG_SAVE_AS_TARGET_READ_ONLY: &str = "msg.save_as.target_read_only";
 pub(crate) const MSG_SEARCH_INVALID_REGEX_TEXT: &str = "msg.search.invalid_regex.text";
 pub(crate) const MSG_SEARCH_MULTILINE_TOO_LARGE: &str = "msg.search.multiline_too_large";
 pub(crate) const MSG_SEARCH_MULTILINE_TOO_LARGE_TEXT: &str = "msg.search.multiline_too_large.text";
@@ -147,6 +174,7 @@ pub(crate) const MSG_STDIN_READ_FAILED: &str = "msg.stdin.read_failed";
 pub(crate) const MSG_STDIN_TRUNCATED: &str = "msg.stdin.truncated";
 pub(crate) const MSG_STDIN_UNREADABLE: &str = "msg.stdin.unreadable";
 pub(crate) const MSG_STDIN_UNSAVEABLE: &str = "msg.stdin.unsaveable";
+pub(crate) const MSG_STDIN_UNSAVEABLE_COPY: &str = "msg.stdin.unsaveable_copy";
 pub(crate) const MSG_SWAP_CHANGED_SINCE_OFFER: &str = "msg.swap.changed_since_offer";
 pub(crate) const MSG_SWAP_FOUND: &str = "msg.swap.found";
 pub(crate) const MSG_SWAP_OTHER_INSTANCE: &str = "msg.swap.other_instance";
@@ -154,8 +182,20 @@ pub(crate) const MSG_SWAP_READ_FAILED: &str = "msg.swap.read_failed";
 pub(crate) const MSG_SWAP_REMOVE_FAILED: &str = "msg.swap.remove_failed";
 pub(crate) const MSG_SWAP_TOO_LARGE: &str = "msg.swap.too_large";
 pub(crate) const MSG_SWAP_UNREADABLE: &str = "msg.swap.unreadable";
+pub(crate) const MSG_WORKSPACE_NOT_REREAD: &str = "msg.workspace.not_reread";
+pub(crate) const MSG_WORKSPACE_ROOT_INVALID: &str = "msg.workspace.root_invalid";
+pub(crate) const MSG_WORKSPACE_SCAN_FAILED: &str = "msg.workspace.scan_failed";
+pub(crate) const MSG_WORKSPACE_SEARCH_FAILED: &str = "msg.workspace.search_failed";
+pub(crate) const STATUS_BOX_LONG: &str = "status.box.long";
+pub(crate) const STATUS_BOX_SHORT: &str = "status.box.short";
+pub(crate) const STATUS_BOX_MODE_LONG: &str = "status.box_mode.long";
+pub(crate) const STATUS_BOX_MODE_SHORT: &str = "status.box_mode.short";
+pub(crate) const STATUS_CURSORS_LONG: &str = "status.cursors.long";
+pub(crate) const STATUS_CURSORS_SHORT: &str = "status.cursors.short";
 pub(crate) const STATUS_DEGRADED_LONG_LINE_LONG: &str = "status.degraded.long_line.long";
 pub(crate) const STATUS_DEGRADED_LONG_LINE_SHORT: &str = "status.degraded.long_line.short";
+pub(crate) const STATUS_DEGRADED_PANES_LONG: &str = "status.degraded.panes.long";
+pub(crate) const STATUS_DEGRADED_PANES_SHORT: &str = "status.degraded.panes.short";
 pub(crate) const STATUS_ENCODING_BOM: &str = "status.encoding.bom";
 pub(crate) const STATUS_EOL_MIXED: &str = "status.eol_mixed";
 pub(crate) const STATUS_EXTERNAL_CHANGE_LONG: &str = "status.external_change.long";
@@ -182,6 +222,22 @@ pub(crate) const UI_CONFIG_DIAGNOSTICS_ITEM_NO_HINT: &str = "ui.config_diagnosti
 pub(crate) const UI_CONFIG_DIAGNOSTICS_NO_MATCH: &str = "ui.config_diagnostics.no_match";
 pub(crate) const UI_CONFIG_DIAGNOSTICS_PLACEHOLDER: &str = "ui.config_diagnostics.placeholder";
 pub(crate) const UI_CONFIG_DIAGNOSTICS_TITLE: &str = "ui.config_diagnostics.title";
+pub(crate) const UI_CONFIG_ORIGIN_CLI: &str = "ui.config_origin.cli";
+pub(crate) const UI_CONFIG_ORIGIN_CONDITION: &str = "ui.config_origin.condition";
+pub(crate) const UI_CONFIG_ORIGIN_DEFAULT: &str = "ui.config_origin.default";
+pub(crate) const UI_CONFIG_ORIGIN_EDITORCONFIG: &str = "ui.config_origin.editorconfig";
+pub(crate) const UI_CONFIG_ORIGIN_LANGUAGE_BUILTIN: &str = "ui.config_origin.language_builtin";
+pub(crate) const UI_CONFIG_ORIGIN_LANGUAGE_FILE: &str = "ui.config_origin.language_file";
+pub(crate) const UI_CONFIG_ORIGIN_USER: &str = "ui.config_origin.user";
+pub(crate) const UI_CONFIG_ORIGIN_WORKSPACE: &str = "ui.config_origin.workspace";
+pub(crate) const UI_CONFIG_ORIGIN_LANGUAGE_WORKSPACE: &str = "ui.config_origin.language_workspace";
+pub(crate) const UI_CONFIG_SHOW_ITEM: &str = "ui.config_show.item";
+pub(crate) const UI_CONFIG_SHOW_NO_MATCH: &str = "ui.config_show.no_match";
+pub(crate) const UI_CONFIG_SHOW_PLACEHOLDER: &str = "ui.config_show.placeholder";
+pub(crate) const UI_CONFIG_SHOW_TITLE: &str = "ui.config_show.title";
+pub(crate) const UI_LANG_SET_AUTO: &str = "ui.lang_set.auto";
+pub(crate) const UI_LANG_SET_CURRENT: &str = "ui.lang_set.current";
+pub(crate) const UI_LANG_SET_TITLE: &str = "ui.lang_set.title";
 pub(crate) const UI_CONFIRM_CANCEL: &str = "ui.confirm.cancel";
 pub(crate) const UI_CONFIRM_NAV_HINT: &str = "ui.confirm.nav_hint";
 pub(crate) const UI_CONFIRM_QUIT_SAVING_OTHERS: &str = "ui.confirm.quit_saving.others";
@@ -199,6 +255,7 @@ pub(crate) const UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM: &str =
     "ui.confirm.save.unmappable_replace.item";
 pub(crate) const UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_MORE: &str =
     "ui.confirm.save.unmappable_replace.more";
+pub(crate) const UI_CONFIRM_SAVE_OVERWRITE_LINK: &str = "ui.confirm.save.overwrite.link";
 pub(crate) const UI_CONFIRM_SAVE_ALL_FAILED_NEEDS_CONFIRM: &str =
     "ui.confirm.save_all_failed.needs_confirm";
 pub(crate) const UI_CONFIRM_SWAP_RECOVERY_CHANGED: &str = "ui.confirm.swap_recovery.changed";
@@ -208,6 +265,7 @@ pub(crate) const UI_HELP_FOOTER: &str = "ui.help.footer";
 pub(crate) const UI_HELP_INTRO_PALETTE: &str = "ui.help.intro.palette";
 pub(crate) const UI_HELP_INTRO_QUIT: &str = "ui.help.intro.quit";
 pub(crate) const UI_HELP_INTRO_SAVE: &str = "ui.help.intro.save";
+pub(crate) const UI_HELP_KEYS_DISABLED: &str = "ui.help.keys.disabled";
 pub(crate) const UI_HELP_KEYS_NOTE: &str = "ui.help.keys.note";
 pub(crate) const UI_HELP_KEYS_UNREACHABLE: &str = "ui.help.keys.unreachable";
 pub(crate) const UI_HELP_SECTION_COMMANDS: &str = "ui.help.section.commands";
@@ -235,13 +293,26 @@ pub(crate) const UI_HELP_SEARCH_OTHER_TOOLS: &str = "ui.help.search.other_tools"
 pub(crate) const UI_HELP_SEARCH_SINGLE_LINE: &str = "ui.help.search.single_line";
 pub(crate) const UI_HELP_SEARCH_SUGAR: &str = "ui.help.search.sugar";
 pub(crate) const UI_HELP_TERMINAL_ALT: &str = "ui.help.terminal.alt";
+pub(crate) const UI_HELP_TERMINAL_AUTO_PAIRS_PASTE: &str = "ui.help.terminal.auto_pairs_paste";
 pub(crate) const UI_HELP_TERMINAL_CHORD: &str = "ui.help.terminal.chord";
+pub(crate) const UI_HELP_TERMINAL_CTRL_SHIFT_L: &str = "ui.help.terminal.ctrl_shift_l";
 pub(crate) const UI_HELP_TERMINAL_IME: &str = "ui.help.terminal.ime";
+pub(crate) const UI_HELP_TERMINAL_MULTI_CURSOR_PASTE: &str = "ui.help.terminal.multi_cursor_paste";
 pub(crate) const UI_HELP_TERMINAL_README: &str = "ui.help.terminal.readme";
+pub(crate) const UI_HELP_TERMINAL_REDRAW: &str = "ui.help.terminal.redraw";
 pub(crate) const UI_HELP_TERMINAL_STDIN_KEYS: &str = "ui.help.terminal.stdin_keys";
 pub(crate) const UI_HELP_TERMINAL_STDIN_POWERSHELL: &str = "ui.help.terminal.stdin_powershell";
 pub(crate) const UI_HELP_TERMINAL_STDIN_REDRAW: &str = "ui.help.terminal.stdin_redraw";
 pub(crate) const UI_HELP_TERMINAL_STDIN_WRITER: &str = "ui.help.terminal.stdin_writer";
+pub(crate) const UI_FINDER_FOOTER_INCOMPLETE: &str = "ui.finder.footer_incomplete";
+pub(crate) const UI_FINDER_FOOTER_NO_ROOT: &str = "ui.finder.footer_no_root";
+pub(crate) const UI_FINDER_FOOTER_SCANNING: &str = "ui.finder.footer_scanning";
+pub(crate) const UI_FINDER_FOOTER_TRUNCATED: &str = "ui.finder.footer_truncated";
+pub(crate) const UI_FINDER_FOOTER_WAITING: &str = "ui.finder.footer_waiting";
+pub(crate) const UI_FINDER_NO_MATCH: &str = "ui.finder.no_match";
+pub(crate) const UI_FINDER_PLACEHOLDER: &str = "ui.finder.placeholder";
+pub(crate) const UI_FINDER_TITLE: &str = "ui.finder.title";
+pub(crate) const UI_FINDER_UNREADABLE_SUFFIX: &str = "ui.finder.unreadable_suffix";
 pub(crate) const UI_HELP_TITLE: &str = "ui.help.title";
 pub(crate) const UI_HISTORY_EMPTY: &str = "ui.history.empty";
 pub(crate) const UI_HISTORY_FOOTER: &str = "ui.history.footer";
@@ -283,13 +354,67 @@ pub(crate) const UI_SEARCH_LABEL: &str = "ui.search.label";
 pub(crate) const UI_SEARCH_REPLACE_ALL_BUTTON: &str = "ui.search.replace_all_button";
 pub(crate) const UI_SEARCH_REPLACE_LABEL: &str = "ui.search.replace_label";
 pub(crate) const UI_TOO_SMALL: &str = "ui.too_small";
+pub(crate) const UI_WORKSPACE_SEARCH_FOOTER_DONE: &str = "ui.workspace_search.footer_done";
+pub(crate) const UI_WORKSPACE_SEARCH_FOOTER_FAILED: &str = "ui.workspace_search.footer_failed";
+pub(crate) const UI_WORKSPACE_SEARCH_FOOTER_RUNNING: &str = "ui.workspace_search.footer_running";
+pub(crate) const UI_WORKSPACE_SEARCH_FOOTER_TRUNCATED: &str =
+    "ui.workspace_search.footer_truncated";
+pub(crate) const UI_WORKSPACE_SEARCH_ITEM: &str = "ui.workspace_search.item";
+pub(crate) const UI_WORKSPACE_SEARCH_NO_MATCH: &str = "ui.workspace_search.no_match";
+pub(crate) const UI_WORKSPACE_SEARCH_PLACEHOLDER: &str = "ui.workspace_search.placeholder";
+pub(crate) const UI_WORKSPACE_SEARCH_SKIPPED_SUFFIX: &str = "ui.workspace_search.skipped_suffix";
+pub(crate) const UI_WORKSPACE_SEARCH_TITLE: &str = "ui.workspace_search.title";
+
+// ファイル監視 (v0.5 の M33 の段 8。03 §9.5.1、04 §15.2)
+pub(crate) const INFO_EXTERNAL_CHANGED: &str = "info.external.changed";
+pub(crate) const INFO_EXTERNAL_CHANGED_MANY: &str = "info.external.changed_many";
+pub(crate) const INFO_EXTERNAL_DELETED: &str = "info.external.deleted";
+pub(crate) const INFO_EXTERNAL_RELOADED: &str = "info.external.reloaded";
+pub(crate) const INFO_WATCH_UNAVAILABLE: &str = "info.watch.unavailable";
+pub(crate) const STATUS_EXTERNAL_DELETED_LONG: &str = "status.external_deleted.long";
+pub(crate) const STATUS_EXTERNAL_DELETED_SHORT: &str = "status.external_deleted.short";
+pub(crate) const UI_BUFFER_LIST_EXTERNAL_CHANGED: &str = "ui.buffer_list.external_changed";
+pub(crate) const UI_BUFFER_LIST_EXTERNAL_DELETED: &str = "ui.buffer_list.external_deleted";
+pub(crate) const UI_WATCH_REASON_DENIED: &str = "ui.watch.reason.denied";
+pub(crate) const UI_WATCH_REASON_LIMIT: &str = "ui.watch.reason.limit";
+pub(crate) const UI_WATCH_REASON_NETWORK: &str = "ui.watch.reason.network";
+pub(crate) const UI_WATCH_REASON_NOT_FOUND: &str = "ui.watch.reason.not_found";
+pub(crate) const UI_WATCH_REASON_FAILED: &str = "ui.watch.reason.failed";
+pub(crate) const UI_WATCH_REASON_UNSUPPORTED_FS: &str = "ui.watch.reason.unsupported_fs";
+// テキスト変換 (v0.5 の M34、03 §15.8・04 §8.16)
+pub(crate) const INFO_TRANSFORM_SORT_SKIPPED_CR_LF: &str = "info.transform.sort_skipped_cr_lf";
+pub(crate) const INFO_TRANSFORM_UNCHANGED: &str = "info.transform.unchanged";
+pub(crate) const MSG_TRANSFORM_FAILED: &str = "msg.transform.failed";
+pub(crate) const MSG_TRANSFORM_STALE: &str = "msg.transform.stale";
+pub(crate) const MSG_TRANSFORM_TARGET_GONE: &str = "msg.transform.target_gone";
+pub(crate) const STATUS_TRANSFORMING_LONG: &str = "status.transforming.long";
+pub(crate) const STATUS_TRANSFORMING_SHORT: &str = "status.transforming.short";
+// 保存時の変換 (v0.5 の M34 の段 3、03 §9.3.1・04 §8.16)
+pub(crate) const INFO_SAVE_SUFFIX_TRANSFORMED: &str = "info.save.suffix.transformed";
+pub(crate) const INFO_SAVE_TRANSFORMED_TRIMMED: &str = "info.save.transformed.trimmed";
+pub(crate) const INFO_SAVE_TRANSFORMED_FINAL_NEWLINE: &str = "info.save.transformed.final_newline";
+pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_SKIPPED_LARGE: &str =
+    "info.save.suffix.transform_skipped_large";
+pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_KEPT: &str = "info.save.suffix.transform_kept";
+pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REMAINS: &str = "info.save.suffix.transform_remains";
+pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REVERTED: &str = "info.save.suffix.transform_reverted";
+pub(crate) const INFO_SAVE_TRANSFORMED_SEPARATOR: &str = "info.save.transformed.separator";
+pub(crate) const INFO_SAVE_ALL_SUFFIX_TRANSFORMED: &str = "info.save_all.suffix.transformed";
 
 /// すべての定数 (キーの順。試験に使う)。
 #[cfg(test)]
-const ALL: [&str; 264] = [
+const ALL: &[&str] = &[
+    UI_CONFIG_ORIGIN_EDITORCONFIG,
+    UI_CONFIG_ORIGIN_WORKSPACE,
+    UI_CONFIG_ORIGIN_LANGUAGE_WORKSPACE,
     HINT_UI_CANCEL,
     INFO_APP_RELEASE_SUMMARY,
     INFO_APP_UPDATED,
+    INFO_BRACKET_NO_MATCH,
+    INFO_BRACKET_NONE,
+    INFO_BRACKET_TOO_FAR,
+    INFO_COMMENT_NO_LINES,
+    INFO_COMMENT_UNSUPPORTED,
     INFO_CONFIG_DIAGNOSTIC_NO_FILE,
     INFO_CONFIG_LOCALE_RESTART,
     INFO_CONFIG_NO_DIAGNOSTICS,
@@ -297,6 +422,8 @@ const ALL: [&str; 264] = [
     INFO_CONFIG_RELOAD_UNCHANGED,
     INFO_CONFIG_RELOADED,
     INFO_CONFIG_UNSUPPORTED,
+    INFO_CURSOR_LIMIT,
+    INFO_LANG_CHANGED,
     INFO_EOL_CONVERTED,
     INFO_EOL_UNCHANGED,
     INFO_EXTERNAL_UNCHANGED,
@@ -304,6 +431,8 @@ const ALL: [&str; 264] = [
     INFO_HINT_BAR_HIDDEN,
     INFO_HINT_BAR_SHOWN,
     INFO_HISTORY_COPIED,
+    INFO_JUMP_NO_BACK,
+    INFO_JUMP_NO_FORWARD,
     INFO_LEFTOVER_DELETED,
     INFO_LEFTOVER_RESTORED,
     INFO_MOUSE_DISABLED,
@@ -317,8 +446,13 @@ const ALL: [&str; 264] = [
     INFO_OPEN_PRESERVE_OFF,
     INFO_OPEN_PRESERVE_PARTIAL,
     INFO_OPEN_REDETECTED,
+    INFO_OPEN_SAME_FILE,
+    INFO_PANE_COLLAPSED,
+    INFO_PANE_NO_ROOM,
+    INFO_PANE_SINGLE_PANE,
     INFO_PASTE_AS_BYTES,
     INFO_PASTE_ESCAPE_AS_TEXT,
+    INFO_PASTE_MULTI_TOO_LARGE,
     INFO_PASTE_NOTATION_AS_TEXT,
     INFO_PASTE_PUA_AS_TEXT,
     INFO_PASTE_SEARCH_NOTATION,
@@ -342,6 +476,10 @@ const ALL: [&str; 264] = [
     INFO_SAVE_ALL_DONE,
     INFO_SAVE_ALL_DONE_SKIPPED,
     INFO_SAVE_ALL_NONE,
+    INFO_SELECT_NO_MORE_MATCHES,
+    INFO_SELECT_NO_WORD,
+    INFO_SELECT_QUERY_TOO_LONG,
+    INFO_SELECT_TOO_MANY_MATCHES,
     INFO_SEARCH_NO_SELECTION,
     INFO_SEARCH_REPLACE_EMPTY_QUERY,
     INFO_SEARCH_REPLACE_NO_MATCH,
@@ -360,6 +498,7 @@ const ALL: [&str; 264] = [
     INFO_SWAP_ENCODING_MISMATCH,
     INFO_SWAP_RECOVERED,
     INFO_UNDO_HISTORY_TRIMMED,
+    MSG_CLI_DIRECTORY_IGNORED,
     MSG_CLIPBOARD_FALLBACK,
     MSG_CONFIG_PROBLEM,
     MSG_CONFIG_PROBLEMS,
@@ -372,6 +511,9 @@ const ALL: [&str; 264] = [
     MSG_EDIT_READ_ONLY_STATEFUL,
     MSG_EOL_CONVERT_STALE,
     MSG_EXTERNAL_CHECK_FAILED,
+    MSG_FINDER_DANGLING_LINK,
+    MSG_FINDER_MATCH_FAILED,
+    MSG_FINDER_NOT_FOUND,
     MSG_LEFTOVER_FAILED,
     MSG_LEFTOVER_TMP_OPENED,
     MSG_OPEN_BUSY,
@@ -412,7 +554,11 @@ const ALL: [&str; 264] = [
     MSG_SAVE_RECOVERY_FAILED,
     MSG_SAVE_TMP_NOT_REMOVED,
     MSG_SAVE_VERIFY_FAILED,
+    MSG_SAVE_AS_NOT_A_FILE,
+    MSG_SAVE_AS_NOW_OPEN_IN_OTHER,
+    MSG_SAVE_AS_OPEN_IN_OTHER,
     MSG_SAVE_AS_SAME_FILE_READ_ONLY,
+    MSG_SAVE_AS_TARGET_READ_ONLY,
     MSG_SEARCH_INVALID_REGEX_TEXT,
     MSG_SEARCH_MULTILINE_TOO_LARGE,
     MSG_SEARCH_MULTILINE_TOO_LARGE_TEXT,
@@ -433,8 +579,20 @@ const ALL: [&str; 264] = [
     MSG_SWAP_REMOVE_FAILED,
     MSG_SWAP_TOO_LARGE,
     MSG_SWAP_UNREADABLE,
+    MSG_WORKSPACE_NOT_REREAD,
+    MSG_WORKSPACE_ROOT_INVALID,
+    MSG_WORKSPACE_SCAN_FAILED,
+    MSG_WORKSPACE_SEARCH_FAILED,
+    STATUS_BOX_LONG,
+    STATUS_BOX_SHORT,
+    STATUS_BOX_MODE_LONG,
+    STATUS_BOX_MODE_SHORT,
+    STATUS_CURSORS_LONG,
+    STATUS_CURSORS_SHORT,
     STATUS_DEGRADED_LONG_LINE_LONG,
     STATUS_DEGRADED_LONG_LINE_SHORT,
+    STATUS_DEGRADED_PANES_LONG,
+    STATUS_DEGRADED_PANES_SHORT,
     STATUS_ENCODING_BOM,
     STATUS_EOL_MIXED,
     STATUS_EXTERNAL_CHANGE_LONG,
@@ -461,6 +619,19 @@ const ALL: [&str; 264] = [
     UI_CONFIG_DIAGNOSTICS_NO_MATCH,
     UI_CONFIG_DIAGNOSTICS_PLACEHOLDER,
     UI_CONFIG_DIAGNOSTICS_TITLE,
+    UI_CONFIG_ORIGIN_CLI,
+    UI_CONFIG_ORIGIN_CONDITION,
+    UI_CONFIG_ORIGIN_DEFAULT,
+    UI_CONFIG_ORIGIN_LANGUAGE_BUILTIN,
+    UI_CONFIG_ORIGIN_LANGUAGE_FILE,
+    UI_CONFIG_ORIGIN_USER,
+    UI_CONFIG_SHOW_ITEM,
+    UI_CONFIG_SHOW_NO_MATCH,
+    UI_CONFIG_SHOW_PLACEHOLDER,
+    UI_CONFIG_SHOW_TITLE,
+    UI_LANG_SET_AUTO,
+    UI_LANG_SET_CURRENT,
+    UI_LANG_SET_TITLE,
     UI_CONFIRM_CANCEL,
     UI_CONFIRM_NAV_HINT,
     UI_CONFIRM_QUIT_SAVING_OTHERS,
@@ -472,6 +643,7 @@ const ALL: [&str; 264] = [
     UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE,
     UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM,
     UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_MORE,
+    UI_CONFIRM_SAVE_OVERWRITE_LINK,
     UI_CONFIRM_SAVE_ALL_FAILED_NEEDS_CONFIRM,
     UI_CONFIRM_SWAP_RECOVERY_CHANGED,
     UI_CONFIRM_SWAP_RECOVERY_SENSITIVE,
@@ -480,6 +652,7 @@ const ALL: [&str; 264] = [
     UI_HELP_INTRO_PALETTE,
     UI_HELP_INTRO_QUIT,
     UI_HELP_INTRO_SAVE,
+    UI_HELP_KEYS_DISABLED,
     UI_HELP_KEYS_NOTE,
     UI_HELP_KEYS_UNREACHABLE,
     UI_HELP_SECTION_COMMANDS,
@@ -507,13 +680,26 @@ const ALL: [&str; 264] = [
     UI_HELP_SEARCH_SINGLE_LINE,
     UI_HELP_SEARCH_SUGAR,
     UI_HELP_TERMINAL_ALT,
+    UI_HELP_TERMINAL_AUTO_PAIRS_PASTE,
     UI_HELP_TERMINAL_CHORD,
+    UI_HELP_TERMINAL_CTRL_SHIFT_L,
     UI_HELP_TERMINAL_IME,
+    UI_HELP_TERMINAL_MULTI_CURSOR_PASTE,
     UI_HELP_TERMINAL_README,
+    UI_HELP_TERMINAL_REDRAW,
     UI_HELP_TERMINAL_STDIN_KEYS,
     UI_HELP_TERMINAL_STDIN_POWERSHELL,
     UI_HELP_TERMINAL_STDIN_REDRAW,
     UI_HELP_TERMINAL_STDIN_WRITER,
+    UI_FINDER_FOOTER_INCOMPLETE,
+    UI_FINDER_FOOTER_NO_ROOT,
+    UI_FINDER_FOOTER_SCANNING,
+    UI_FINDER_FOOTER_TRUNCATED,
+    UI_FINDER_FOOTER_WAITING,
+    UI_FINDER_NO_MATCH,
+    UI_FINDER_PLACEHOLDER,
+    UI_FINDER_TITLE,
+    UI_FINDER_UNREADABLE_SUFFIX,
     UI_HELP_TITLE,
     UI_HISTORY_EMPTY,
     UI_HISTORY_FOOTER,
@@ -551,6 +737,46 @@ const ALL: [&str; 264] = [
     UI_SEARCH_REPLACE_ALL_BUTTON,
     UI_SEARCH_REPLACE_LABEL,
     UI_TOO_SMALL,
+    UI_WORKSPACE_SEARCH_FOOTER_DONE,
+    UI_WORKSPACE_SEARCH_FOOTER_FAILED,
+    UI_WORKSPACE_SEARCH_FOOTER_RUNNING,
+    UI_WORKSPACE_SEARCH_FOOTER_TRUNCATED,
+    UI_WORKSPACE_SEARCH_ITEM,
+    UI_WORKSPACE_SEARCH_NO_MATCH,
+    UI_WORKSPACE_SEARCH_PLACEHOLDER,
+    UI_WORKSPACE_SEARCH_SKIPPED_SUFFIX,
+    UI_WORKSPACE_SEARCH_TITLE,
+    INFO_EXTERNAL_CHANGED,
+    INFO_EXTERNAL_CHANGED_MANY,
+    INFO_EXTERNAL_DELETED,
+    INFO_EXTERNAL_RELOADED,
+    INFO_WATCH_UNAVAILABLE,
+    STATUS_EXTERNAL_DELETED_LONG,
+    STATUS_EXTERNAL_DELETED_SHORT,
+    UI_BUFFER_LIST_EXTERNAL_CHANGED,
+    UI_BUFFER_LIST_EXTERNAL_DELETED,
+    UI_WATCH_REASON_DENIED,
+    UI_WATCH_REASON_LIMIT,
+    UI_WATCH_REASON_NETWORK,
+    UI_WATCH_REASON_NOT_FOUND,
+    UI_WATCH_REASON_FAILED,
+    UI_WATCH_REASON_UNSUPPORTED_FS,
+    INFO_TRANSFORM_SORT_SKIPPED_CR_LF,
+    INFO_TRANSFORM_UNCHANGED,
+    MSG_TRANSFORM_FAILED,
+    MSG_TRANSFORM_STALE,
+    MSG_TRANSFORM_TARGET_GONE,
+    STATUS_TRANSFORMING_LONG,
+    STATUS_TRANSFORMING_SHORT,
+    INFO_SAVE_SUFFIX_TRANSFORMED,
+    INFO_SAVE_TRANSFORMED_TRIMMED,
+    INFO_SAVE_TRANSFORMED_FINAL_NEWLINE,
+    INFO_SAVE_SUFFIX_TRANSFORM_SKIPPED_LARGE,
+    INFO_SAVE_SUFFIX_TRANSFORM_KEPT,
+    INFO_SAVE_SUFFIX_TRANSFORM_REMAINS,
+    INFO_SAVE_SUFFIX_TRANSFORM_REVERTED,
+    INFO_SAVE_TRANSFORMED_SEPARATOR,
+    INFO_SAVE_ALL_SUFFIX_TRANSFORMED,
 ];
 
 #[cfg(test)]

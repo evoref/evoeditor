@@ -18,6 +18,15 @@ indent_unit = "space"
 indent_width = 4
 # Backspace で消す単位: "grapheme" (見た目の 1 文字) または "codepoint" (結合文字などを 1 つずつ)。
 backspace_unit = "grapheme"
+# 保存するときに、各行の末尾の空白 (半角の空白とタブ) を除く (全角の空白は残します)。カーソルのある行も除きます。
+# 言語ごと (Markdown と Diff は除かない) と .editorconfig の trim_trailing_whitespace で替わります。
+trim_trailing_whitespace_on_save = false
+# 保存するときに、改行で終わらない文書の末尾に改行を 1 つ足す (false でも、ある改行は取り除きません)。
+# .editorconfig の insert_final_newline で替わります。
+insert_final_newline_on_save = false
+# 括弧・引用符の自動閉じ: ( [ { " ` を打つと閉じ字を足し、カーソルを間に置く (直後が行末・空白・閉じ字・句読点のときだけ)。
+# 組は言語定義の auto_pairs で言語ごとに替えられます (auto_pairs = {} でその言語だけ止める)。貼り付けでは足しません。
+auto_pairs = false
 
 [editor.undo]
 # 開いているすべての文書の、元に戻す履歴の合計の上限 (バイト。1048576〜1099511627776)。
@@ -52,6 +61,14 @@ max_bytes = 67108864
 # 秘密の情報を含みやすい名前のファイル (.env、鍵など) はスワップを書きません。
 exclude_secret_files = true
 
+[file.watch]
+# 開いているファイルを監視して、ほかのアプリによる変更・削除を知らせるか。表示している未保存の変更の無い文書は
+# 読み直します (reload_on_external_change = "auto_if_unmodified" のとき)。"never" のときと、ネットワークの共有などの
+# 監視できないフォルダでは監視せず、画面に戻ったときと保存するときに確かめます。
+# 設定ファイル (このファイル・keymap.toml・テーマ・languages/・.eve/) も監視し、保存すると読み直します
+# (false では config.reload で読み直します。"never" は設定ファイルの監視には効きません)。
+enabled = true
+
 [view]
 # 文字幅が環境で異なる文字 (East Asian Ambiguous。例: ± × ○ など) を 1 桁 (1) と 2 桁 (2) のどちらで描くか。
 # 端末の設定に合わせます。ずれて表示が崩れるときは 2 にしてください。
@@ -64,6 +81,9 @@ wrap_indent = "same"
 wrap_kinsoku = true
 # 空白の見せ方: "minimal" (全角スペースとタブ文字を記号で示す) または "off" (示さない)。
 show_whitespace = "minimal"
+# 行番号: "absolute" (各行の番号) / "relative" (カーソルのある行は番号を左に寄せて出し、ほかの行はその行からの行数を
+# 右に寄せて出す) / "off" (出さない。折り返した行の続きの印 ↪ も出なくなります)。
+line_numbers = "absolute"
 
 [theme]
 # 色の段階: "auto" (端末から判定) / "truecolor" / "256" / "16" / "none" (装飾のみ)。
@@ -83,6 +103,9 @@ locale = "auto"
 mouse = true
 # 画面の下のヒントバーを出すか。
 hint_bar = true
+# 画面の最上行に、開いている文書の一覧 (タブライン) を出すか: "auto" (文書が 2 つ以上のとき) / "always" (いつも) /
+# "never" (出さない)。タブをクリックすると、その文書を今のペインに出します。
+tab_line = "auto"
 # マウスのホイール 1 目盛りでスクロールする行数 (1〜20)。
 mouse_wheel_lines = 3
 # 続けて押すキー (Ctrl+K など) の 1 つ目を押してから、次に押せるキーの一覧を出すまでの時間 (ミリ秒。0〜5000)。
@@ -104,6 +127,12 @@ regex_default = false
 max_matches = 10000
 # 検索で一致の件数を数える上限 (1000〜1000000000)。超えたら数えるのをやめて「N+」と出します。
 count_limit = 1000000
+# 横断検索とファインダで、リポジトリの .gitignore と .git/info/exclude を効かせるか。false でも workspace.exclude は効きます。
+workspace.respect_gitignore = true
+# 横断検索とファインダが、シンボリックリンク (Windows のジャンクションを含む) の先のフォルダへ降りるか。
+workspace.follow_symlinks = false
+# 横断検索で探すファイルの大きさの上限 (バイト。1024〜1073741824)。超えたファイルは飛ばして数えます。
+workspace.max_file_size = 2097152
 
 [clipboard]
 # 端末の機能 (OSC 52) でクリップボードへ書くか: "auto" (SSH の接続中、または OS のクリップボードを使えないとき) /
@@ -111,3 +140,23 @@ count_limit = 1000000
 osc52 = "auto"
 # OSC 52 で送る上限 (base64 にしたバイト数。1000〜16777216)。超えたら送りません。
 osc52_max_bytes = 100000
+
+[workspace]
+# ワークスペースのルートを探す目印 (フォルダの直下の名前)。開いたファイルのフォルダから上へ探し、最初に見つかった所を
+# ルートにします。起動時に決まります。
+root_markers = [".eve", ".git", ".hg", ".svn"]
+# ファインダと横断検索で除く物 (.gitignore の 1 行と同じ書き方)。足すときは "exclude+" = ["*.log"] と書けます。
+exclude = ["**/.git", "**/node_modules", "**/target"]
+# ワークスペース設定 (.eve/config.toml・.eve/keymap.toml) と .editorconfig を、所有者の検査なしで読むフォルダ (絶対パス)。
+# exFAT のドライブや WSL の /mnt/c の上のリポジトリなど、所有者を確かめられない場所のためのものです。ここ (ユーザーの設定) と
+# --set でだけ書けます。
+safe_directories = []
+
+# OS・環境ごとの値 (条件付きセクション): 同じファイルを Windows・macOS・Linux で共有し、条件に合うときだけ効く値を
+# 書けます。条件の無い値の後に os → frontend → env の順に重なります (後が勝ちます)。条件は
+# os.windows / os.macos / os.linux / os.unix (macOS と Linux) / frontend.tui / env.ssh / env.tmux / env.wsl。
+# 今効いている値と、どこで決まったかは、コマンドパレットの「設定の値と由来を表示」で確かめられます。
+# [os.windows.file]
+# default_line_ending = "crlf"
+# [env.ssh.clipboard]
+# osc52 = "always"

@@ -5,10 +5,14 @@
 
 pub(crate) mod chrome;
 pub(crate) mod config_report;
+pub(crate) mod config_show;
 pub(crate) mod help;
 pub(crate) mod keys;
 pub(crate) mod message;
 pub(crate) mod overlay;
 pub(crate) mod palette;
+pub(crate) mod pane_bar;
 pub(crate) mod quit_saving;
 pub(crate) mod search_bar;
+pub(crate) mod search_history;
+pub(crate) mod tab_line;

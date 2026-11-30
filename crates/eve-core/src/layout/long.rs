@@ -670,7 +670,7 @@ impl ColIndex {
 
     /// 走査済みの範囲 (試験用): (記録点, `built_to`, 行末)。
     #[cfg(test)]
-    fn built_state(&self) -> (Vec<ColPoint>, ColPoint, Option<ColPoint>) {
+    pub(super) fn built_state(&self) -> (Vec<ColPoint>, ColPoint, Option<ColPoint>) {
         let b = self.built.borrow();
         (b.points.clone(), b.built_to, b.end)
     }
@@ -1695,6 +1695,7 @@ mod tests {
                 search_current: Style::with_mods(StyleMods::BOLD),
                 line_number: Style::DEFAULT,
                 line_number_active: Style::DEFAULT,
+                bracket_match: Style::DEFAULT,
             }
         }
 
@@ -1759,6 +1760,7 @@ mod tests {
                 found: &found,
                 current: None,
                 unmappable: &[],
+                bracket: None,
                 styles: &st,
             };
             for &(left, cols) in &x.views {

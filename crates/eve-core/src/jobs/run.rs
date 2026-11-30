@@ -7,27 +7,118 @@ use crate::io::fspath::FsPath;
 use crate::io::io_jobs::{SaveParams, run_open, run_open_stdin, run_save};
 
 use super::{
-    ConfigFile, JobError, JobKind, JobOutput, JobPorts, JobRequest, JobResult, MetaPurpose,
+    ConfigFile, JobError, JobKind, JobOutput, JobPorts, JobRequest, JobResult, JobStep, MetaPurpose,
 };
 
 /// ジョブを同期的に実行する。eve-host のワーカーとテストが同じ関数を使う (スレッドは呼び出し側が用意する)。
-/// 開始前にキャンセルされていれば何もせず `Failed { Cancelled }` を返す (`OpenStdin` を除く。標準入力の取消しは「読むのを
-/// やめて開く」意味で、終端は常に `StdinDone`、03 §9.2.2)。結果は `emit` に 1 つ渡す。
+/// 開始前にキャンセルされていれば何もせず `Failed { Cancelled }` を返す (`OpenStdin` と `ReleaseCandidates` を除く。標準入力の
+/// 取消しは「読むのをやめて開く」意味で、終端は常に `StdinDone`、03 §9.2.2。一覧の解放は取消しを見ず、常に `Released`、
+/// 03 §12.7.7)。結果は `emit` に渡す (終端は最後の 1 つ)。
+///
+/// 依頼は値で受け取り、ジョブの入力 (区切って譲るジョブの状態・解放する一覧) はこの呼出しの中 (= ワーカーのスレッド) で
+/// 手放す。区切って譲るジョブ (`WorkspaceScan` / `WorkspaceSearch` / `ReadEditorConfig`) は、1 区切りを終えると終端の結果を送らずに `JobStep::Continue` で続きを
+/// 返す (02 §9.3。積み直すのは呼び出し側)。ほかは `JobStep::Done`。
 pub fn run_job(
-    req: &JobRequest,
+    req: JobRequest,
     ports: &JobPorts,
     cancel: &CancelToken,
     emit: &mut dyn FnMut(JobOutput),
-) {
-    if cancel.is_cancelled() && !matches!(req.kind, JobKind::OpenStdin { .. }) {
+) -> JobStep {
+    if cancel.is_cancelled()
+        && !matches!(
+            req.kind,
+            JobKind::OpenStdin { .. } | JobKind::ReleaseCandidates { .. }
+        )
+    {
         emit(JobOutput {
             job: req.id,
             body: JobResult::Failed {
                 err: JobError::Cancelled,
             },
         });
-        return;
+        return JobStep::Done;
     }
+    let req = match req.kind {
+        JobKind::WorkspaceScan {
+            root,
+            exclude,
+            generation,
+            walk,
+        } => {
+            return crate::workspace::run_scan(
+                req.id, root, exclude, generation, walk, ports, emit,
+            );
+        }
+        JobKind::FinderMatch {
+            chunks,
+            query,
+            top,
+            generation,
+        } => {
+            let body = match crate::workspace::finder_match(&chunks, &query, top, cancel) {
+                Some(m) => JobResult::FinderMatched {
+                    generation,
+                    matched: m.matched,
+                    top: m.top,
+                },
+                None => JobResult::Failed {
+                    err: JobError::Cancelled,
+                },
+            };
+            // 塊の参照はこのスレッドで手放す (主スレッドの一覧が持っているので、最後の参照になることは少ない)
+            drop(chunks);
+            emit(JobOutput { job: req.id, body });
+            return JobStep::Done;
+        }
+        JobKind::ReleaseCandidates { chunks, hits } => {
+            // 最後の参照をここ (ワーカーのスレッド) で手放す
+            drop(chunks);
+            drop(hits);
+            emit(JobOutput {
+                job: req.id,
+                body: JobResult::Released,
+            });
+            return JobStep::Done;
+        }
+        JobKind::WorkspaceSearch {
+            root,
+            generation,
+            query,
+            exclude,
+            open_docs,
+            max_file_size,
+            max_lines,
+            state,
+        } => {
+            return crate::workspace::run_workspace_search(
+                req.id,
+                crate::workspace::WsSearchJob {
+                    root,
+                    generation,
+                    query,
+                    exclude,
+                    open_docs,
+                    max_file_size,
+                    max_lines,
+                    state,
+                },
+                ports,
+                cancel,
+                emit,
+            );
+        }
+        // `.editorconfig` の探索は祖先 1 段ごとに区切って譲る (`io` を長く占めない、07 §10.3 の EC-8)
+        JobKind::ReadEditorConfig {
+            path,
+            safe_dirs,
+            walk,
+        } => {
+            return crate::io::editorconfig::run_editorconfig_step(
+                req.id, path, safe_dirs, walk, ports, emit,
+            );
+        }
+        kind => JobRequest { kind, ..req },
+    };
     let body = match &req.kind {
         JobKind::LastVersion { current } => JobResult::LastVersionChecked {
             outcome: crate::io::last_version::check_and_record(&*ports.fs, current),
@@ -37,7 +128,17 @@ pub fn run_job(
             swaps: ports.fs.list_swaps().unwrap_or_default(),
             leftovers: crate::io::leftover::scan(&*ports.fs),
         },
-        JobKind::Open { path, opts } => run_open(req.id, path, *opts, ports, cancel, emit),
+        JobKind::WorkspaceRoot {
+            explicit,
+            args,
+            cwd,
+            markers,
+        } => crate::workspace::root::detect_root(&*ports.fs, explicit.as_ref(), args, cwd, markers),
+        JobKind::Open {
+            path,
+            opts,
+            known_ids,
+        } => run_open(req.id, path, *opts, known_ids, ports, cancel, emit),
         JobKind::OpenStdin { opts } => run_open_stdin(req.id, *opts, ports, cancel, emit),
         JobKind::Save {
             path,
@@ -124,6 +225,26 @@ pub fn run_job(
                 },
             }
         }
+        JobKind::TextTransform {
+            snapshot,
+            op,
+            ranges,
+        } => {
+            match crate::document::transform::build_text_transform(snapshot, *op, ranges, cancel) {
+                Ok(built) => JobResult::TextTransformDone {
+                    changes: built.changes,
+                    sort_skipped_cr_lf: built.sort_skipped_cr_lf,
+                },
+                Err(crate::document::transform::TransformError::Cancelled) => JobResult::Failed {
+                    err: JobError::Cancelled,
+                },
+                Err(crate::document::transform::TransformError::OutOfMemory { requested }) => {
+                    JobResult::Failed {
+                        err: JobError::OutOfMemory { requested },
+                    }
+                }
+            }
+        }
         JobKind::ReplaceAll {
             snapshot,
             query,
@@ -193,7 +314,7 @@ pub fn run_job(
                 cancel,
                 emit,
             );
-            return;
+            return JobStep::Done;
         }
         JobKind::WriteRecovery { doc } => match ports.fs.write_recovery(doc) {
             Ok(path) => JobResult::RecoveryWritten { path },
@@ -233,9 +354,20 @@ pub fn run_job(
                 err: JobError::Fs(err),
             },
         },
-        JobKind::ReadTheme { dir, name, origin } => {
+        JobKind::ReadTheme {
+            dir,
+            name,
+            origin,
+            verify,
+        } => {
+            let unstable = std::cell::Cell::new(false);
             let read = |n: &str| -> Result<Option<String>, String> {
-                match read_config_file(&*ports.fs, &dir.join(format!("{n}.toml"))) {
+                let (file, stable) =
+                    read_config_verified(&*ports.fs, &dir.join(format!("{n}.toml")), *verify);
+                if !stable {
+                    unstable.set(true);
+                }
+                match file {
                     Ok(Some(b)) => String::from_utf8(b)
                         .map(Some)
                         .map_err(|_| "not valid UTF-8".to_owned()),
@@ -249,34 +381,161 @@ pub fn run_job(
                 name: name.clone(),
                 theme,
                 reports,
+                unstable: unstable.get(),
             }
         }
         JobKind::ReadConfig {
             files,
             keymap,
             locales,
-        } => JobResult::ConfigRead {
-            config: files
-                .iter()
-                .map(|f| read_config_file(&*ports.fs, f))
-                .collect(),
-            keymap: keymap.as_ref().map(|k| read_config_file(&*ports.fs, k)),
-            locales: locales.as_ref().map(|(dir, chosen)| {
-                crate::io::config_reload::scan_locales(&*ports.fs, dir, *chosen)
-            }),
+            verify,
+        } => {
+            let mut unstable = false;
+            let mut read = |f: &FsPath| {
+                let (file, stable) = read_config_verified(&*ports.fs, f, *verify);
+                unstable |= !stable;
+                file
+            };
+            let config = files.iter().map(&mut read).collect();
+            let keymap = keymap.as_ref().map(&mut read);
+            JobResult::ConfigRead {
+                config,
+                keymap,
+                locales: locales.as_ref().map(|(dir, chosen)| {
+                    crate::io::config_reload::scan_locales(&*ports.fs, dir, *chosen)
+                }),
+                unstable,
+            }
+        }
+        JobKind::ResolveConfigWatch { targets } => JobResult::ConfigWatchResolved {
+            dirs: crate::io::watch_config::resolve_config_watch(&*ports.fs, targets),
         },
-        JobKind::Metadata { path, purpose } => match ports.fs.metadata(path) {
-            Ok(meta) => {
+        JobKind::PrecompileLanguages {
+            set,
+            workspace,
+            workspace_files,
+        } => {
+            let mut reports = set.precompile();
+            if let Some(ws) = workspace {
+                // ワークスペース層の集まりにはユーザー層の定義も入っているので、診断はワークスペース層のファイルの分だけ
+                let more = ws
+                    .precompile()
+                    .into_iter()
+                    .filter(|(f, _)| workspace_files.contains(f));
+                eve_config::merge_reports(&mut reports, more);
+            }
+            JobResult::LanguagesPrecompiled {
+                reports,
+                set: set.clone(),
+                workspace: workspace.clone(),
+            }
+        }
+        JobKind::ReadLanguages {
+            dir,
+            config,
+            workspace,
+            precompile,
+            workspace_files,
+            verify,
+        } => {
+            let stamps = |d: &FsPath| crate::io::watch_config::toml_stamps(&*ports.fs, d);
+            let before = dir.as_ref().filter(|_| *verify).map(stamps);
+            let (mut defs, mut reports) = match dir {
+                Some(d) => crate::io::languages::read_language_dir(&*ports.fs, d),
+                None => (Vec::new(), Vec::new()),
+            };
+            let unstable = before.is_some_and(|b| dir.as_ref().map(stamps) != Some(b));
+            let mut all = config.clone();
+            all.append(&mut defs);
+            let (set, more) = eve_config::LanguageSet::build(&all);
+            eve_config::merge_reports(&mut reports, more);
+            // ワークスペース層を重ねた集まり。診断はワークスペース層のファイルのものだけ (ユーザー層の分は上と同じ)
+            let workspace_set = (!workspace.is_empty()).then(|| {
+                let (ws, more) = eve_config::LanguageSet::build_layers(&all, workspace);
+                let ws_files: Vec<&str> = workspace.iter().map(|d| d.source.as_str()).collect();
+                eve_config::merge_reports(
+                    &mut reports,
+                    more.into_iter()
+                        .filter(|(f, _)| ws_files.contains(&f.as_str())),
+                );
+                std::sync::Arc::new(ws)
+            });
+            if *precompile {
+                eve_config::merge_reports(&mut reports, set.precompile());
+                if let Some(ws) = &workspace_set {
+                    let more = ws
+                        .precompile()
+                        .into_iter()
+                        .filter(|(f, _)| workspace_files.contains(f));
+                    eve_config::merge_reports(&mut reports, more);
+                }
+            }
+            JobResult::LanguagesRead {
+                set: std::sync::Arc::new(set),
+                workspace_set,
+                reports,
+                unstable,
+            }
+        }
+        JobKind::ReadWorkspaceConfig {
+            root,
+            conditions,
+            safe_dirs,
+            verify,
+        } => {
+            let files = crate::io::workspace_config::workspace_files(root);
+            let stamps = || {
+                files
+                    .iter()
+                    .map(|f| crate::io::watch_config::read_stamp(&*ports.fs, f))
+                    .collect::<Vec<_>>()
+            };
+            let before = verify.then(stamps);
+            let mut read = crate::io::workspace_config::read_workspace_config(
+                &*ports.fs,
+                root,
+                *conditions,
+                safe_dirs,
+            );
+            read.unstable = before.is_some_and(|b| b != stamps());
+            JobResult::WorkspaceConfigRead(read)
+        }
+        JobKind::Metadata {
+            path,
+            purpose,
+            known_ids,
+        } => match ports.fs.metadata(path) {
+            Ok(mut meta) => {
+                // 名前を付けて保存の保存先は、同じファイルの判定 (03 §12.7.6 の 2) に canonical のパスと、識別が古いと
+                // 確かめた文書の一覧も返す。`path` 自身を canonicalize できなければ識別を使わない (03 §12.7.6 の 0)
+                let (canonical, stale) = if *purpose == MetaPurpose::SaveAsTarget {
+                    let (canonical, source) =
+                        crate::io::same_file::canonical_of(ports.fs.as_ref(), path);
+                    if source != crate::io::same_file::CanonicalSource::Direct {
+                        meta.file_id_unique = false;
+                    }
+                    let stale = crate::io::same_file::stale_known_ids(
+                        ports.fs.as_ref(),
+                        meta.file_id,
+                        known_ids,
+                    );
+                    (canonical, stale)
+                } else {
+                    (None, Vec::new())
+                };
                 if cancel.is_cancelled() {
                     JobResult::Failed {
                         err: JobError::Cancelled,
                     }
                 } else {
-                    // 未変更の保存の可否と外部変更の確認は、16 MiB 以下なら内容ハッシュでも照合する (05 §5.5)。読めなければ付けない
+                    // 未変更の保存の可否と外部変更の確認は、16 MiB 以下なら内容ハッシュでも照合する (05 §5.5)。読めなければ付けない。
+                    // 監視の照合は、読むと呼び戻しが起きるファイル (オンライン専用) では取らない (照合でファイルを呼び戻さない、
+                    // 03 §9.5.1 の WATCH-5)
                     let hash = if matches!(
                         purpose,
                         MetaPurpose::UnchangedSave | MetaPurpose::ExternalCheck
-                    ) {
+                    ) || (*purpose == MetaPurpose::WatchCheck && !meta.offline)
+                    {
                         crate::io::content_hash::hash_file(ports.fs.as_ref(), path, meta.len)
                             .ok()
                             .flatten()
@@ -284,25 +543,71 @@ pub fn run_job(
                         None
                     };
                     let stamp = FileStamp::from_meta(&meta, hash);
-                    JobResult::Meta { meta, stamp }
+                    JobResult::Meta {
+                        meta,
+                        stamp,
+                        canonical,
+                        stale,
+                    }
+                }
+            }
+            // 名前を付けて保存の保存先が無い: 新しく作るファイルの canonical (親を canonicalize してファイル名を付けた
+            // もの) も返す。ほかのまだ無いファイルとして開いた文書と同じ保存先かを見る (03 §9.7 (a) の 1b)
+            Err(err)
+                if *purpose == MetaPurpose::SaveAsTarget
+                    && err.kind == crate::io::fs::FsErrorKind::NotFound =>
+            {
+                if cancel.is_cancelled() {
+                    JobResult::Failed {
+                        err: JobError::Cancelled,
+                    }
+                } else {
+                    JobResult::TargetAbsent {
+                        canonical: crate::io::same_file::canonical_of(ports.fs.as_ref(), path).0,
+                        err,
+                    }
                 }
             }
             Err(err) => JobResult::Failed {
                 err: JobError::Fs(err),
             },
         },
+        JobKind::WorkspaceScan { .. }
+        | JobKind::FinderMatch { .. }
+        | JobKind::WorkspaceSearch { .. }
+        | JobKind::ReleaseCandidates { .. }
+        | JobKind::ReadEditorConfig { .. } => {
+            unreachable!("区切って譲るジョブと解放のジョブは上で処理した")
+        }
     };
     emit(JobOutput { job: req.id, body });
+    JobStep::Done
 }
 
 /// 設定ファイルの大きさの上限 (これを超えるものは設定ではないとみなして読まない)。
 const CONFIG_FILE_MAX: usize = 4 << 20;
 
+/// 設定ファイルを読む。`verify` なら、読む前と読んだ後の大きさと更新日時を比べ、同じだったか (`true`) も返す (07 §6 の
+/// RLD-3。`verify` でなければ常に `true`)。
+fn read_config_verified(
+    fs: &dyn crate::io::fs::FileSystem,
+    path: &FsPath,
+    verify: bool,
+) -> (ConfigFile, bool) {
+    if !verify {
+        return (read_config_file(fs, path), true);
+    }
+    let before = crate::io::watch_config::read_stamp(fs, path);
+    let file = read_config_file(fs, path);
+    let stable = crate::io::watch_config::read_stamp(fs, path) == before;
+    (file, stable)
+}
+
 fn read_config_file(fs: &dyn crate::io::fs::FileSystem, path: &FsPath) -> ConfigFile {
     let mut r = match fs.open_read(path) {
         Ok(r) => r,
         Err(e) if e.kind == crate::io::fs::FsErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(format!("{:?}", e.kind)),
+        Err(e) => return Err(crate::io::error_keys::fs_reason(&e)),
     };
     let mut out = Vec::new();
     loop {
@@ -387,6 +692,8 @@ mod tests {
             link: None,
             fs_kind: FsKind::Local,
             owner_is_me: None,
+            offline: false,
+            file_id_unique: false,
         }
     }
 
@@ -407,13 +714,14 @@ mod tests {
             kind: JobKind::Metadata {
                 path: FsPath::from("/a"),
                 purpose: MetaPurpose::ExternalCheck,
+                known_ids: Vec::new(),
             },
         }
     }
 
     fn run(p: &JobPorts, c: &CancelToken) -> Vec<JobOutput> {
         let mut out = Vec::new();
-        run_job(&req(), p, c, &mut |r| out.push(r));
+        assert!(run_job(req(), p, c, &mut |r| out.push(r)).is_done());
         out
     }
 
@@ -510,7 +818,7 @@ mod tests {
             },
         };
         let mut out = Vec::new();
-        run_job(&r, &p, &cancel, &mut |x| out.push(x));
+        assert!(run_job(r, &p, &cancel, &mut |x| out.push(x)).is_done());
         out.pop().expect("終端の結果").body
     }
 

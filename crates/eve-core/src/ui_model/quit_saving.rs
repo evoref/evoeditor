@@ -16,6 +16,7 @@ use crate::ui_model::keys;
 use crate::ui_model::overlay::{ChoiceDef, ConfirmAction, ConfirmState, Continuation};
 use crate::{CommandResult, FsErrorKind, FsPath, JobError, JobResult};
 
+use crate::io::error_keys::{quit_abort_stderr_key, reason_label};
 use crate::io::pending::Pending;
 
 /// 保存を待つ時間。これを超えたら確認を出す。
@@ -63,9 +64,13 @@ impl EditorState {
             self.ui.quit_wait = None;
             return None;
         };
-        // 終了で置き換える (置き換え・開き直しなどの後続は終了に統合する)
-        for (j, _) in &jobs {
+        // 終了で置き換える (置き換え・開き直しなどの後続は終了に統合する)。`Esc` で後続を取り消した保存も、後続を終了にして
+        // `cancel_origin` を None に戻す (03 §9.7 の `cancel_origin = User` の行。取消しが間に合っていれば中止になり、終了しない)
+        // 後続を付けた保存は単独の保存でなくなるので、積んだ保存要求も捨てる (03 §9.3 手順 4)
+        for (j, d) in &jobs {
+            self.ui.save_cancelled_by_user.remove(j);
             self.ui.continuations.insert(*j, Continuation::Quit);
+            self.io.save_queue.remove(d);
         }
         match self.ui.quit_wait {
             // もう一度 `app.quit`: 確認をすぐに出す
@@ -165,6 +170,8 @@ impl EditorState {
         let jobs = self.saving_jobs();
         for (j, _) in &jobs {
             self.ui.continuations.remove(j);
+            // `cancel_origin = QuitAbort` (`quit_abort`) が `User` に代わる
+            self.ui.save_cancelled_by_user.remove(j);
             self.jobs.cancel(*j);
         }
         // 読込中の標準入力の文書は黙って捨てない: 受け取った量によらず読込を止め (`Stopped` と同じ。受け渡し待ちの分も
@@ -207,23 +214,16 @@ impl EditorState {
                 err: JobError::Fs(e),
                 ..
             } => {
+                let key = quit_abort_stderr_key(&e.kind);
                 abort.stderr.push(match &e.kind {
-                    FsErrorKind::ReplacedMovedToBackup { backup } => line(
-                        "stderr.quit_abort.moved_to_backup",
-                        vec![("path", p), ("backup", backup.display())],
-                    ),
-                    FsErrorKind::InPlaceFailed { backup: Some(b) } => line(
-                        "stderr.quit_abort.in_place_failed",
-                        vec![("path", p), ("backup", b.display())],
-                    ),
-                    FsErrorKind::InPlaceFailed { backup: None } => line(
-                        "stderr.quit_abort.in_place_failed_no_backup",
-                        vec![("path", p)],
-                    ),
-                    other => line(
-                        "stderr.quit_abort.save_failed",
-                        vec![("path", p), ("reason", format!("{other:?}"))],
-                    ),
+                    FsErrorKind::ReplacedMovedToBackup { backup } => {
+                        line(key, vec![("path", p), ("backup", backup.display())])
+                    }
+                    FsErrorKind::InPlaceFailed { backup: Some(b) } => {
+                        line(key, vec![("path", p), ("backup", b.display())])
+                    }
+                    FsErrorKind::InPlaceFailed { backup: None } => line(key, vec![("path", p)]),
+                    other => line(key, vec![("path", p), ("reason", format!("{other:?}"))]),
                 });
                 true
             }
@@ -234,7 +234,7 @@ impl EditorState {
             } => {
                 abort.stderr.push(line(
                     "stderr.quit_abort.save_failed",
-                    vec![("path", p), ("reason", crate::io::file::reason_label(err))],
+                    vec![("path", p), ("reason", reason_label(err))],
                 ));
                 true
             }
@@ -253,7 +253,8 @@ impl EditorState {
         }
     }
 
-    /// 保存ジョブと、止めた標準入力の読込がすべて終わっていれば、dirty な文書の退避を伴う終了を要求する。
+    /// 保存ジョブと、止めた標準入力の読込がすべて終わっていれば、緊急退避の対象 (dirty な文書と、まだ名前を付けて保存して
+    /// いない標準入力の文書) の退避を伴う終了を要求する。
     pub(crate) fn quit_abort_check(&mut self) {
         let Some(abort) = self.ui.quit_abort.as_ref() else {
             return;
@@ -268,6 +269,8 @@ impl EditorState {
             .take()
             .map(|a| a.stderr)
             .unwrap_or_default();
+        // 退避の対象は緊急退避と同じ (`--readonly` で開いた標準入力の文書も、dirty でなくても退避する。03 §9.7 (f)・
+        // §10.1 の「対象」)。Host は公開物のスロットから退避する
         self.push_effect(Effect::Quit {
             // 終了の要求のコード (`app.quit_with_error` なら 4、07 §18.4)
             code: self.ui.quit_code,

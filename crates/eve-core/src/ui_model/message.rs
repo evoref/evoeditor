@@ -83,9 +83,9 @@ impl EditorState {
     }
 
     /// すべての割当を更新する (ヘルプのキー一覧用)。
-    pub fn set_all_key_bindings(
+    pub(crate) fn set_all_key_bindings(
         &mut self,
-        all: std::collections::BTreeMap<String, Vec<(Vec<eve_view::KeyStroke>, bool)>>,
+        all: std::collections::BTreeMap<String, Vec<crate::ui_model::help::KeyEntry>>,
     ) {
         self.keys.key_all = all;
     }
@@ -113,8 +113,13 @@ impl EditorState {
     /// 理由があればそれ (衝突の文書 (b)・ISO-2022-JP・バイナリは専用のメッセージ。ほかは `msg.edit.read_only` に
     /// その理由)、無ければ `InvalidBytes` (切替で、確認の後に編集できる)、どちらでもなければ `msg.edit.read_only`。
     pub(crate) fn notify_read_only(&mut self) {
+        self.notify_read_only_of(self.active_document());
+    }
+
+    /// `notify_read_only` の文書を指定する形 (前に出ていない文書に当てる非同期の編集の結果。03 §15.8 の TXT-6)。
+    pub(crate) fn notify_read_only_of(&mut self, doc: Option<eve_view::DocumentId>) {
         use crate::document::ReadOnlyReason as R;
-        let doc = self.active_document().and_then(|d| self.document(d));
+        let doc = doc.and_then(|d| self.document(d));
         // 読込中 (`Loading` / 先行表示の `Partial`) は理由ではなく状態: 読込を待つか取り消すかを案内する専用の
         // メッセージ (03 §9.2.1 の「できない操作」、04 §15.2 の `msg.edit.read_only_loading`)
         if doc.is_some_and(|d| d.load_state != crate::document::LoadState::Ready) {
@@ -161,6 +166,96 @@ impl EditorState {
     pub fn show_message(&mut self, level: MessageLevel, key: &str, args: &[(&str, &str)]) {
         let (text, hint) = self.resolve_message(self.catalog(), key, args);
         self.push_message(level, key, text, hint);
+    }
+
+    /// ファイル監視の知らせ (情報、03 §9.5.1 の WATCH-6 / WATCH-7)。表示中のメッセージが警告・エラーなら、それを置き換えずに
+    /// 履歴にだけ積む (読まれていない警告・エラーを、利用者の操作に依らない監視の知らせで消さない)。
+    pub(crate) fn show_watch_message(&mut self, key: &str, args: &[(&str, &str)]) {
+        self.show_background_message(MessageLevel::Info, key, args);
+    }
+
+    /// 利用者の操作に依らず、ジョブの結果で非同期に届く知らせ (監視の知らせ、`.editorconfig` とワークスペース層の診断の
+    /// 要約。07 §10.3 の段 6 の細目)。表示中のメッセージが警告・エラーなら、それを置き換えずに履歴にだけ積む。
+    pub(crate) fn show_background_message(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        args: &[(&str, &str)],
+    ) {
+        let (text, hint) = self.resolve_message(self.catalog(), key, args);
+        self.push_background_message(level, key, text, hint);
+    }
+
+    /// `show_background_message` の、補う言語の **同梱の** カタログで解決するもの (言語ファイルの診断の要約、07 §17.4)。
+    pub(crate) fn show_builtin_background_message(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        args: &[(&str, &str)],
+    ) {
+        let (text, hint) = self.resolve_message(self.builtin_catalog(), key, args);
+        self.push_background_message(level, key, text, hint);
+    }
+
+    /// 表示中のメッセージが警告・エラーか (非同期の知らせで置き換えない)。
+    pub(crate) fn message_is_alert(&self) -> bool {
+        self.ui
+            .message
+            .as_ref()
+            .is_some_and(|m| m.level != MessageLevel::Info)
+    }
+
+    /// 解決した非同期の知らせを出す: 表示中が警告・エラーなら履歴にだけ積み、そうでなければ `push_message` と同じ。
+    fn push_background_message(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        text: String,
+        hint: Option<String>,
+    ) {
+        if !self.message_is_alert() {
+            self.push_message(level, key, text, hint);
+            return;
+        }
+        if self.ui.message_log.len() >= HISTORY_MAX {
+            self.ui.message_log.pop_front();
+        }
+        self.ui.message_log.push_back(LoggedMessage {
+            level,
+            text,
+            hint,
+            at: self.now,
+        });
+    }
+
+    /// `show_background_message` に付記 `suffix` (無ければ付けない) を足したもの。表示中のメッセージが警告・エラーなら
+    /// 置き換えずに履歴にだけ積む (積んだ保存要求の再実行の完了、03 §9.7 の「深さ 1 の待ち行列の細目」)。
+    pub(crate) fn show_background_message_with_suffix(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        args: &[(&str, &str)],
+        suffix: Option<&str>,
+    ) {
+        let (text, hint) = self.resolve_message(self.catalog(), key, args);
+        let text = match suffix {
+            Some(s) => format!("{text} {s}"),
+            None => text,
+        };
+        self.push_background_message(level, key, text, hint);
+    }
+
+    /// `show_message` の本文の後ろに `suffix` を空白をはさんで足したもの (保存時の変換の付記、04 §8.16)。対処 (`.hint`) は
+    /// そのまま。
+    pub(crate) fn show_message_appended(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        args: &[(&str, &str)],
+        suffix: &str,
+    ) {
+        let (text, hint) = self.resolve_message(self.catalog(), key, args);
+        self.push_message(level, key, format!("{text} {suffix}"), hint);
     }
 
     /// `show_message` の、補う言語の **同梱の** カタログで解決するもの (言語ファイルの診断の要約。重ねた表が壊れていても

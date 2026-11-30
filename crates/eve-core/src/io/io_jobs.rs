@@ -85,17 +85,21 @@ pub struct OpenOptions {
     /// 先行表示 (`JobResult::Partial`、03 §9.2.1。v0.4 の M25) を送ってよい。core が新しく開く読込 (`file.open`・起動時の
     /// パス) のときだけ立てる。再読込・文字コードを指定して開き直すでは立てない。確認からの再投入は引き継ぐ (02 §9.3)。
     pub partial: bool,
+    /// パスが無ければ新規の文書にせず `Failed { Fs(NotFound) }` で終える (v0.5 の M31。ファインダ・横断検索から開くときだけ
+    /// 立てる。走査の後に消えたファイルを空の新規の文書にしない、03 §9.2 手順 2・§12.7.4)。
+    pub must_exist: bool,
 }
 
 pub(crate) fn run_open(
     id: JobId,
     path: &FsPath,
     opts: OpenOptions,
+    known_ids: &[crate::jobs::KnownFileId],
     ports: &JobPorts,
     cancel: &CancelToken,
     emit: &mut dyn FnMut(JobOutput),
 ) -> JobResult {
-    open_inner(id, path, opts, ports, cancel, emit, None)
+    open_inner(id, path, opts, known_ids, ports, cancel, emit, None)
 }
 
 mod partial;
@@ -150,10 +154,89 @@ fn redetect(chunk: &[u8], chunk_is_file_end: bool, opts: &DetectOptions) -> Opti
     redetect_window(window, complete, opts).and_then(|d| d.encoding())
 }
 
+/// 横断検索の 1 ファイルの復号の結果 (03 §12.7.5 の 3)。
+#[derive(Debug)]
+pub(crate) enum SearchDecoded {
+    /// 読込と同じ本文 (不正バイトはエスケープ済み)。
+    Text(Snapshot),
+    /// バイナリの疑い (§8.2 手順 4) か、対応していない BOM (UTF-32、手順 1)。探さない。
+    Binary,
+    /// 取り消された。
+    Cancelled,
+}
+
+/// 横断検索の 1 ファイルを、読込 (`open_inner`) と同じ規則で判定して復号する (03 §12.7.5 の 3、01 FR-405 AC-2)。`chunks` は
+/// `open_read` が返したチャンクの並び (判定に使う先頭と、判定し直しの窓は読込と同じくチャンクの単位で決まる)。
+/// 読込との違いは確認を出さないことだけ: バイナリと未対応の BOM は探さず、不正バイトの多いファイルは復号したまま返す。
+/// 取消しはチャンク (既定 1 MiB) ごとに見る。
+pub(crate) fn decode_for_search(chunks: &[Vec<u8>], cancel: &CancelToken) -> SearchDecoded {
+    decode_search_pass(chunks, None, cancel)
+}
+
+/// `decode_for_search` の 1 回の復号。`forced` は判定し直しで決まった文字コード (読込の `Redo` と同じく 1 回だけ)。
+fn decode_search_pass(
+    chunks: &[Vec<u8>],
+    forced: Option<Encoding>,
+    cancel: &CancelToken,
+) -> SearchDecoded {
+    let total: usize = chunks.iter().map(Vec::len).sum();
+    let det_opts = DetectOptions::default().with_forced(forced);
+    let Some(first) = chunks.iter().find(|c| !c.is_empty()) else {
+        // 空のファイル (読込と同じく判定なしで空の本文)
+        return SearchDecoded::Text(Snapshot::default());
+    };
+    let head = &first[..first.len().min(SNIFF_LEN)];
+    let Detection {
+        kind, confidence, ..
+    } = detect(head, total <= head.len(), &det_opts);
+    let (enc, bom_len) = match kind {
+        DetectedKind::Utf8 { bom_len } => (Encoding::Utf8, bom_len),
+        DetectedKind::Encoded { encoding, bom_len } => (encoding, bom_len),
+        // バイナリの疑いと対応していない BOM (読込なら確認を出すもの) は探さない
+        _ => return SearchDecoded::Binary,
+    };
+    let mut dec = Decoder::new(enc, bom_len > 0);
+    let mut builder = TextBuilder::new();
+    let mut out = String::new();
+    let mut redetect_checked = false;
+    let mut read_total = 0usize;
+    for chunk in chunks.iter().filter(|c| !c.is_empty()) {
+        if cancel.is_cancelled() {
+            return SearchDecoded::Cancelled;
+        }
+        read_total += chunk.len();
+        // 再判定 (03 §8.2.1): 読込と同じく、信頼度「低」の UTF-8 で、後半に別の文字コードが現れたら 1 回だけやり直す
+        if !redetect_checked
+            && forced.is_none()
+            && enc == Encoding::Utf8
+            && confidence == Confidence::Low
+        {
+            if let Some(other) = redetect(chunk, read_total >= total, &det_opts) {
+                return decode_search_pass(chunks, Some(other), cancel);
+            }
+            if find_iso_switch(chunk).is_some() || std::str::from_utf8(chunk).is_err() {
+                redetect_checked = true;
+            }
+        }
+        out.clear();
+        dec.decode(chunk, false, &mut out);
+        builder.append(&out);
+    }
+    out.clear();
+    dec.decode(&[], true, &mut out);
+    builder.append(&out);
+    SearchDecoded::Text(builder.finish().snapshot())
+}
+
+#[allow(
+    clippy::too_many_arguments,
+    reason = "読込のジョブの文脈 (`JobKind::Open` の中身と Port・取消し・送り口・やり直し) をそのまま受ける"
+)]
 fn open_inner(
     id: JobId,
     path: &FsPath,
     opts: OpenOptions,
+    known_ids: &[crate::jobs::KnownFileId],
     ports: &JobPorts,
     cancel: &CancelToken,
     emit: &mut dyn FnMut(JobOutput),
@@ -168,14 +251,38 @@ fn open_inner(
     // 1. 残っている保存中フラグ (開くたびに 1 回。ディレクトリは列挙しない)。見つけた痕跡は T の有無と合わせて写像する
     let inflight = ports.fs.inflight_for(path).unwrap_or_default();
 
+    // 2b. 同じファイルの判定の識別 (03 §9.2 手順 2b、§12.7.6 の 1)。読込と確認 (`NeedsConfirm`) の前に 1 回だけ送る
+    // (確認を待つ文書も識別を持ち、別の書き方のパスで開いた同じファイルが 2 つの文書にならない)。判定のやり直し (`redo`)
+    // の読み直しでは送らない
+    let mut send_identity = |file_id, file_id_unique, canonical, stale| {
+        if redo.is_none() {
+            emit(JobOutput {
+                job: id,
+                body: JobResult::Identity {
+                    file_id,
+                    file_id_unique,
+                    canonical,
+                    stale,
+                },
+            });
+        }
+    };
+
     // 2. metadata
     let meta = match ports.fs.metadata(path) {
         Ok(m) => m,
+        // 在るはずのファイル (ファインダ・横断検索で選んだもの) が無い: 新規の文書にしない
+        Err(e) if e.kind == FsErrorKind::NotFound && opts.must_exist => {
+            return fail(JobError::Fs(e));
+        }
         Err(e) if e.kind == FsErrorKind::NotFound => {
             let parent_missing = match e.detail {
                 Some(FsErrorDetail::ParentMissing { dir }) => Some(dir),
                 _ => None,
             };
+            // 新規のファイル: canonical は親を canonicalize してファイル名を付けたもの (NewFile の前に送る)
+            let (canonical, _) = crate::io::same_file::canonical_of(ports.fs.as_ref(), path);
+            send_identity(None, false, canonical, Vec::new());
             return JobResult::NewFile {
                 parent_missing,
                 interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, false),
@@ -189,6 +296,16 @@ fn open_inner(
             FsErrorDetail::NotAFile,
         )));
     }
+    if cancel.is_cancelled() {
+        return cancelled();
+    }
+    // `path` 自身を canonicalize できなかった (代わりのパス) ときは識別を使わない (ボリュームの条件が効かない)。文書の
+    // 古い識別 (文書のファイルが外で作り直され、番号を使い回した) は一覧で返し、主スレッドがその文書の識別を下ろす
+    // (03 §12.7.6 の 0 と「古い識別の確かめ」)
+    let (canonical, source) = crate::io::same_file::canonical_of(ports.fs.as_ref(), path);
+    let unique = meta.file_id_unique && source == crate::io::same_file::CanonicalSource::Direct;
+    let stale = crate::io::same_file::stale_known_ids(ports.fs.as_ref(), meta.file_id, known_ids);
+    send_identity(meta.file_id, unique, canonical, stale);
     if cancel.is_cancelled() {
         return cancelled();
     }
@@ -348,7 +465,7 @@ fn open_inner(
                     partial_sent: head.as_ref().is_some_and(HeadCopy::sent),
                 };
                 drop(head);
-                return open_inner(id, path, again, ports, cancel, emit, Some(redo));
+                return open_inner(id, path, again, known_ids, ports, cancel, emit, Some(redo));
             }
             // 不正な UTF-8 も ISO-2022-JP の列も無い間は、次のチャンクでも見る。最初に見つけた契機で一度だけ判定する
             if find_iso_switch(chunk).is_some() || std::str::from_utf8(chunk).is_err() {
@@ -1537,6 +1654,24 @@ mod escape_merge;
 mod tests {
     use super::*;
     use crate::jobs::SaveStrategy;
+
+    #[test]
+    fn 横断検索の復号は取り消されたら_cancelled_を返す() {
+        let chunks = vec![b"hit\n".to_vec()];
+        let cancel = CancelToken::new();
+        assert!(matches!(
+            decode_for_search(&chunks, &cancel),
+            SearchDecoded::Text(_)
+        ));
+        cancel.cancel();
+        assert!(
+            matches!(
+                decode_for_search(&chunks, &cancel),
+                SearchDecoded::Cancelled
+            ),
+            "チャンクごとに取消しを見る"
+        );
+    }
 
     /// 本番の書き込みの供給 (`SnapshotSource`) が返す内容の全部。
     fn written(text: &str, encoding: Encoding, bom: bool) -> Vec<u8> {

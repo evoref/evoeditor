@@ -6,7 +6,9 @@ use eve_text::Text;
 use eve_view::JobId;
 
 use crate::document::{PreservedMap, ReadOnlyReasons, TextFormat};
-use crate::io::fs::{FileMeta, FileStamp, FsError, InterruptedSave, RecoveryDirEntry, SaveReport};
+use crate::io::fs::{
+    FileId, FileMeta, FileStamp, FsError, InterruptedSave, RecoveryDirEntry, SaveReport,
+};
 use crate::io::fspath::FsPath;
 
 /// 確認が要る理由 (03 §9.2)。ジョブは確認を求めて終了し、回答を得た main が再投入する。
@@ -79,6 +81,30 @@ pub enum JobResult {
         meta: FileMeta,
         /// 外部変更の検出に使う Stamp。
         stamp: FileStamp,
+        /// canonical のパス (v0.5 の M31。`MetaPurpose::SaveAsTarget` だけが入れる、03 §12.7.6 の 2。ほかは `None`)。
+        canonical: Option<FsPath>,
+        /// 識別が古いと確かめた文書 (`known_ids` のうち、今は同じ識別でないもの。`SaveAsTarget` だけ。03 §12.7.6 の 0)。
+        stale: Vec<crate::jobs::KnownFileId>,
+    },
+    /// `Metadata { purpose: SaveAsTarget }` で保存先が無かった (`NotFound`。詳細に親フォルダが無い・ダングリングのリンクを
+    /// 持つ)。`canonical` は親ディレクトリを canonicalize してファイル名を付けたもの (03 §12.7.6 の 2)。v0.5 の M31。
+    TargetAbsent {
+        /// `metadata` の失敗 (`NotFound`)。
+        err: FsError,
+        /// 保存先の canonical のパス (親を canonicalize できなければ `None`)。
+        canonical: Option<FsPath>,
+    },
+    /// 開くファイルの識別 (03 §9.2 手順 2b、§12.7.6 の 1。v0.5 の M31)。終わりではない。開くジョブが `metadata` と
+    /// `canonicalize` の後、読込と確認 (`NeedsConfirm`) の前に 1 回送る (新規のファイルは `NewFile` の前に送る)。
+    Identity {
+        /// ファイルの識別 (新規のファイルは `None`)。
+        file_id: Option<FileId>,
+        /// `file_id` を同じファイルの判定に使ってよい (`FileMeta.file_id_unique`)。
+        file_id_unique: bool,
+        /// canonical のパス (新規のファイルは親を canonicalize してファイル名を付けたもの)。取れなければ `None`。
+        canonical: Option<FsPath>,
+        /// 識別が古いと確かめた文書 (`known_ids` のうち、今は同じ識別でないもの。主スレッドがその文書の識別を下ろす)。
+        stale: Vec<crate::jobs::KnownFileId>,
     },
     /// 読込の完了。
     Complete {
@@ -128,6 +154,8 @@ pub enum JobResult {
         theme: Option<eve_config::theme::Theme>,
         /// ファイルごとの診断 (ファイルの名前と診断の組)。
         reports: Vec<(String, Vec<eve_config::Diagnostic>)>,
+        /// `verify` で、読む前と読んだ後でファイルの大きさか更新日時が変わっていた (07 §6 の RLD-3)。
+        unstable: bool,
     },
     /// `ReadConfig` の結果。
     ConfigRead {
@@ -137,6 +165,39 @@ pub enum JobResult {
         keymap: Option<ConfigFile>,
         /// `locales` を一覧した結果。調べなかったときは `None`。
         locales: Option<crate::io::config_reload::LocaleScan>,
+        /// `verify` で、読む前と読んだ後でファイルの大きさか更新日時が変わっていた (07 §6 の RLD-3)。
+        unstable: bool,
+    },
+    /// `ReadLanguages` の結果。
+    LanguagesRead {
+        /// 組込みにユーザー層の定義を重ねた定義の集まり (`first_line` の正規表現は、起動時の 1 回のほか (`config.reload`・
+        /// ワークスペース層が届いた契機) は組んである。起動時の 1 回は組んでいない。組むのは
+        /// `PrecompileLanguages`)。
+        set: std::sync::Arc<eve_config::LanguageSet>,
+        /// ワークスペース層の定義も重ねた集まり (ワークスペース層に定義が無ければ `None`)。
+        workspace_set: Option<std::sync::Arc<eve_config::LanguageSet>>,
+        /// ファイルごとの診断 (表示名 `languages/<file>.toml`・`config.toml` など)。
+        reports: Vec<(String, Vec<eve_config::Diagnostic>)>,
+        /// `verify` で、読む前と読んだ後で `*.toml` の並びか大きさか更新日時が変わっていた (07 §6 の RLD-3)。
+        unstable: bool,
+    },
+    /// `ReadWorkspaceConfig` の結果。
+    WorkspaceConfigRead(crate::io::workspace_config::WorkspaceRead),
+    /// `ResolveConfigWatch` の結果 (監視するディレクトリと名前。無いディレクトリは含まない)。
+    ConfigWatchResolved {
+        /// 監視するディレクトリと名前。
+        dirs: Vec<crate::io::watch_config::ConfigWatchDir>,
+    },
+    /// `ReadEditorConfig` の結果。
+    EditorConfigRead(crate::io::editorconfig::EditorConfigRead),
+    /// `PrecompileLanguages` の結果。
+    LanguagesPrecompiled {
+        /// 組んだ定義の集まり (古い結果を見分ける)。
+        set: std::sync::Arc<eve_config::LanguageSet>,
+        /// 組んだワークスペース層の集まり (古い結果を見分ける)。
+        workspace: Option<std::sync::Arc<eve_config::LanguageSet>>,
+        /// 組めなかった `first_line` の診断 (表示名ごと)。
+        reports: Vec<(String, Vec<eve_config::Diagnostic>)>,
     },
     /// 起動時の退避ディレクトリの走査の結果 (新しい順ではなく列挙した順。main が整えて案内する)。
     RecoveryFound {
@@ -227,6 +288,17 @@ pub enum JobResult {
         /// 比較の結果。
         outcome: crate::LastVersionOutcome,
     },
+    /// ワークスペースのルートの検出の結果 (`WorkspaceRoot`、03 §12.7.1)。
+    WorkspaceRoot {
+        /// 決めたルート (canonicalize して 05 §3.3 の表示用の形にしたもの。できなければ正規化しただけのパス)。
+        root: FsPath,
+        /// どの規則で決まったか (07 §12.1 の 1〜4)。
+        source: crate::RootSource,
+        /// ディレクトリだった位置引数 (ルートにしたものを含む。投入したときのパスのまま)。
+        dir_args: Vec<FsPath>,
+        /// `--workspace` を使えなかった理由 (ディレクトリでない・無い・読めない)。使えたか、渡されなければ `None`。
+        explicit_error: Option<FsError>,
+    },
     /// 単発の検索の結果。`found` は (一致, 文書の端を越えたか)。
     FindNextDone {
         /// 見つけた一致 (バイト範囲) と、文書の端を越えて折り返したか。見つからなければ `None`。
@@ -236,6 +308,13 @@ pub enum JobResult {
     ConvertEolDone {
         /// 変換の `ChangeSet` (投入時の Revision に対するもの)。
         changes: eve_text::ChangeSet,
+    },
+    /// テキスト変換の `ChangeSet` ができた (03 §15.8 の TXT-6。v0.5 の M34)。
+    TextTransformDone {
+        /// 変換の `ChangeSet` (投入時の Revision に対するもの。変わる箇所が無ければ空)。
+        changes: eve_text::ChangeSet,
+        /// 並べ替えで、CR と LF がつながるので並べ替えなかったブロックがある (03 §15.8 の TXT-3)。
+        sort_skipped_cr_lf: bool,
     },
     /// すべて置換の `ChangeSet` ができた (`count` は置換する件数)。
     ReplaceAllDone {
@@ -293,6 +372,55 @@ pub enum JobResult {
     SearchLimited {
         /// 理由。
         limit: crate::search::ScanLimit,
+    },
+    /// ワークスペースの走査の候補の束 (非終端。`WorkspaceScan`、03 §12.7.7)。
+    ScanBatch {
+        /// 走査の世代。
+        generation: u64,
+        /// 候補の不変の塊 (主スレッドは `Arc` を列に足すだけ)。走査の終わりに、読めなかったディレクトリの数だけを届けるための
+        /// 空の塊もある。
+        chunk: std::sync::Arc<[crate::workspace::Candidate]>,
+        /// その時点までに読めなかったディレクトリの数。
+        unreadable_dirs: u64,
+    },
+    /// ワークスペースの走査の終端 (ルートが読めなければ代わりに `Failed`)。
+    ScanDone {
+        /// 走査の世代。
+        generation: u64,
+        /// 見つけた候補の数。
+        total: u64,
+        /// 上限か列挙の途中の失敗で、一覧が欠けている (`ui.finder.footer_truncated`)。
+        truncated: bool,
+    },
+    /// `ReleaseCandidates` の終端 (受け手は何もしない)。
+    Released,
+    /// 横断検索の結果の束 (非終端。`WorkspaceSearch` の区切りごと、03 §12.7.5)。一致の無い区切りでも、進捗を 100 ms
+    /// ごとに送る。
+    WorkspaceHits {
+        /// 検索の世代。
+        generation: u64,
+        /// この区切りで見つけた結果の行 (ファイルを見つけた順、ファイルの中は行の順)。
+        hits: Vec<crate::workspace::WsHit>,
+        /// その時点の進捗。
+        progress: crate::workspace::WsProgress,
+    },
+    /// 横断検索の終端 (ルートを読めなければ代わりに `Failed`)。
+    WorkspaceSearchDone {
+        /// 検索の世代。
+        generation: u64,
+        /// 最後の進捗。
+        progress: crate::workspace::WsProgress,
+        /// 結果の行の上限、または走査の上限・列挙の途中の失敗で打ち切った。
+        truncated: bool,
+    },
+    /// ファインダの照合の結果 (`FinderMatch` の終端、03 §12.7.4)。
+    FinderMatched {
+        /// 照合の世代。
+        generation: u64,
+        /// 一致した件数 (上位に入らなかったものを含む)。
+        matched: usize,
+        /// 上位 (並びの順。`top` 件まで)。
+        top: Vec<crate::workspace::FinderHit>,
     },
     /// ジョブの失敗 (キャンセルを含む)。
     Failed {

@@ -77,10 +77,16 @@ fn wait_stdin(stdin: &PlatformStdin) {
     }
 }
 
+/// 起動時に開くもの (位置引数の FILE・DIR・`-`) と、ワークスペースのルートの指定 (`--workspace`。07 §18.2 / §18.3)。
+struct Targets {
+    files: Vec<cli::FileArg>,
+    workspace: Option<String>,
+}
+
 /// 端末を始めて編集する起動の形: Host を組み立て、OS のコールバックとパニックのフックを入れて `Host::run` を回し、
 /// どの経路でも端末を復元してから終わり方 (終了時の行・退避・クラッシュログ) を出す。
 fn run(
-    files: Vec<cli::FileArg>,
+    Targets { files, workspace }: Targets,
     read_only: bool,
     encoding: Option<Encoding>,
     cli_locale: Option<&str>,
@@ -105,13 +111,19 @@ fn run(
     if read_stdin && let Err(code) = probe_terminal() {
         return code;
     }
+    // 端末でない標準入力は、ふつうのファイル (`< file`。流し直せる) かを移す前に判定する (03 §9.2.2 の「書く手段の無い文書」)
+    let stdin_kind = if stdin_terminal {
+        eve_core::StdinKind::Terminal
+    } else if read_stdin && eve_platform::stdin::stdin_is_file() {
+        eve_core::StdinKind::File
+    } else {
+        eve_core::StdinKind::Stream
+    };
     let files: Vec<eve_core::InitialFile> = files
         .into_iter()
         .map(|f| eve_core::InitialFile {
             target: if f.stdin {
-                eve_core::InitialTarget::Stdin {
-                    terminal: stdin_terminal,
-                }
+                eve_core::InitialTarget::Stdin(stdin_kind)
             } else {
                 eve_core::InitialTarget::Path(f.path)
             },
@@ -132,6 +144,7 @@ fn run(
         cli_locale,
         config_args,
         cli_log_level,
+        workspace,
         // 標準入力は、Host の組み立ての失敗し得る段 (作業ディレクトリ・ワーカー) の後に移す
         || if read_stdin { take_stdin() } else { None },
     ) {
@@ -210,6 +223,11 @@ fn main() -> ProcessExit {
             ..
         }) => modes::dump_config(&config, defaults, json),
         Ok(Cli::Run {
+            mode: cli::Mode::DumpLanguages,
+            config,
+            ..
+        }) => modes::dump_languages(&config),
+        Ok(Cli::Run {
             mode: cli::Mode::ListCommands { json },
             config,
             locale,
@@ -229,6 +247,7 @@ fn main() -> ProcessExit {
             ignored,
             config,
             log_level,
+            workspace,
             ..
         }) => match encoding.as_deref().map(Encoding::from_label) {
             // 07 §18.4: 文字コードの名前が分からないのは使い方の誤り
@@ -238,7 +257,7 @@ fn main() -> ProcessExit {
                 EXIT_USAGE
             }
             forced => run(
-                files,
+                Targets { files, workspace },
                 read_only,
                 forced.flatten(),
                 locale.as_deref(),

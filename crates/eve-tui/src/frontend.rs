@@ -13,7 +13,7 @@ use eve_host::{
 use eve_view::{Capabilities, CellSize, Effect, Frame, InputEvent};
 
 use crate::ansi::{ENTER, Emitter, LEAVE};
-use crate::buffer::{CHROME_ROWS, bar_rows};
+use crate::buffer::{CHROME_ROWS, bar_rows, tab_rows};
 use crate::caps::{CapsConfig, ColorMode, Detected, ProcessEnv, check_usable, detect};
 use crate::chrome::{ScreenLayout, render_screen};
 use crate::glyphs::Glyphs;
@@ -252,7 +252,9 @@ impl Frontend for TuiFrontend {
         self.geom.set_hint_bar(frame.hint_bar);
         // 大きさを取れなければ 0×0 (`surface_size` と同じ)
         let window = self.window().unwrap_or_default();
-        let layout = ScreenLayout::compute(window, self.geom.hint_bar(), bar_rows(frame));
+        // タブラインの行も検索バーと同じく core が引く (出し入れで Resize を送り直さない、04 §3.6)
+        let layout = ScreenLayout::compute(window, self.geom.hint_bar(), bar_rows(frame))
+            .with_tab_rows(tab_rows(frame));
         let now = layout.surface();
         if layout.frame_size() != frame.size {
             self.emitter.invalidate();
@@ -264,9 +266,9 @@ impl Frontend for TuiFrontend {
             }
             return RenderOutcome::Done;
         }
-        if let Some(p) = frame.panes.first() {
-            self.geom.set(p.view, p.rect.rows);
-        }
+        // マウスの変換に使う全ペインの位置を、入力スレッドへ差し替えて渡す (03 §9.9 の PANE-13)
+        self.geom
+            .set(crate::mouse::Geometry::from_frame(frame, &self.glyphs));
         crate::trace::render_enter();
         let depth = self
             .detected
@@ -279,7 +281,7 @@ impl Frontend for TuiFrontend {
         self.write(&out);
         // 計測用ビルド: 描画の `write` が戻った時刻を記録する。`--bench-exit-after-first-frame` なら、端末を復元して終わる
         let content = cfg!(feature = "bench-trace")
-            && frame.panes.first().is_some_and(|p| {
+            && frame.panes.iter().any(|p| {
                 p.rows
                     .iter()
                     .any(|r| r.spans.iter().any(|s| !s.text.trim().is_empty()))
@@ -290,17 +292,20 @@ impl Frontend for TuiFrontend {
                 .items
                 .iter()
                 .any(|i| i.kind == eve_view::StatusKind::Loading);
-        // 検索で一致へ移った: 計測ハーネスが決めた語が編集面の行に出ている (BM-108)
+        // 検索で一致へ移った: 計測ハーネスが決めた語が編集面の行に出ている (BM-108)。一覧のオーバーレイ (ファインダ・横断検索)
+        // では、件数の欄か行の文字列がその語で始まる (その入力で絞り込んだ候補・最初の一致・完了を描いた Frame。BM-125 / BM-405)
+        let joined =
+            |spans: &[eve_view::Span]| spans.iter().map(|s| s.text.as_str()).collect::<String>();
         let matched = crate::trace::match_text().is_some_and(|m| {
-            frame.panes.first().is_some_and(|p| {
-                p.rows.iter().any(|r| {
-                    r.spans
-                        .iter()
-                        .map(|s| s.text.as_str())
-                        .collect::<String>()
-                        .contains(m)
+            frame
+                .panes
+                .iter()
+                .any(|p| p.rows.iter().any(|r| joined(&r.spans).contains(m)))
+                || frame.overlays.iter().any(|o| {
+                    matches!(o, eve_view::OverlayModel::List { footer, items, .. }
+                        if joined(&footer.spans).starts_with(m)
+                            || items.iter().any(|i| joined(&i.label.spans).starts_with(m)))
                 })
-            })
         });
         if crate::trace::render_done(content, progress, matched) {
             self.restore();
@@ -550,6 +555,7 @@ mod tests {
             paths: paths.clone(),
         });
         let ports = Ports {
+            watcher: None,
             fs,
             clock: Arc::new(clock),
             jobs: Rc::clone(&jobs) as Rc<dyn eve_core::JobSpawner>,

@@ -7,21 +7,40 @@
 //! - **BM-101a-locale** (参考、v0.4 の M26): BM-101a と同じ区間を、設定ディレクトリに全訳のユーザーの言語ファイル
 //!   (`locales/ja.toml` に同梱の `ja` の写し) を置いて測る (`--only 101l`)。BM-101a との差が言語ファイルの読込・検査・重ね合わせの
 //!   増分 (目安は 07 §17.4。判定の条件にしない、09 §5.2)。同じ回に BM-101a と交互に測り、差の中央値も出す。
+//! - **BM-101a-lang / BM-102a-lang** (v0.5 の M33 の段 2): BM-101a / 102a と同じ区間を、`languages/` に 20 ファイルと、条件付き
+//!   セクションと `[[language]]` のある `config.toml` を置いた設定ディレクトリで測る (`--only 101g,102g`。07 §12.6.1 の「計測」)。
+//!   同じ回に設定ディレクトリの無い起動と交互に測り、差の中央値も出す。
 //! - **BM-103b**: 入力スレッドが入力を読み終えた時刻 → 描画の `write` が戻るまで (判定区間 (b))。打鍵間隔 30 ms。
 //! - **BM-107**: 100 MB の文書の保存中のカーソル移動の同じ区間 (01 NFR-107 AC-1。NFR-103 の値を維持するか)。
 //! - **BM-103b-search-1m**: 1 MB の文書の検索欄への入力 (一致を強調し直す) の同じ区間 (`--only 103s`)。正規表現のモードは
 //!   **BM-103b-search-1m-regex** (`--only 103r`)。
 //! - **BM-103b-search-multiline-1m** / **BM-103b-search-multiline** (v0.4 の M24): 行をまたぐ正規表現の検索欄への入力の
 //!   同じ区間。1 MB の文書 (可視範囲の同期検索、`--only 103m`) と、100 MB の全件の走査中 (`--only 404m`)。
+//! - **BM-103b-bracket** (v0.5 の M32 の段 4): 10 MB の文書の末尾の、対応する `(` の無い `)` の直前への入力の同じ区間
+//!   (`--only 103bk`。打鍵ごとに対応括弧の強調が前へ 1 MiB を探す。01 FR-308 AC-2、03 §5.7 の BRK-4)。日本語の本文 (`、` `。`
+//!   `　` が全角の括弧と同じ先頭 2 バイト) の末尾の `」` の直前は **BM-103b-bracket-ja** (`--only 103bkj`)。
 //! - **BM-108**: 100 MB の文書の中ほどにだけある語を検索欄に打って `Enter` し、読取完了 → 一致の行が編集面に出た最初の
 //!   Frame の `write` まで (`--only 108`。区間の記録 `search.first_match`)。
-//! - **BM-104v-100m / BM-104v-100m-sjis**: 100 MB (UTF-8 / `Shift_JIS`) を `Ctrl+O` で開き、`Enter` の読取完了 → 文書の先頭部分を
+//! - **BM-104v-100m / BM-104v-100m-sjis**: 100 MB (UTF-8 / `Shift_JIS`) をパスを入力するプロンプト (`file.open`) で開き、`Enter` の読取完了 → 文書の先頭部分を
 //!   含む最初の Frame の `write` まで (`--only 104v`。区間の記録 `open.content`。先行表示の先頭だった回は印 `open.partial`
 //!   が付くので、その割合も出す。01 FR-122 AC-2、03 §9.2.1)。
 //! - **BM-120-100m** (参考): 100 MB の UTF-8 を `cmd /d /c <書き手> | evoeditor -` のパイプで渡して起動し、`main` 入口 →
 //!   読み終えた文書の最初の Frame の `write` まで (`--only 120`。区間の記録 `startup.first_loaded`。03 §9.2.2、09 §5.2)。
 //!   書き手はこの計測の実行ファイル自身 (`--pipe-writer <file>`)。比べる相手として、同じファイルを BM-104-100m と同じ手順
 //!   (読込ジョブで開く → 完了、プロセス内) と、起動時のパスで開く起動 (同じ区間) を、回ごとに交互に測る。
+//!
+//! - **BM-125-{many,few} / BM-103b-finder-{many,few}** (v0.5 の M31): ワークスペースの木 (`--workspace-tree`) を `DIR` で開いた
+//!   ファインダの入力欄に 30 ms ごとに打鍵し、打鍵の読取完了 → その入力で絞り込んだ件数を描いた Frame の `write` (`--only 125`。
+//!   区間の記録 `search.first_match` の一覧の版) と、同じ打鍵の `input.to_flush` (01 FR-125 AC-2、09 §5.2)。
+//! - **BM-103b-search-ws / BM-405-<名前>-{first,done}** (v0.5 の M31 の段 7): 同じ木の横断検索 (`Ctrl+K F`)。BM-103b-search-ws は
+//!   一致しない語に `k` と `BackSpace` を 30 ms ごとに打つ `input.to_flush` (`--only 103ws`)。BM-405 は場面 (`literal`・`regex`・
+//!   `many`・`sjis`) ごとに、最後の 1 文字の打鍵の読取完了 → 最初の一致の行 / 完了の件数の欄を描いた Frame の `write` を 5 回
+//!   (`--only 405`。区間の記録 `search.first_match` の一覧の版。印は計測しないプロセスで先に読む)。参考値 (01 FR-405 AC-3)。
+//!
+//! - **BM-204w** (v0.5 の M33 の段 8): BM-204 と同じ測り方 (最初の Frame の 10 秒後から 60 秒間の CPU 使用率) を、別々の
+//!   ディレクトリの 10 個のファイルを開いて監視している状態で (`--only 204w`。01 FR-117 AC-10、NFR-204 AC-1)。
+//! - **BM-117w** (参考、v0.5 の M33 の段 8): 10 個のファイルを開き、表示していない文書のファイルを外部で書いてから、その文書の
+//!   外部変更の知らせ (印と同じ照合の結果のメッセージ行) が画面に出るまで (`--only 117w`。端末込み、30 回)。
 //!
 //! どのビルドでも測る、端末込みの参考値 (`ConPTY` を挟むので実際の Windows Terminal より遅めに出る。判定には使わない):
 //! - **BM-101c / 102c**: spawn → 最初の画面 (ステータスバーの `無題-1` / ファイルの先頭) が端末に届くまで。
@@ -35,6 +54,9 @@
 //! cargo bench -p evoeditor --bench bm_pty -- --runs 50             # 回数を減らす (記録には使わない)
 //! cargo bench -p evoeditor --bench bm_pty -- --json                # 1 行ずつの JSON
 //! cargo bench -p evoeditor --bench bm_pty -- --only 103,107        # 一部だけ (101 102 103 107)
+//! cargo bench -p evoeditor --features bench-trace --bench bm_pty -- --only 103bk,103bkj  # BM-103b-bracket(-ja)
+//! cargo bench -p evoeditor --features bench-trace --bench bm_pty -- --only 125 --workspace-tree <木>  # BM-125 / BM-103b-finder
+//! cargo bench -p evoeditor --features bench-trace --bench bm_pty -- --only 103ws,405 --workspace-tree <木>  # BM-103b-search-ws / BM-405 (数十分)
 //! ```
 
 #![cfg_attr(not(windows), allow(dead_code, unused_imports))]
@@ -425,6 +447,84 @@ fn startup_locale_pair(dir: &Path, runs: usize, warmup: usize) -> (Vec<Duration>
     (with, without)
 }
 
+/// 言語定義の設定ディレクトリ (BM-101a-lang / 102a-lang): 条件付きセクションと `[[language]]` のある `config.toml` と、
+/// `languages/` に 20 ファイル (各 3 言語)。
+fn language_config(dir: &Path) -> String {
+    let conf = dir.join("lang-config");
+    let langs = conf.join("languages");
+    std::fs::create_dir_all(&langs).expect("設定ディレクトリ");
+    std::fs::write(
+        conf.join("config.toml"),
+        "[editor]\ntab_width = 4\n[os.windows.file]\ndefault_line_ending = \"crlf\"\n[os.linux.view]\nambiguous_width = 2\n\
+         [env.ssh.clipboard]\nosc52 = \"always\"\n[[language]]\nname = \"rust\"\nindent = { width = 4 }\n",
+    )
+    .expect("config.toml");
+    for i in 0..20 {
+        let mut text = String::new();
+        for j in 0..3 {
+            text.push_str(&format!(
+                "[[language]]\nname = \"lang{i}x{j}\"\ndisplay_name = \"Lang {i}-{j}\"\nfile_types = [\"l{i}x{j}\", \"m{i}x{j}\"]\n\
+                 file_globs = [\"*.g{i}x{j}\"]\nfirst_line = '^#!.*\\bl{i}x{j}\\b'\nindent = {{ unit = \"space\", width = 2 }}\ncomment = {{ line = \"#\" }}\n"
+            ));
+        }
+        std::fs::write(langs.join(format!("l{i:02}.toml")), text).expect("言語定義");
+    }
+    conf.to_str().unwrap().to_owned()
+}
+
+/// 起動 (a) の区間を、言語定義の設定ディレクトリと設定ディレクトリの無い起動とで、回ごとに交互に測る (BM-101a-lang /
+/// 102a-lang)。戻り値は (言語定義あり, なし)。
+fn startup_lang_pair(
+    dir: &Path,
+    file: Option<&Path>,
+    runs: usize,
+    warmup: usize,
+) -> (Vec<Duration>, Vec<Duration>) {
+    let conf = language_config(dir);
+    let env = [("EVE_CONFIG_DIR", conf.as_str())];
+    let (mut with, mut without) = (Vec::new(), Vec::new());
+    for i in 0..runs + warmup {
+        let (a, _) = startup_env(dir, file, 1, 0, &env);
+        let (b, _) = startup_env(dir, file, 1, 0, &[]);
+        if i >= warmup {
+            with.extend(a);
+            without.extend(b);
+        }
+    }
+    (with, without)
+}
+
+/// 交互に測った組の報告 (差の中央値を足す)。
+fn report_pair(
+    id: &str,
+    pair_id: &str,
+    label: &str,
+    with: Vec<Duration>,
+    without: &[Duration],
+    json: bool,
+    quick: bool,
+) {
+    let mut diff: Vec<f64> = with
+        .iter()
+        .zip(without)
+        .map(|(a, b)| a.as_secs_f64() * 1e3 - b.as_secs_f64() * 1e3)
+        .collect();
+    diff.sort_by(f64::total_cmp);
+    let mut base = without.to_vec();
+    base.sort();
+    let extra_json = format!(
+        ",\"pair_id\":\"{pair_id}\",\"pair_p50_ms\":{:.2},\"diff_p50_ms\":{:.2}",
+        ms(percentile(&base, 0.5)),
+        diff[diff.len() / 2]
+    );
+    let extra_text = format!(
+        "  同じ回の {pair_id} (設定ディレクトリなし) の p50 {:.2} ms、増分の中央値 {:.2} ms",
+        ms(percentile(&base, 0.5)),
+        diff[diff.len() / 2]
+    );
+    report_with(id, label, with, json, quick, &extra_json, &extra_text);
+}
+
 /// `startup` に、子プロセスの環境変数 `env` を足したもの。
 fn startup_env(
     dir: &Path,
@@ -674,7 +774,17 @@ fn swap_window(dir: &Path, mb: usize, id: &str, json: bool, quick: bool) {
     );
 }
 
-/// 「開く → 進捗」(01 §3.0.1): `Ctrl+O` → パス → `Enter` の、`Enter` の読取完了 → 進捗を含む最初の Frame の `write`。
+/// パスを入力して開くプロンプト (`file.open`) を出す。v0.5 の M31 の段 6 で `Ctrl+O` はファインダに移ったので、パレットから
+/// 実行する (`Ctrl+P` → `file.open` → `Enter`)。区間は後の `Enter` (パスの確定) から測るので、出し方は区間に入らない。
+fn open_prompt(t: &mut Term) {
+    t.send(b"\x10"); // Ctrl+P
+    thread::sleep(Duration::from_millis(80));
+    t.send(b"file.open");
+    thread::sleep(Duration::from_millis(60));
+    t.send(b"\r");
+    thread::sleep(Duration::from_millis(80));
+}
+/// 「開く → 進捗」(01 §3.0.1): パスを入力して開くプロンプト (`file.open`) → パス → `Enter` の、`Enter` の読取完了 → 進捗を含む最初の Frame の `write`。
 /// 2 つのファイルを交互に開く (同じファイルの再読込と区別するため)。
 fn open_progress(dir: &Path, a: &Path, b: &Path, runs: usize, warmup: usize) -> Vec<Duration> {
     const VK_ENTER: u64 = 0x0D;
@@ -683,8 +793,7 @@ fn open_progress(dir: &Path, a: &Path, b: &Path, runs: usize, warmup: usize) -> 
     t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
     for i in 0..runs + warmup {
         let p = if i % 2 == 0 { a } else { b };
-        t.send(b"\x0f"); // Ctrl+O
-        thread::sleep(Duration::from_millis(80));
+        open_prompt(&mut t);
         t.send(p.to_str().unwrap().as_bytes());
         thread::sleep(Duration::from_millis(60));
         t.send(b"\r");
@@ -735,7 +844,7 @@ struct HeadRun {
     partial: bool,
 }
 
-/// BM-104v (01 FR-122 AC-2、09 §5.2、03 §9.2.1 の「計測」): `Ctrl+O` → パス → `Enter` の、`Enter` の読取完了 → 文書の先頭部分を
+/// BM-104v (01 FR-122 AC-2、09 §5.2、03 §9.2.1 の「計測」): パスを入力して開くプロンプト → パス → `Enter` の、`Enter` の読取完了 → 文書の先頭部分を
 /// 含む最初の Frame の `write` (先行表示の先頭。先に読み終えたら全文の最初の Frame)。区間の記録 `open.content` で測り、
 /// 同じ区間に印 `open.partial` があれば先行表示の回と数える。2 つのファイルを交互に開き、読み終えるまで待ってから閉じる
 /// (BM-104p と同じ。開いている文書を開き直すと切り替えになり読み込まない)。
@@ -746,8 +855,7 @@ fn open_head(dir: &Path, a: &Path, b: &Path, runs: usize, warmup: usize) -> Vec<
     t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
     for i in 0..runs + warmup {
         let p = if i % 2 == 0 { a } else { b };
-        t.send(b"\x0f"); // Ctrl+O
-        thread::sleep(Duration::from_millis(80));
+        open_prompt(&mut t);
         t.send(p.to_str().unwrap().as_bytes());
         thread::sleep(Duration::from_millis(60));
         t.send(b"\r");
@@ -946,11 +1054,12 @@ fn open_job(path: &Path) -> Duration {
         kind: JobKind::Open {
             path: FsPath::new(path.to_path_buf()),
             opts: OpenOptions::default(),
+            known_ids: Vec::new(),
         },
     };
     let mut out = Vec::new();
     let t = Instant::now();
-    run_job(&req, &ports, &CancelToken::new(), &mut |r| out.push(r));
+    assert!(run_job(req, &ports, &CancelToken::new(), &mut |r| out.push(r)).is_done());
     let d = t.elapsed();
     let body = out.pop().expect("結果がある").body;
     assert!(
@@ -1099,6 +1208,63 @@ fn idle_stats(dir: &Path, cpu_secs: u64) -> (u64, f64) {
     (mem, (cpu1 - cpu0) / cpu_secs as f64 * 100.0)
 }
 
+/// 監視するディレクトリ `n` 個に 1 つずつファイルを置き、そのパスを返す (`<dir>/<tag>/d<i>/<tag><i>.txt`)。
+fn watch_files(dir: &Path, tag: &str, n: usize) -> Vec<PathBuf> {
+    (0..n)
+        .map(|i| {
+            let d = dir.join(tag).join(format!("d{i}"));
+            std::fs::create_dir_all(&d).expect("ディレクトリ");
+            let f = d.join(format!("{tag}{i}.txt"));
+            std::fs::write(&f, format!("{tag} {i}\n")).expect("書く");
+            f
+        })
+        .collect()
+}
+
+/// BM-204w: 別々のディレクトリの 10 個のファイルを開いて (監視は 10 個の親ディレクトリ、05 §12.2)、最初の Frame の 10 秒後から
+/// `cpu_secs` 秒間の CPU 使用率 (%)。
+fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> f64 {
+    let files = watch_files(dir, "w204", 10);
+    let args: Vec<&str> = files.iter().map(|f| f.to_str().expect("パス")).collect();
+    let (t, _) = Term::start(&args, "", None);
+    t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
+    thread::sleep(Duration::from_secs(10));
+    let pid = t.child.process_id().expect("pid");
+    let (_, cpu0) = proc_stat(pid);
+    thread::sleep(Duration::from_secs(cpu_secs));
+    let (_, cpu1) = proc_stat(pid);
+    (cpu1 - cpu0) / cpu_secs as f64 * 100.0
+}
+
+/// BM-117w (参考): 10 個のファイルを開き (表示は最初の 1 つ)、表示していない文書のファイルを外部で書いてから、その文書の
+/// 外部変更の知らせ (`info.external.changed`。バッファ一覧の印と同じ照合の結果で出る) が画面に出るまで (端末込み)。待ち合わせの
+/// 100 ms を含む。回ごとに、前の知らせを打鍵で消してから書く。
+fn watch_notice_latency(dir: &Path, n: usize) -> Vec<Duration> {
+    let files = watch_files(dir, "w117", 10);
+    let args: Vec<&str> = files.iter().map(|f| f.to_str().expect("パス")).collect();
+    let (mut t, _) = Term::start(&args, "", None);
+    t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
+    // 監視の登録 (io の作業) が済むまで待つ
+    thread::sleep(Duration::from_secs(2));
+    let screen = |t: &Term| t.parser.lock().unwrap().screen().contents();
+    let mut out = Vec::with_capacity(n);
+    for r in 0..n {
+        let k = 1 + r % (files.len() - 1);
+        // 前の知らせ (情報) を次の打鍵で消す (→ は本文を変えない)
+        t.send(b"\x1b[C");
+        t.wait("知らせが消える", || {
+            !screen(&t).contains("外部で変更されました")
+        });
+        thread::sleep(Duration::from_millis(200));
+        let want = format!("w117{k}.txt が外部で変更されました");
+        let start = Instant::now();
+        std::fs::write(&files[k], format!("w117 {k} run {r}\n")).expect("書く");
+        t.wait("外部変更の知らせ", || screen(&t).contains(&want));
+        out.push(start.elapsed());
+    }
+    out
+}
+
 /// (Private Bytes, 累積の CPU 時間 (秒))。
 fn proc_stat(pid: u32) -> (u64, f64) {
     let script = format!(
@@ -1201,6 +1367,82 @@ fn search_typing_multiline_1m(
     assert!(
         spans.len() >= runs + warmup,
         "`0` の打鍵の記録が足りません ({} 件)",
+        spans.len()
+    );
+    spans
+        .iter()
+        .skip(warmup)
+        .map(|s| ns_dur(s.end_ns - s.start_ns))
+        .collect()
+}
+
+/// BM-103b-bracket の文書 (v0.5 の M32 の段 4、09 §5.2): BM-103 のコーパス (`make_one_mb` と同じ行) を 10 MB まで繰り返し、
+/// 最後の行に対応する `(` の無い `)` だけを置く (本文に括弧は無いので、`)` から前へ探す走査は 1 MiB の上限まで読む)。
+/// `ja` なら、本文を `、` `。` `　` の多い日本語の行にし、最後に `」` を置く (`BM-103b-bracket-ja`。`」` の前へ探す走査は、
+/// 先頭 2 バイトが同じ (E3 80) `、` `。` `　` の全部で 3 バイト目を見る)。
+fn make_bracket_10m(dir: &Path, ja: bool) -> PathBuf {
+    let path = dir.join(if ja {
+        "bracket_10m_ja.txt"
+    } else {
+        "bracket_10m.txt"
+    });
+    if !path.exists() {
+        let mut body = String::with_capacity(10 * 1024 * 1024 + 64);
+        let mut i = 0u64;
+        while body.len() < 10 * 1024 * 1024 {
+            if ja {
+                body.push_str(&format!(
+                    "{i:08} 日本語の行です、全角の空白　を含み、句点で終わります。テキストエディタの試験。\n"
+                ));
+            } else {
+                body.push_str(&format!(
+                    "{i:08} the quick brown fox 日本語の行です 0123456789\n"
+                ));
+            }
+            i += 1;
+        }
+        body.push(if ja { '」' } else { ')' });
+        std::fs::write(&path, &body).expect("BM-103b-bracket の文書");
+    }
+    path
+}
+
+/// BM-103b-bracket (v0.5 の M32 の段 4、01 FR-308 AC-2): 10 MB の文書の末尾の `)` (`ja` なら `」`) の直前 (`Ctrl+End` →
+/// `←`) に 30 ms ごとに `a` を打つ。カーソルの直後は閉じ括弧のままなので、打鍵ごとに対応括弧の強調が前へ 1 MiB を探す
+/// (03 §5.7 の BRK-4 / BRK-5)。
+fn bracket_typing(dir: &Path, runs: usize, warmup: usize, ja: bool) -> Vec<Duration> {
+    const VK_A: u64 = 0x41;
+    let file = make_bracket_10m(dir, ja);
+    let trace = dir.join(if ja {
+        "bracket-ja.jsonl"
+    } else {
+        "bracket.jsonl"
+    });
+    let (mut t, _) = Term::start(&[file.to_str().unwrap()], "00000000", Some(&trace));
+    t.wait("ファイルの先頭", || t.marker.load(Ordering::Acquire));
+    // 読込を終えてから (先行表示の間は編集できない)、文書の末尾 (Ctrl+End) から 1 つ左 (`)` の直前) へ
+    thread::sleep(Duration::from_millis(1500));
+    t.send(b"\x1b[1;5F");
+    thread::sleep(Duration::from_millis(200));
+    t.send(b"\x1b[D");
+    thread::sleep(Duration::from_millis(300));
+    for _ in 0..runs + warmup {
+        t.send(b"a");
+        thread::sleep(Duration::from_millis(30));
+    }
+    // 未保存の確認で破棄 (d) して終了し、記録を書き出させる
+    t.send(b"\x11");
+    thread::sleep(Duration::from_millis(200));
+    t.send(b"d");
+    assert_eq!(t.wait_exit(WAIT), Some(0), "正常に終了しません");
+    let spans: Vec<Span> = read_spans(&trace)
+        .into_iter()
+        .filter(|s| s.name == "input.to_flush" && s.vk == Some(VK_A))
+        .collect();
+    let _ = std::fs::remove_file(&trace);
+    assert!(
+        spans.len() >= runs + warmup,
+        "`a` の打鍵の記録が足りません ({} 件)",
         spans.len()
     );
     spans
@@ -1342,6 +1584,363 @@ fn search_load_multiline(dir: &Path, runs: usize, warmup: usize) -> Vec<Duration
         .collect()
 }
 
+/// ファインダの一覧の件数の欄 (`{matched}/{total}`) を画面から読む。走査中 (`走査中`) や、一覧が無ければ `None`。
+fn finder_counts(t: &Term) -> Option<(u64, u64)> {
+    let screen = t.parser.lock().unwrap().screen().contents();
+    if !screen.contains("ファイルを開く")
+        || screen.contains("走査中")
+        || screen.contains("調べています")
+    {
+        return None;
+    }
+    // 枠の下辺の `─ 123/456 ─` (画面の解釈では `- 123/456 -+` にもなる)。ほかの行の数字 (ステータスバーの行:桁) と取り違えない
+    // よう、枠の線のある行だけを見る
+    let border = |l: &&str| l.contains('─') || l.trim_end().ends_with("-+");
+    screen.lines().filter(border).find_map(|l| {
+        let i = l.find('/')?;
+        let m = l[..i].rsplit(|c: char| !c.is_ascii_digit()).next()?;
+        let n = l[i + 1..].split(|c: char| !c.is_ascii_digit()).next()?;
+        Some((m.parse().ok()?, n.parse().ok()?))
+    })
+}
+
+/// ファインダの件数が `want` の検索語の結果になるまで待つ (前の結果の件数と違う値が出て、変わらなくなるまで)。
+fn finder_settle(t: &Term, what: &str) -> (u64, u64) {
+    t.wait(what, || finder_counts(t).is_some());
+    let mut last = finder_counts(t);
+    loop {
+        thread::sleep(Duration::from_millis(400));
+        let now = finder_counts(t);
+        if let Some(c) = now
+            && now == last
+        {
+            return c;
+        }
+        last = now;
+    }
+}
+
+/// BM-125 / BM-103b-finder の 1 つの場面: 入力欄に `base` を入れておき、`key` と `BackSpace` を交互に 30 ms ごとに打つ。
+struct FinderCase {
+    name: &'static str,
+    base: &'static str,
+    key: u8,
+}
+
+/// 1 つの場面の結果: BM-125 (打鍵 → その入力の候補を描いた Frame)、BM-103b-finder (打鍵 → 入力欄を反映した Frame)、
+/// 送った `key` の数、`(base の件数, base + key の件数, 候補の総数)`。
+struct FinderRun {
+    update: Vec<Duration>,
+    typing: Vec<Duration>,
+    sent: usize,
+    counts: (u64, u64, u64),
+}
+
+/// BM-125 / BM-103b-finder (01 FR-125 AC-2、09 §5.2): ワークスペースの木 `tree` を `DIR` で開き (ファインダが開く)、走査を
+/// 終えてから、入力欄に `case.base` を入れた後、`case.key` と `BackSpace` を 30 ms ごとに交互に打つ。BM-125 は `key` の
+/// 読取完了 → その入力で絞り込んだ件数が件数の欄に出た Frame の `write` (`search.first_match`。件数で見分けるので、先に
+/// 別のプロセスで `base` と `base + key` の件数を読んでおき、違うことを確かめる)。BM-103b-finder は同じ打鍵の
+/// `input.to_flush`。30 ms のうちに結果が描かれなかった打鍵は BM-125 の記録が残らない (送った数との差を報告する)。
+fn finder_typing(
+    dir: &Path,
+    tree: &Path,
+    case: &FinderCase,
+    runs: usize,
+    warmup: usize,
+) -> FinderRun {
+    let tree_s = tree.to_str().expect("木のパス");
+    // 1. 件数を読む (計測しないプロセス)
+    let (mut t, _) = Term::start(&[tree_s], "", None);
+    let (_, total) = finder_settle(&t, "走査の完了");
+    t.send(case.base.as_bytes());
+    let (m0, _) = finder_settle(&t, "base の件数");
+    t.send(&[case.key]);
+    let (m1, _) = finder_settle(&t, "base + key の件数");
+    t.send(b"\x11");
+    let _ = t.wait_exit(WAIT);
+    drop(t);
+    assert_ne!(m0, m1, "{}: 打鍵で件数が変わらない ({m0})", case.name);
+    // 2. 計測する
+    let trace = dir.join(format!("finder-{}.jsonl", case.name));
+    let marker = format!("{m1}/{total}");
+    let (mut t, _) = Term::start_env(
+        &[tree_s],
+        "",
+        Some(&trace),
+        &[("EVE_TRACE_MATCH", marker.as_str())],
+    );
+    finder_settle(&t, "走査の完了");
+    t.send(case.base.as_bytes());
+    finder_settle(&t, "base の件数");
+    let n = runs + warmup;
+    for _ in 0..n {
+        t.send(&[case.key]);
+        thread::sleep(Duration::from_millis(30));
+        t.send(b"\x7f"); // BackSpace
+        thread::sleep(Duration::from_millis(30));
+    }
+    thread::sleep(Duration::from_millis(300));
+    t.send(b"\x1b");
+    thread::sleep(Duration::from_millis(100));
+    t.send(b"\x11");
+    assert_eq!(t.wait_exit(WAIT), Some(0), "正常に終了しません");
+    let vk = u64::from(case.key.to_ascii_uppercase());
+    let spans = read_spans(&trace);
+    let _ = std::fs::remove_file(&trace);
+    let pick = |name: &str| -> Vec<Duration> {
+        let mut v: Vec<&Span> = spans
+            .iter()
+            .filter(|s| s.name == name && s.vk == Some(vk))
+            .collect();
+        v.sort_by_key(|s| s.start_ns);
+        v.iter()
+            .skip(warmup)
+            .map(|s| ns_dur(s.end_ns - s.start_ns))
+            .collect()
+    };
+    FinderRun {
+        update: pick("search.first_match"),
+        typing: pick("input.to_flush"),
+        sent: runs,
+        counts: (m0, m1, total),
+    }
+}
+
+/// 横断検索の件数の欄 (`N 件 (h/f ファイル)…` / `N 件で打ち切りました (h ファイル)…`) を画面から読む。検索中・ルート待ち・
+/// オーバーレイが無ければ `None`。
+fn ws_footer(t: &Term) -> Option<String> {
+    let screen = t.parser.lock().unwrap().screen().contents();
+    if !screen.contains("ワークスペースを検索")
+        || screen.contains("検索中")
+        || screen.contains("調べています")
+    {
+        return None;
+    }
+    let border = |l: &&str| l.contains('─') || l.trim_end().ends_with("-+");
+    screen.lines().filter(border).find_map(|l| {
+        let i = l.find(" 件")?;
+        let start = l[..i]
+            .rfind(|c: char| !c.is_ascii_digit())
+            .map_or(0, |j| j + 1);
+        let tail = &l[i..];
+        let end = tail.find(')').map(|j| i + j + 1)?;
+        Some(l[start..end].to_owned())
+    })
+}
+
+/// 横断検索の件数の欄が出て、変わらなくなるまで待つ (検索の完了)。
+fn ws_settle(t: &Term, what: &str) -> String {
+    ws_wait(t, what, || ws_footer(t).is_some());
+    let mut last = ws_footer(t);
+    loop {
+        thread::sleep(Duration::from_millis(400));
+        let now = ws_footer(t);
+        if let Some(c) = &now
+            && now == last
+        {
+            return c.clone();
+        }
+        last = now;
+    }
+}
+
+/// 横断検索の待ち (`Term::wait` の 30 s では 10 万ファイルの木の検索が終わらないので、10 分まで待つ)。
+fn ws_wait(t: &Term, what: &str, f: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !f() {
+        assert!(
+            start.elapsed() < Duration::from_secs(600),
+            "待っても {what} にならない。画面:\n{}",
+            t.parser.lock().unwrap().screen().contents()
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 横断検索の一覧の最初の行の `相対パス:行:` (末尾を切った行は切る前の部分)。
+fn ws_first_row(t: &Term) -> Option<String> {
+    let screen = t.parser.lock().unwrap().screen().contents();
+    // 選択中の行 (先頭の行) の印 `▶` / `>` の後ろ。幅が足りずに末尾を `…` / `...` で切った行は、切る前の部分を印にする
+    // (一覧の行の文字列はその部分で始まる)。切っていなければ `相対パス:行:` までにする
+    screen.lines().find_map(|l| {
+        let body = l
+            .trim_start_matches(['~', ' ', '│', '|'])
+            .strip_prefix(['▶', '>'])?
+            .trim_start();
+        let body = body.trim_end().trim_end_matches(['│', '|']).trim_end();
+        if let Some(cut) = body.strip_suffix("...").or_else(|| body.strip_suffix('…')) {
+            return (!cut.is_empty()).then(|| cut.to_owned());
+        }
+        let mut colons = body.match_indices(':').map(|(i, _)| i);
+        let _ = colons.next()?;
+        let second = colons.next()?;
+        Some(body[..=second].to_owned())
+    })
+}
+
+/// 件数の欄から、検索が終わった Frame を見分ける印 (`N 件 (` か `N 件で打ち切りました`)。
+fn ws_done_marker(footer: &str) -> String {
+    match footer.find(" 件 (") {
+        Some(i) => footer[..i + " 件 (".len()].to_owned(),
+        None => footer.find("件で打ち切りました").map_or_else(
+            || footer.to_owned(),
+            |i| footer[..i + "件で打ち切りました".len()].to_owned(),
+        ),
+    }
+}
+
+/// 木を `DIR` で開き、ファインダの走査を終えて閉じ、横断検索を開く (`Ctrl+K F`。`regex` なら `Alt+R`)。
+fn ws_open(t: &mut Term, regex: bool) {
+    finder_settle(t, "走査の完了");
+    t.send(b"\x1b");
+    thread::sleep(Duration::from_millis(300));
+    // 続けて送ると貼り付けのバースト (04 §6.6) と見分けにくいので、チョードの 2 打目は間を置く。待つのは見出しの
+    // トグルの記号まで (続けて押すキーの候補の「ワークスペースを検索」と取り違えない)
+    t.send(b"\x0b");
+    thread::sleep(Duration::from_millis(150));
+    t.send(b"f");
+    t.wait("横断検索のオーバーレイ", || {
+        t.parser
+            .lock()
+            .unwrap()
+            .screen()
+            .contents()
+            .contains("ワークスペースを検索 [Aa")
+    });
+    if regex {
+        t.send(b"\x1br");
+        thread::sleep(Duration::from_millis(300));
+    }
+}
+
+/// BM-103b-search-ws (01 FR-405 AC-3、09 §5.2): 横断検索の入力欄に一致しない語 `zqxj` を入れた後、`k` と `BackSpace` を
+/// 30 ms ごとに交互に打つ (打鍵ごとに前の検索を取り消して探し直すので、横断の走査が走り続ける)。`k` の `input.to_flush`。
+fn ws_typing(dir: &Path, tree: &Path, runs: usize, warmup: usize) -> Vec<Duration> {
+    let tree_s = tree.to_str().expect("木のパス");
+    let trace = dir.join("ws-typing.jsonl");
+    let (mut t, _) = Term::start(&[tree_s], "", Some(&trace));
+    ws_open(&mut t, false);
+    t.send(b"zqxj");
+    // 検索は終わるのを待たない (打鍵ごとに探し直すので、横断の走査が走り続ける)
+    thread::sleep(Duration::from_millis(500));
+    for _ in 0..runs + warmup {
+        t.send(b"k");
+        thread::sleep(Duration::from_millis(30));
+        t.send(b"\x7f");
+        thread::sleep(Duration::from_millis(30));
+    }
+    thread::sleep(Duration::from_millis(300));
+    t.send(b"\x1b");
+    thread::sleep(Duration::from_millis(300));
+    t.send(b"\x11");
+    assert_eq!(t.wait_exit(WAIT), Some(0), "正常に終了しません");
+    let spans = read_spans(&trace);
+    let _ = std::fs::remove_file(&trace);
+    let mut v: Vec<&Span> = spans
+        .iter()
+        .filter(|s| s.name == "input.to_flush" && s.vk == Some(u64::from(b'K')))
+        .collect();
+    v.sort_by_key(|s| s.start_ns);
+    v.iter()
+        .skip(warmup)
+        .map(|s| ns_dur(s.end_ns - s.start_ns))
+        .collect()
+}
+
+/// BM-405 の 1 つの場面: 検索語 `query` (正規表現なら `regex`)。最後の 1 文字の打鍵を検索の開始とする。
+struct WsCase {
+    name: &'static str,
+    query: &'static str,
+    regex: bool,
+}
+
+/// BM-405 の 1 回: 検索語の最後の 1 文字の前までを打って検索を終えさせ、最後の 1 文字の読取完了 → 印 `marker` の出た Frame
+/// の `write` (`search.first_match`)。
+fn ws_once(dir: &Path, tree: &Path, case: &WsCase, marker: &str, tag: &str) -> Option<Duration> {
+    let tree_s = tree.to_str().expect("木のパス");
+    let trace = dir.join(format!("ws-{}-{tag}.jsonl", case.name));
+    let (mut t, _) = Term::start_env(&[tree_s], "", Some(&trace), &[("EVE_TRACE_MATCH", marker)]);
+    ws_open(&mut t, case.regex);
+    let (head, last) = case.query.split_at(case.query.len() - 1);
+    t.send(head.as_bytes());
+    // 前の検索語の検索は待たない (最後の 1 文字で取り消して探し直す。前の検索語は正規表現の誤りのこともある)
+    thread::sleep(Duration::from_millis(300));
+    t.send(last.as_bytes());
+    if tag.starts_with("first") {
+        // 最初の一致の行が出たら終える (完了を待たない)
+        ws_wait(&t, "最初の一致", || {
+            t.parser
+                .lock()
+                .unwrap()
+                .screen()
+                .contents()
+                .contains(marker)
+        });
+        thread::sleep(Duration::from_millis(200));
+    } else {
+        ws_settle(&t, "検索の完了");
+    }
+    t.send(b"\x1b");
+    thread::sleep(Duration::from_millis(300));
+    t.send(b"\x11");
+    assert_eq!(t.wait_exit(WAIT), Some(0), "正常に終了しません");
+    let vk = u64::from(last.as_bytes()[0].to_ascii_uppercase());
+    let spans = read_spans(&trace);
+    let _ = std::fs::remove_file(&trace);
+    spans
+        .iter()
+        .filter(|s| s.name == "search.first_match" && s.vk == Some(vk))
+        .max_by_key(|s| s.start_ns)
+        .map(|s| ns_dur(s.end_ns - s.start_ns))
+}
+
+/// BM-405 の場面の結果: 開始 → 最初の一致の Frame、開始 → 完了の Frame (それぞれ `runs` 回)、完了の件数の欄、最初の行。
+struct WsRun {
+    first: Vec<Duration>,
+    done: Vec<Duration>,
+    footer: String,
+    first_row: String,
+}
+
+/// BM-405-<名前> (01 FR-405 AC-3、09 §5.2。参考値): 計測しないプロセスで、完了の件数の欄と最初の行を読んでおき、それを印にして
+/// 「開始 → 最初の一致を描いた Frame」と「開始 → 完了 (または上限での打切り) を描いた Frame」を別のプロセスで `runs` 回ずつ測る。
+fn ws_case(dir: &Path, tree: &Path, case: &WsCase, runs: usize) -> WsRun {
+    let tree_s = tree.to_str().expect("木のパス");
+    let (mut t, _) = Term::start(&[tree_s], "", None);
+    ws_open(&mut t, case.regex);
+    t.send(case.query.as_bytes());
+    let footer = ws_settle(&t, "検索の完了");
+    let first_row = ws_first_row(&t).unwrap_or_else(|| {
+        panic!(
+            "{}: 最初の行を読めない。画面:\n{}",
+            case.name,
+            t.parser.lock().unwrap().screen().contents()
+        )
+    });
+    t.send(b"\x1b");
+    thread::sleep(Duration::from_millis(300));
+    t.send(b"\x11");
+    let _ = t.wait_exit(WAIT);
+    drop(t);
+    let done_marker = ws_done_marker(&footer);
+    let mut first = Vec::new();
+    let mut done = Vec::new();
+    for i in 0..runs {
+        if let Some(d) = ws_once(dir, tree, case, &first_row, &format!("first{i}")) {
+            first.push(d);
+        }
+        if let Some(d) = ws_once(dir, tree, case, &done_marker, &format!("done{i}")) {
+            done.push(d);
+        }
+    }
+    WsRun {
+        first,
+        done,
+        footer,
+        first_row,
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     // BM-120 のパイプの書き手として起こされた (計測ではない)
@@ -1363,6 +1962,11 @@ fn main() {
         .and_then(|i| args.get(i + 1))
         .map(|v| v.split(',').map(str::to_owned).collect());
     let want = |id: &str| only.as_ref().is_none_or(|o| o.iter().any(|x| x == id));
+    let workspace_tree: Option<PathBuf> = args
+        .iter()
+        .position(|a| a == "--workspace-tree")
+        .and_then(|i| args.get(i + 1))
+        .map(PathBuf::from);
     let warmup = runs / 10;
 
     let dir = std::env::temp_dir().join(format!("evo-bench-pty-{}", std::process::id()));
@@ -1414,6 +2018,31 @@ fn main() {
             quick,
             &extra_json,
             &extra_text,
+        );
+    }
+    if traced && want("101g") {
+        let (with, without) = startup_lang_pair(&dir, None, runs, warmup);
+        report_pair(
+            "BM-101a-lang",
+            "BM-101a",
+            "起動 (a) main 入口 → 最初の Frame (languages/ に 20 ファイルと条件付きセクション)",
+            with,
+            &without,
+            json,
+            quick,
+        );
+    }
+    if traced && want("102g") {
+        let file = make_one_mb(&dir);
+        let (with, without) = startup_lang_pair(&dir, Some(&file), runs, warmup);
+        report_pair(
+            "BM-102a-lang",
+            "BM-102a",
+            "起動 (a) main 入口 → 本文の最初の Frame (1 MB。languages/ に 20 ファイルと条件付きセクション)",
+            with,
+            &without,
+            json,
+            quick,
         );
     }
     if traced && want("102") {
@@ -1652,6 +2281,137 @@ fn main() {
             quick,
         );
     }
+    if traced && want("103bk") {
+        let v = bracket_typing(&dir, runs, warmup, false);
+        report(
+            "BM-103b-bracket",
+            "10 MB の文書の末尾の、対応の無い ) の直前への入力 (打鍵ごとに前へ 1 MiB を探す。入力の読取完了 → 描画の write)",
+            v,
+            json,
+            quick,
+        );
+    }
+    if traced && want("103bkj") {
+        let v = bracket_typing(&dir, runs, warmup, true);
+        report(
+            "BM-103b-bracket-ja",
+            "10 MB の日本語の文書 (、。全角の空白が多い) の末尾の、対応の無い 」 の直前への入力 (入力の読取完了 → 描画の write)",
+            v,
+            json,
+            quick,
+        );
+    }
+    if traced && want("125") {
+        match workspace_tree.as_deref() {
+            None => println!(
+                "(BM-125 / BM-103b-finder は `--workspace-tree <cargo xtask gen-corpus --workspace large の木>` を付けたときだけ測ります)"
+            ),
+            Some(tree) => {
+                let cases = [
+                    FinderCase {
+                        name: "many",
+                        base: "",
+                        key: b'e',
+                    },
+                    FinderCase {
+                        name: "few",
+                        base: "flat/case1234",
+                        key: b'5',
+                    },
+                ];
+                for case in &cases {
+                    let r = finder_typing(&dir, tree, case, runs, warmup);
+                    let (m0, m1, total) = r.counts;
+                    println!(
+                        "  ファインダの場面 {}: 入力欄 {:?} の件数 {m0}、打鍵 {:?} の後 {m1} (候補 {total})。BM-125 の記録 {} / 送った打鍵 {} (ウォームアップを除く。30 ms のうちに結果が描かれなかった打鍵は記録が残らない)",
+                        case.name,
+                        case.base,
+                        case.key as char,
+                        r.update.len(),
+                        r.sent
+                    );
+                    report(
+                        &format!("BM-125-{}", case.name),
+                        "ファインダの候補の更新 (打鍵の読取完了 → その入力で絞り込んだ候補を描いた Frame の write)",
+                        r.update,
+                        json,
+                        quick,
+                    );
+                    report(
+                        &format!("BM-103b-finder-{}", case.name),
+                        "ファインダの入力欄への打鍵 (入力の読取完了 → 描画の write)",
+                        r.typing,
+                        json,
+                        quick,
+                    );
+                }
+            }
+        }
+    }
+    if traced && (want("405") || want("103ws")) {
+        match workspace_tree.as_deref() {
+            None => println!(
+                "(BM-103b-search-ws / BM-405 は `--workspace-tree <cargo xtask gen-corpus --workspace large の木>` を付けたときだけ測ります)"
+            ),
+            Some(tree) => {
+                if want("103ws") {
+                    let v = ws_typing(&dir, tree, runs, warmup);
+                    report(
+                        "BM-103b-search-ws",
+                        "横断検索の入力欄への打鍵 (打鍵ごとに探し直す。入力の読取完了 → 描画の write)",
+                        v,
+                        json,
+                        quick,
+                    );
+                }
+                if want("405") {
+                    let cases = [
+                        WsCase {
+                            name: "literal",
+                            query: "leaf",
+                            regex: false,
+                        },
+                        WsCase {
+                            name: "regex",
+                            query: "pro[b]e|leaf",
+                            regex: true,
+                        },
+                        WsCase {
+                            name: "many",
+                            query: "editor",
+                            regex: false,
+                        },
+                        WsCase {
+                            name: "sjis",
+                            query: r"\x{65E5}\x{672C}\w",
+                            regex: true,
+                        },
+                    ];
+                    for case in &cases {
+                        let r = ws_case(&dir, tree, case, 5);
+                        println!(
+                            "  横断検索の場面 {}: 検索語 {:?} の件数の欄 {:?}、最初の行 {:?}",
+                            case.name, case.query, r.footer, r.first_row
+                        );
+                        report(
+                            &format!("BM-405-{}-first", case.name),
+                            "横断検索の開始 → 最初の一致を描いた Frame の write (参考)",
+                            r.first,
+                            json,
+                            true,
+                        );
+                        report(
+                            &format!("BM-405-{}-done", case.name),
+                            "横断検索の開始 → 完了 (または上限での打切り) を描いた Frame の write (参考)",
+                            r.done,
+                            json,
+                            true,
+                        );
+                    }
+                }
+            }
+        }
+    }
     if traced && want("404m") {
         let v = search_load_multiline(&dir, runs, warmup);
         report(
@@ -1717,6 +2477,34 @@ fn main() {
             );
             println!("BM-204 アイドル時の CPU 使用率 ({cpu_secs} 秒間): {cpu:.4} %");
         }
+    }
+
+    if want("204w") {
+        // FR-117 AC-10 / NFR-204 AC-1 (v0.5 の M33 の段 8): 別々のディレクトリの 10 個のファイルを開き、監視している状態の
+        // アイドルの CPU 使用率 (BM-204 と同じ測り方)
+        let cpu_secs = if quick { 10 } else { 60 };
+        let cpu = idle_watch_cpu(&dir, cpu_secs);
+        if json {
+            println!(
+                "{{\"id\":\"BM-204w\",\"n\":1,\"value\":{cpu:.4},\"unit\":\"%\",\"seconds\":{cpu_secs},\"quick\":{quick}}}"
+            );
+        } else {
+            println!(
+                "BM-204w 監視ありのアイドル時の CPU 使用率 (10 個のディレクトリ、{cpu_secs} 秒間): {cpu:.4} %"
+            );
+        }
+    }
+    if want("117w") {
+        // FR-117 (参考、v0.5 の M33 の段 8): 外部のプロセスが表示していない文書のファイルを書いてから、知らせが画面に出るまで
+        let n = if quick { 5 } else { 30 };
+        let v = watch_notice_latency(&dir, n);
+        report(
+            "BM-117w",
+            "表示していない文書のファイルを外部で書く → 外部変更の知らせ (印と同じ Frame のメッセージ行) が画面に出るまで (端末込み、参考)",
+            v,
+            json,
+            true,
+        );
     }
 
     let _ = std::fs::remove_dir_all(&dir);

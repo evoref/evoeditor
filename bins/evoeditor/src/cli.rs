@@ -1,5 +1,6 @@
 //! コマンドラインの解析 (docs/07 §18.1〜§18.3。v0.1 の公開オプションは `--version` `--help` `--readonly` `--encoding` `--`
-//! と、受理して無視する `--wait`。v0.2 で `--locale` を足した。v0.4 の M25 で標準入力の `-` を足した)。パーサは外部 crate を使わず、この小さな関数で済ませる (サブコマンドが要る v1.X で見直す、OQ-24)。
+//! と、受理して無視する `--wait`。v0.2 で `--locale` を足した。v0.4 の M25 で標準入力の `-` を足した。v0.5 の M31 で
+//! `--workspace` / `-w` と、位置引数のディレクトリ (`DIR`) を足した)。パーサは外部 crate を使わず、この小さな関数で済ませる (サブコマンドが要る v1.X で見直す、OQ-24)。
 
 use std::ffi::OsString;
 
@@ -40,6 +41,8 @@ pub struct ConfigArgs {
     pub files: Vec<String>,
     /// `--no-config`: ユーザー層 (`config.toml` と `keymap.toml`) を読まない。
     pub no_config: bool,
+    /// `--no-workspace-config`: ワークスペース層 (`.eve/config.toml`・`.eve/keymap.toml`) を読まない (07 §12.5 の WSC-7)。
+    pub no_workspace_config: bool,
     /// `--set <key>=<value>`: コマンドライン層。最後に重ねる。
     pub sets: Vec<String>,
 }
@@ -54,6 +57,8 @@ pub enum Mode {
     CheckConfig,
     /// `--dump-config [--defaults] [--json]`: 解決済みの設定 (または既定値) を出し、終える。
     DumpConfig { defaults: bool, json: bool },
+    /// `--dump-languages`: 組込みの言語定義にユーザー層の定義を重ねた結果を出し、終える (07 §9.6 の LANG-1)。
+    DumpLanguages,
     /// `--crash-report`: 最新のクラッシュログを表示して終える (09 §10.2)。
     CrashReport,
     /// `--licenses` (隠し): 同梱の第三者告知を表示して終える (05 §17.1)。
@@ -66,6 +71,10 @@ pub enum Mode {
 
 /// 解析の結果。
 #[derive(Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "起動のときに 1 回だけ作ってすぐ分解する値。v0.5 の M31 で `workspace` を足して閾値を超えたが、箱に入れても得が無い"
+)]
 pub enum Cli {
     Help,
     Version,
@@ -83,6 +92,10 @@ pub enum Cli {
         mode: Mode,
         /// `--log-level <level>`: `EVE_LOG` より優先する。値の妥当性は main が確かめる。
         log_level: Option<String>,
+        /// `--workspace <dir>` / `-w <dir>`: ワークスペースのルート (07 §12.1 の規則 1)。ディレクトリかどうかは起動の後に
+        /// ジョブで確かめる (端末を始める前に `stat` しない)。位置引数のディレクトリ (`DIR`) は `files` に入る (ファイルと
+        /// 区別しない。開くジョブとルートの検出のジョブが見分ける、03 §12.7.1)。
+        workspace: Option<String>,
     },
 }
 
@@ -99,6 +112,8 @@ pub enum UsageError {
     BadLogLevel(String),
     /// 標準入力 (`-`) を 2 つ以上書いた (07 §18.2。`stderr.usage.generic`)。
     StdinTwice,
+    /// `--workspace` / `-w` を 2 回以上書いた (07 §18.3。`stderr.usage.generic`)。
+    WorkspaceTwice,
 }
 
 fn to_string(a: OsString) -> Result<String, UsageError> {
@@ -179,9 +194,11 @@ pub fn parse(
     let mut ignored = Vec::new();
     let mut config = ConfigArgs::default();
     let (mut check, mut dump, mut defaults, mut json) = (false, false, false, false);
+    let mut dump_languages = false;
     let (mut crash_report, mut licenses) = (false, false);
     let (mut list_commands, mut dump_keymap) = (false, false);
     let mut log_level = None;
+    let mut workspace: Option<String> = None;
     let mut only_positional = false;
     // `-` は標準入力 (`--` の後ろでも)。`+LINE` はファイルと同じく直後 (後置なら直前) の `-` に掛かる (07 §18.2)
     let add_file =
@@ -240,6 +257,7 @@ pub fn parse(
             ),
             s if s.starts_with("--config=") => config.files.push(s["--config=".len()..].to_owned()),
             "--no-config" | "-N" => config.no_config = true,
+            "--no-workspace-config" => config.no_workspace_config = true,
             "--set" | "-s" => {
                 let v = it
                     .next()
@@ -252,6 +270,7 @@ pub fn parse(
                 .push(checked_set(s["--set=".len()..].to_owned())?),
             "--check-config" => check = true,
             "--dump-config" => dump = true,
+            "--dump-languages" => dump_languages = true,
             "--defaults" => defaults = true,
             "--crash-report" => crash_report = true,
             "--licenses" => licenses = true,
@@ -269,6 +288,21 @@ pub fn parse(
                 log_level = Some(s["--log-level=".len()..].to_owned());
             }
             "--json" => json = true,
+            // 値は 1 つ (2 回書けば使い方の誤り)。空の値も値の無いのと同じ (07 §18.3)
+            "--workspace" | "-w" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| UsageError::MissingValue(a.clone()))
+                    .and_then(to_string)?;
+                set_workspace(&mut workspace, &a, v)?;
+            }
+            s if s.starts_with("--workspace=") => {
+                set_workspace(
+                    &mut workspace,
+                    "--workspace",
+                    s["--workspace=".len()..].to_owned(),
+                )?;
+            }
             s if s.starts_with("--encoding=") => {
                 let v = s["--encoding=".len()..].to_owned();
                 if v.is_empty() {
@@ -313,6 +347,8 @@ pub fn parse(
         Mode::CheckConfig
     } else if dump {
         Mode::DumpConfig { defaults, json }
+    } else if dump_languages {
+        Mode::DumpLanguages
     } else if list_commands {
         Mode::ListCommands { json }
     } else if dump_keymap {
@@ -329,7 +365,20 @@ pub fn parse(
         config,
         mode,
         log_level,
+        workspace,
     })
+}
+
+/// `--workspace` の値を入れる。2 回目と空の値は使い方の誤り。
+fn set_workspace(slot: &mut Option<String>, opt: &str, v: String) -> Result<(), UsageError> {
+    if v.is_empty() {
+        return Err(UsageError::MissingValue(opt.to_owned()));
+    }
+    if slot.is_some() {
+        return Err(UsageError::WorkspaceTwice);
+    }
+    *slot = Some(v);
+    Ok(())
 }
 
 /// `--set` の値が `key=value` の形か (キーが空でないこと)。値の妥当性は設定の読込が診断する。
@@ -386,6 +435,7 @@ mod tests {
             config: ConfigArgs::default(),
             mode: Mode::Edit,
             log_level: None,
+            workspace: None,
         }
     }
 
@@ -482,6 +532,12 @@ mod tests {
             panic!()
         };
         assert!(config.no_config);
+        assert!(!config.no_workspace_config);
+        // `--no-workspace-config` はワークスペース層だけを読まない (07 §12.5 の WSC-7)
+        let Cli::Run { config, .. } = p(&["--no-workspace-config"]).unwrap() else {
+            panic!()
+        };
+        assert!(config.no_workspace_config && !config.no_config);
         assert_eq!(
             p(&["--set", "novalue"]).unwrap_err(),
             UsageError::BadSet("novalue".into())
@@ -503,6 +559,7 @@ mod tests {
             _ => panic!(),
         };
         assert_eq!(mode(&["--check-config"]), Mode::CheckConfig);
+        assert_eq!(mode(&["--dump-languages"]), Mode::DumpLanguages);
         assert_eq!(
             mode(&["--dump-config", "--defaults", "--json"]),
             Mode::DumpConfig {
@@ -619,6 +676,7 @@ mod tests {
                 config: ConfigArgs::default(),
                 mode: Mode::Edit,
                 log_level: None,
+                workspace: None,
             }
         );
     }
@@ -755,6 +813,65 @@ mod tests {
             Cli::Run { files, read_only: true, encoding: Some(e), .. }
                 if e == "shift_jis" && files == &vec![stdin(None, None)]
         ));
+    }
+
+    // ---- ワークスペース (07 §18.2 の `DIR`、§18.3 の `--workspace` / `-w`。v0.5 の M31) ----
+
+    fn workspace_of(args: &[&str]) -> Option<String> {
+        match p(args).unwrap() {
+            Cli::Run { workspace, .. } => workspace,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn workspace_は値を_1_つ取る() {
+        assert_eq!(
+            workspace_of(&["--workspace", "proj"]).as_deref(),
+            Some("proj")
+        );
+        assert_eq!(
+            workspace_of(&["-w", "proj", "a.txt"]).as_deref(),
+            Some("proj")
+        );
+        assert_eq!(
+            workspace_of(&["--workspace=日本語"]).as_deref(),
+            Some("日本語")
+        );
+        assert_eq!(workspace_of(&["a.txt"]), None);
+        assert_eq!(
+            p(&["-w"]).unwrap_err(),
+            UsageError::MissingValue("-w".into()),
+            "値の無いときは使い方の誤り"
+        );
+        assert_eq!(
+            p(&["--workspace="]).unwrap_err(),
+            UsageError::MissingValue("--workspace".into()),
+            "空の値も値の無いのと同じ"
+        );
+        assert_eq!(
+            p(&["-w", "a", "--workspace", "b"]).unwrap_err(),
+            UsageError::WorkspaceTwice,
+            "2 回書けば使い方の誤り"
+        );
+        assert_eq!(
+            p(&["--workspace=a", "-w", "a"]).unwrap_err(),
+            UsageError::WorkspaceTwice
+        );
+    }
+
+    #[test]
+    fn ディレクトリの位置引数はファイルと区別せずに並ぶ() {
+        // ディレクトリかどうかは端末を始めた後にジョブで分かる (07 §18.2)。解析はファイルシステムに触れない
+        assert_eq!(
+            p(&[".", "src/main.rs", "other"]).unwrap(),
+            run(
+                vec![plain("."), plain("src/main.rs"), plain("other")],
+                false
+            )
+        );
+        // 区切りの後の `-w` はファイル名
+        assert_eq!(p(&["--", "-w"]).unwrap(), run(vec![plain("-w")], false));
     }
 
     #[test]

@@ -38,6 +38,48 @@ pub trait FileSystem: Send + Sync {
         Err(FsError::new(FsErrorKind::Unsupported))
     }
 
+    /// `dir` の直下の項目を `max_entries` 個まで列挙する (v0.5 の M31。ワークスペースの走査、03 §12.7.2)。`.` と `..` は返さない。
+    /// 並びは問わない (並べるのは呼ぶ側)。シンボリックリンクは辿らず `EntryKind::Symlink` で返す。名前は変換しない。
+    /// 種類と大きさは列挙が返すものから取り、項目ごとの `stat` をしない (05 §2.1)。OS の列挙 1 回は区切れないので、区切りと
+    /// 積み直しは呼ぶ側のジョブが行う。`max_entries` 個を返した後にまだ項目があれば列挙をやめ、`DirListing::truncated` を立てる。
+    /// 項目 1 つを読めないときは、その項目を飛ばして続ける。列挙そのものが途中で失敗したら、そこまでの項目を返して
+    /// `DirListing::incomplete` を立てる。既定は `Unsupported` (空のディレクトリと区別するため)。
+    ///
+    /// # Errors
+    ///
+    /// `dir` が無ければ `NotFound` (detail なし。`dir` がダングリングのリンクなら `DanglingLink`)、ディレクトリでなければ
+    /// (ファイルを指すリンクを含む) `InvalidPath` (detail なし)、読めなければ `PermissionDenied`。
+    /// ほかの失敗は `Other` など (05 §2.1 の写像)。実装していない Port は `Unsupported`。
+    fn read_dir(&self, _dir: &FsPath, _max_entries: usize) -> Result<DirListing, FsError> {
+        Err(FsError::new(FsErrorKind::Unsupported))
+    }
+
+    /// ワークスペース設定と `.editorconfig` を、所有者の検査を通して読む (v0.5 の M33。07 §12.1 の OWN-1〜OWN-7)。
+    /// `dir` を開いて固定し、`name` の有無を開かずに確かめ (無ければ `dir` の判定に依らず `Missing`)、`dir` を判定し、通れば
+    /// `dir` の中の `name` を開いて判定し、同じハンドルから `max_len + 1` バイトまで読む (判定と読込の間に差し替えられない)。
+    /// `name` はシンボリックリンク・ジャンクションを辿らない (`NotRegular`)。`dir` は `links` が `NoFollowFromEve` なら、
+    /// `dir` の中の最後の [`WORKSPACE_CONFIG_DIR`] の要素から `dir` までを辿らずに開く (`.eve/themes` の `.eve` も)。
+    /// 開いた `dir` の最終のパス (リンクを解いた後) が `safe_dirs` (`workspace.safe_directories`) のどれかか、その下なら、
+    /// 所有者・他人の書込・FS の判定を省き、ふつうのファイルかとリンクを辿らないことだけを確かめる (OWN-5)。
+    /// 既定は `Unsupported` (core は「読まない」として診断する)。
+    ///
+    /// # Errors
+    ///
+    /// `dir` が読めなければ `PermissionDenied`、共有違反 (Windows)・リース (Linux) は `Busy` (一時の失敗。診断を出さずに次の
+    /// 読込で読み直す)。`name` が 1 つの名前でない (区切りを含む・空・`.`・`..`) か、`dir` に `..` があるか、
+    /// `NoFollowFromEve` で `dir` に `.eve` が無いか、Windows で要素の末尾が `.`・空白か要素に `:` があれば `InvalidPath`。
+    /// ほかの OS の失敗は `Other` など。
+    fn read_checked(
+        &self,
+        _dir: &FsPath,
+        _name: &std::ffi::OsStr,
+        _max_len: u64,
+        _safe_dirs: &[FsPath],
+        _links: DirLinks,
+    ) -> Result<CheckedRead, FsError> {
+        Err(FsError::new(FsErrorKind::Unsupported))
+    }
+
     /// チャンク読込 (既定 1 MiB)。キャンセルは、ジョブが `next_chunk` の間で `CancelToken` を見る。
     ///
     /// # Errors
@@ -298,6 +340,15 @@ pub struct FileTime {
     pub nanos: u32,
 }
 
+impl FileTime {
+    /// 最小値。照合で必ず不一致にするための目印で、実在のファイルの値にはならない (原子的保存で置換の後に事後の
+    /// メタ情報を取れず、更新時刻を控えられなかったときの `new_stamp`。05 §4.1 手順 7)。
+    pub const MIN: FileTime = FileTime {
+        secs: i64::MIN,
+        nanos: 0,
+    };
+}
+
 /// ファイルの識別 (Windows はボリューム番号とファイルインデックス、Unix は dev と ino)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FileId {
@@ -365,6 +416,14 @@ pub struct FileMeta {
     pub fs_kind: FsKind,
     /// 他ユーザー所有の事前判定。判定できない OS・FS は `None`。
     pub owner_is_me: Option<bool>,
+    /// `file_id` を「同じファイルか」の判定に使ってよい (v0.5 の M31、SAF-28。03 §12.7.6、05 §5.4)。Windows は NTFS /
+    /// `ReFS` のローカルのボリュームで 0 でない値が取れたとき、Unix はローカルの FS (FAT / `exFAT` を除く) のときだけ立つ。
+    /// 立っていない `file_id` は値が使い回され・重なり得るので、同じファイルの判定には canonical のパスを使う。
+    pub file_id_unique: bool,
+    /// 中身を読むと呼び戻し (ダウンロード) が起きるファイル (Windows の `FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS`。`OneDrive`
+    /// などのオンライン専用)。監視の照合 (03 §9.5.1 の WATCH-5) は、このファイルの内容ハッシュを取らない (v0.5 の M33)。
+    /// Unix は常に `false`。
+    pub offline: bool,
 }
 
 /// 外部変更の比較キー (計算規則は 05 §5.5)。
@@ -390,6 +449,118 @@ impl FileStamp {
             hash,
         }
     }
+}
+
+// ---------- ディレクトリの列挙 (`FileSystem::read_dir`、v0.5 の M31) ----------
+
+/// `read_dir` の結果。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DirListing {
+    /// 列挙した項目 (並びは問わない)。
+    pub entries: Vec<DirEntry>,
+    /// `max_entries` 個を返した後にまだ項目があったので、列挙をやめた。
+    pub truncated: bool,
+    /// 列挙そのものが途中で失敗した (SMB の切断・NFS の `ESTALE` など)。`entries` はそこまでの項目で、欠けている。
+    /// 項目 1 つの読み取りの失敗 (その項目を飛ばす) では立てない。
+    pub incomplete: bool,
+}
+
+/// ディレクトリの項目 1 つ。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DirEntry {
+    /// 名前 (最後の要素だけ)。UTF-8 で表せない名前 (Unix) や対にならないサロゲートを含む名前 (Windows) もそのまま。
+    pub name: std::ffi::OsString,
+    /// 種類 (リンクは辿らない)。
+    pub kind: EntryKind,
+    /// 大きさ (バイト)。列挙で追加の I/O なしに分かるときだけ (Windows の `File`)。Unix とファイル以外は `None`。
+    pub len: Option<u64>,
+    /// 読むと呼び戻しが起きる項目 (Windows の `RECALL_ON_DATA_ACCESS` / `RECALL_ON_OPEN` / `OFFLINE` の属性。
+    /// `OneDrive` のオンライン専用など)。種類を問わず (ディレクトリ・リンクでも) 属性があれば立つ。Unix は常に `false`。
+    pub offline: bool,
+}
+
+/// 列挙で分かる項目の種類 (Windows は属性と再解析のタグ、Unix は `d_type`。`DT_UNKNOWN` のときだけ `lstat` で補う)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EntryKind {
+    /// 通常のファイル (名前の代理でない再解析点のファイルを含む)。
+    File,
+    /// ディレクトリ (名前の代理でない再解析点のディレクトリを含む)。
+    Dir,
+    /// シンボリックリンク・ジャンクション・名前の代理の再解析点。辿らない。
+    Symlink,
+    /// FIFO・ソケット・デバイス。
+    Other,
+}
+
+// ---------- 所有者の検査つきの読込 (`FileSystem::read_checked`、v0.5 の M33) ----------
+
+/// ワークスペース設定のディレクトリの名前 (07 §12.1。ルートの目印・`read_checked` のリンクを辿らない要素で共有する)。
+/// `read_checked` は全 OS で大文字小文字を区別せずに比べる。
+pub const WORKSPACE_CONFIG_DIR: &str = ".eve";
+
+/// `read_checked` の `dir` のリンクの辿り方 (07 §12.1 の OWN-6)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum DirLinks {
+    /// `dir` をリンクを辿って開き、辿った先を判定する (`.editorconfig` の置き場所)。
+    Follow,
+    /// `dir` の中の最後の [`WORKSPACE_CONFIG_DIR`] の要素 (大文字小文字を区別しない) から `dir` までを、リンクを辿らずに開く
+    /// (`.eve`・`.eve/themes`。リンクなら `Rejected { Dir, NotRegular }`)。それより上はリンクを辿る。
+    NoFollowFromEve,
+}
+
+/// `read_checked` の結果。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckedRead {
+    /// ファイル (か `dir`) が無い。判定していない (無いのは正常で、診断を出さない)。
+    Missing,
+    /// 判定を通って読んだ (`max_len` バイト以下)。
+    Read {
+        /// ファイルの中身。
+        bytes: Vec<u8>,
+    },
+    /// `max_len` を超えた (読んだ分は捨てた)。
+    TooLarge,
+    /// 判定で読まなかった (07 §12.1 の OWN-7 の診断の材料)。
+    Rejected {
+        /// 判定に落ちた物 (置き場所のディレクトリかファイルか)。
+        what: CheckedObject,
+        /// 読まなかった理由。
+        verdict: OwnerVerdict,
+    },
+}
+
+/// 判定した物 (07 §12.1 の OWN-1)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum CheckedObject {
+    /// ファイルを置いたディレクトリ (`.eve`、`.editorconfig` のあるディレクトリ)。
+    Dir,
+    /// 読むファイルそのもの。
+    File,
+}
+
+/// 読まなかった理由 (07 §12.1 の OWN-2 / OWN-3 / OWN-6)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OwnerVerdict {
+    /// 所有者が「自分たち」でない。
+    NotOwner {
+        /// 所有者のアカウントの名前。名前に直せなければ SID (`S-1-…`) か uid の文字列。
+        owner: String,
+    },
+    /// 「自分たち」以外が書ける。
+    OthersCanWrite {
+        /// 書込を許されたアカウントの名前 (Windows。名前に直せなければ SID、NULL の DACL は `Everyone`、読めない型の
+        /// ACE は `ACE type 0x..`)。Unix は `o+w` なら `"others"`、拡張 ACL があれば `"acl"`。
+        who: Vec<String>,
+    },
+    /// 所有者を判定できない FS か、問い合わせが失敗した。
+    Unknown {
+        /// FS の名前 (`exFAT`・`FAT32`・`9p` など)。Windows の遠くのボリューム (SMB など) は `"remote"`、問い合わせの失敗と
+        /// 開いた物が判定した場所と違うときは `"query_failed"`、Linux 以外の Unix は `"unsupported"`。
+        fs: String,
+    },
+    /// ふつうのファイルでない (ディレクトリ・FIFO・デバイス・シンボリックリンク・ジャンクション・名前の代理の再解析点・
+    /// 許可リストに無い再解析点)。
+    NotRegular,
 }
 
 /// 退避ディレクトリ 1 つ (起動時の案内用。中身は読まない)。
@@ -661,7 +832,13 @@ pub enum SaveWarning {
     /// 一時ファイル・ディレクトリの `fsync` を FS が受け付けなかった (ネットワーク FS・リムーバブル)。保存は続けた (05 §4.1 手順 3 / 6)。
     /// 一時ファイルの `fsync` の EIO・ENOSPC 等 (Unix) は警告ではなくエラー (docs/review/v0.3-findings.md の SAF-46)。
     FsyncFailed,
-    /// 置換の直後に他のプログラムが保存先を変更した可能性がある (`FileId` が一致しない)。次の保存は照合で Conflict になる (05 §4.1 手順 7)。
+    /// 置換・直接上書きの直後に他のプログラムが保存先を変更した可能性がある (自分の書いたものと確かめられない: `FileId` か
+    /// 長さが自分の書いた一時ファイル (直接上書きは開いたハンドル) のものと違う。置換をまたいで識別が保たれない FS (FAT 系・
+    /// ネットワーク等) の置換では長さか更新時刻が違う。直接上書きでは、保たれない FS なら更新時刻の違いでも。置換・直接上書きの
+    /// 後に事後のメタ情報を取れなかったときも)。`new_stamp` は自分の書いた値 (直接上書きで事後のメタ情報を取れなかったときは
+    /// 書く前の値。原子的保存で取れなかったときは控えた値で、控えられなかった識別は `None`、更新時刻は [`FileTime::MIN`]。
+    /// 05 §4.1 手順 7) で、次の保存の照合は、中身が同じでなければ
+    /// Conflict になる (05 §4.1 手順 7)。
     ChangedAfterSave,
     /// 退避名 (`.<name>.eve-bak-*`) を消せなかった。保存先は新しい内容で完全 (05 §4.1 手順 7)。
     BackupNotRemoved {
@@ -732,6 +909,13 @@ impl FsError {
             source: None,
         }
     }
+
+    /// 照合の不一致 (`FsErrorKind::Conflict`) を作る。`current` は照合の時点の保存先の Stamp (無ければ `None`)。
+    pub fn conflict(current: Option<FileStamp>) -> FsError {
+        FsError::new(FsErrorKind::Conflict {
+            current: current.map(Box::new),
+        })
+    }
 }
 
 /// `FsError` の種類。保存の変種は、元ファイルが無傷か (何も書いていないか) を区別する (05 §4)。
@@ -757,10 +941,11 @@ pub enum FsErrorKind {
     Unsupported,
     // ── 保存 ──
     /// `SaveOptions::expected` と不一致。何も書いていない。`current` は照合の時点の保存先の Stamp で、
-    /// `None` は保存先が存在しない (開いた後に削除された)。
+    /// `None` は保存先が存在しない (開いた後に削除された)。`FileStamp` は大きい (96 バイト) ので `Box` に入れ、`FsError` を
+    /// 小さく保つ (`Result` の `Err` を値で返すため。docs/review/v0.3-findings.md の STR-B7)。
     Conflict {
         /// 照合の時点の保存先の Stamp。保存先が存在しなければ `None`。
-        current: Option<FileStamp>,
+        current: Option<Box<FileStamp>>,
     },
     /// 原子的置換ができない・意味が変わる。何も書いていない。
     AtomicUnsupported,
@@ -848,6 +1033,8 @@ mod tests {
             link: None,
             fs_kind: FsKind::Local,
             owner_is_me: Some(true),
+            offline: false,
+            file_id_unique: false,
         };
         let s = FileStamp::from_meta(&meta, None);
         assert_eq!((s.len, s.mtime), (10, FileTime { secs: 1, nanos: 2 }));
@@ -872,6 +1059,52 @@ mod tests {
         assert!(
             !e.to_string().contains("secretdir"),
             "エラーの表示にパス全体を出さない"
+        );
+    }
+
+    // STR-B7: `Result<_, FsError>` を値で返すので、clippy の `result_large_err` の既定の閾値 (128 バイト) 未満に保つ。
+    // 大きい詳細 (`FileStamp` など) は `Box` に入れる。今は 88 バイト (Windows x64)。
+    #[test]
+    fn エラーの型は小さい() {
+        const LARGE_ERR_THRESHOLD: usize = 128;
+        assert!(
+            std::mem::size_of::<FsError>() < LARGE_ERR_THRESHOLD,
+            "FsError が {} バイト",
+            std::mem::size_of::<FsError>()
+        );
+        assert!(
+            std::mem::size_of::<crate::jobs::JobError>() < LARGE_ERR_THRESHOLD,
+            "JobError が {} バイト",
+            std::mem::size_of::<crate::jobs::JobError>()
+        );
+    }
+
+    #[test]
+    fn 照合の不一致はスタンプを持つ() {
+        let meta = FileMeta {
+            kind: FileKind::File,
+            len: 3,
+            mtime: FileTime { secs: 1, nanos: 0 },
+            readonly: false,
+            file_id: None,
+            nlink: 1,
+            link: None,
+            fs_kind: FsKind::Local,
+            owner_is_me: Some(true),
+            offline: false,
+            file_id_unique: false,
+        };
+        let s = FileStamp::from_meta(&meta, None);
+        let e = FsError::conflict(Some(s));
+        assert_eq!(
+            e.kind,
+            FsErrorKind::Conflict {
+                current: Some(Box::new(s))
+            }
+        );
+        assert_eq!(
+            FsError::conflict(None).kind,
+            FsErrorKind::Conflict { current: None }
         );
     }
 }

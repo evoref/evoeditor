@@ -15,6 +15,14 @@ pub(crate) fn default_keymap() -> Keymap {
         "search.replace_focused",
     )
     .expect("既定キーマップの書式は正しい");
+    // `[A] すべて置換` のボタンの `enter` はすべて置換 (コマンドとして実行し、`when` と権限の判定を通す。04 §8.4、Issue #655)
+    l.bind(
+        "search",
+        "enter",
+        "search.replace_all",
+        "search.replace_all_focused",
+    )
+    .expect("既定キーマップの書式は正しい");
     let mut bind = |ctx: &'static str, keys: &str, cmd: &str| {
         l.bind(ctx, keys, cmd, "")
             .expect("既定キーマップの書式は正しい");
@@ -64,8 +72,11 @@ pub(crate) fn default_keymap() -> Keymap {
         ("mod+f", "search.open"),
         ("mod+s", "file.save"),
         ("mod+shift+s", "file.save_as"),
-        ("mod+o", "file.open"),
+        ("mod+o", "workspace.open_file"),
         ("mod+n", "file.new"),
+        // 横断検索 (検索バーから開くと検索語とトグルを引き継ぐ、03 §12.7.5)
+        ("mod+shift+f", "search.workspace"),
+        ("ctrl+k f", "search.workspace"),
     ] {
         bind("search", keys, cmd);
     }
@@ -74,7 +85,8 @@ pub(crate) fn default_keymap() -> Keymap {
     bind("editor", "esc", "ui.cancel");
     bind("editor", "mod+r", "search.replace_open");
     bind("editor", "ctrl+h", "search.replace_open"); // [E]
-    // 一覧の候補の移動 (一覧の UI で共通。パレットは palette → list → prompt → global、バッファ一覧は list → prompt → global)
+    // 一覧の候補の移動 (一覧の UI で共通。パレットは palette → list → prompt → global、バッファ一覧は list → prompt → global、
+    // ファインダは finder → list → prompt → global)
     bind("list", "down", "ui.list_next");
     bind("list", "up", "ui.list_prev");
     bind("list", "ctrl+n", "ui.list_next");
@@ -124,7 +136,11 @@ pub(crate) fn default_keymap() -> Keymap {
     bind("editor", "mod+shift+s", "file.save_as");
     bind("editor", "ctrl+k s", "file.save_as");
     bind("editor", "ctrl+k a", "file.save_all");
-    bind("editor", "mod+o", "file.open");
+    // ファインダ (v0.5 の M31。パスを入力する `file.open` はパレットから、07 §11.6)
+    bind("editor", "mod+o", "workspace.open_file");
+    // 横断検索 (v0.5 の M31、FR-405。Windows Terminal は ctrl+shift+f を横取りするので ctrl+k f も置く、04 §7.3a)
+    bind("editor", "mod+shift+f", "search.workspace");
+    bind("editor", "ctrl+k f", "search.workspace");
     bind("editor", "mod+n", "file.new");
     // バッファ (複数文書)
     bind("editor", "mod+w", "buffer.close");
@@ -207,6 +223,71 @@ pub(crate) fn default_keymap() -> Keymap {
     bind("editor", "alt+b", "cursor.move_word_left");
     bind("editor", "alt+f", "cursor.move_word_right");
     bind("editor", "mod+g", "cursor.goto_line");
+    // ペイン (v0.5 の M30、FR-509。07 §11.6 の「ペイン」。方向の移動 `pane.focus_left` 等には既定キーを付けない)
+    for (keys, cmd) in [
+        ("mod+\\", "pane.split_right"),
+        ("ctrl+k \\", "pane.split_right"),
+        ("ctrl+k |", "pane.split_right"),
+        ("ctrl+k -", "pane.split_down"),
+        ("f6", "pane.focus_next"),
+        ("shift+f6", "pane.focus_prev"),
+        ("ctrl+k tab", "pane.focus_next"),
+        ("ctrl+k shift+tab", "pane.focus_prev"),
+        ("ctrl+k q", "pane.close"),
+        ("ctrl+k ]", "pane.grow"),
+        ("ctrl+k [", "pane.shrink"),
+        ("ctrl+k =", "pane.equalize"),
+    ] {
+        bind("editor", keys, cmd);
+    }
+    // 複数カーソルと対応括弧 (v0.5 の M32、FR-211 / FR-308。07 §11.6 の「複数カーソルと対応括弧」)。端末に横取りされない貼り付けの代替
+    // `ctrl+k v` も置く (複数カーソルへの分配、03 §4.5.3 の MCUR-10)
+    for (keys, cmd) in [
+        ("mod+d", "select.add_next_match"),
+        ("mod+shift+l", "select.all_matches"), // [E]
+        ("ctrl+k e", "select.all_matches"),
+        ("ctrl+alt+up", "select.add_cursor_above"),
+        ("ctrl+alt+down", "select.add_cursor_below"),
+        ("ctrl+k shift+up", "select.add_cursor_above"),
+        ("ctrl+k shift+down", "select.add_cursor_below"),
+        ("ctrl+k v", "edit.paste"),
+        // 対応括弧 (FR-308、03 §5.7 の BRK-6)
+        ("mod+]", "cursor.goto_bracket"),
+        ("ctrl+k %", "cursor.goto_bracket"),
+    ] {
+        bind("editor", keys, cmd);
+    }
+    // 行コメント (v0.5 の M33、FR-209。07 §11.6 の「設定と言語」。規則は 03 §15.6)
+    for (keys, cmd) in [
+        ("mod+/", "edit.toggle_comment"),
+        ("ctrl+k /", "edit.toggle_comment"),
+    ] {
+        bind("editor", keys, cmd);
+    }
+    // 選択の拡張 (v0.5 の M34、FR-309。07 §11.6 の「編集の拡張」。規則は 03 §5.7 の SEL-1〜SEL-7)。繰り返して押す操作なので、
+    // 1 打の `alt` + 文字と、全端末で届くチョードの代替の両方を持つ (2 打目に `shift` を使わない)
+    for (keys, cmd) in [
+        ("mod+l", "select.line"),
+        ("alt+u", "select.expand"),
+        ("alt+i", "select.shrink"),
+        ("ctrl+k u", "select.expand"),
+        ("ctrl+k i", "select.shrink"),
+    ] {
+        bind("editor", keys, cmd);
+    }
+    // ジャンプ履歴 (v0.5 の M34、FR-310。07 §11.6 の「編集の拡張」。規則は 03 §5.9 の JMP-1〜JMP-7)。繰り返して押す操作なので、
+    // 1 打の `alt` + 文字と、全端末で届くチョードの代替の両方を持つ (2 打目に `shift` を使わない)
+    for (keys, cmd) in [
+        ("alt+j", "cursor.jump_back"),
+        ("alt+k", "cursor.jump_forward"),
+        ("ctrl+k j", "cursor.jump_back"),
+        ("ctrl+k k", "cursor.jump_forward"),
+    ] {
+        bind("editor", keys, cmd);
+    }
+    // 矩形選択のモード (v0.5 の M34、FR-212。07 §11.6 の「編集の拡張」。規則は 03 §4.8 の BOX-1〜BOX-9)。検索バー・横断検索の
+    // `ctrl+k b` (単語単位の切替) とはフォーカスの場所が違う
+    bind("editor", "ctrl+k b", "select.toggle_box");
     // チョードの代替キー ((alt))
     for (keys, cmd) in [
         ("ctrl+k left", "cursor.home"),
@@ -233,8 +314,45 @@ pub(crate) fn default_keymap() -> Keymap {
         ("editor", "ctrl+shift+home"),
         ("editor", "ctrl+shift+end"),
         ("editor", "mod+shift+k"),
+        ("editor", "mod+shift+f"),
+        ("search", "mod+shift+f"),
+        ("editor", "mod+shift+l"),
     ] {
         l.mark_enhanced(ctx, keys);
+    }
+    // 横断検索の結果のトグル (finder → list → prompt → global。ファインダでは効かないよう `when` で分ける、07 §7.1 / §11.6)
+    for (keys, cmd) in [
+        ("alt+c", "search.toggle_case"),
+        ("ctrl+k c", "search.toggle_case"),
+        ("alt+r", "search.toggle_regex"),
+        ("ctrl+k x", "search.toggle_regex"),
+        ("alt+w", "search.toggle_word"),
+        ("ctrl+k b", "search.toggle_word"),
+    ] {
+        l.bind(
+            "finder",
+            keys,
+            cmd,
+            "overlay.active == \"workspace_search\"",
+        )
+        .expect("既定キーマップの書式は正しい");
+    }
+    // 検索履歴 (v0.5 の M34、FR-407。07 §11.6 の「編集の拡張」。規則は 03 §12.8)。`prompt` に置き、検索バーの欄と横断検索の
+    // 入力欄だけで効く (ほかの入力欄では `when` が偽でキーは下の層へ進む、SHI-6)。`alt+up` / `alt+down` は Windows Terminal が
+    // 横取りするので、全端末で届くチョードの代替を持つ (2 打目に `shift` を使わない)
+    for (keys, cmd) in [
+        ("alt+up", "ui.history_prev"),
+        ("alt+down", "ui.history_next"),
+        ("ctrl+k up", "ui.history_prev"),
+        ("ctrl+k down", "ui.history_next"),
+    ] {
+        l.bind(
+            "prompt",
+            keys,
+            cmd,
+            crate::ui_model::search_history::HISTORY_WHEN,
+        )
+        .expect("既定キーマップの書式は正しい");
     }
     Keymap::new(vec![l]).expect("既定キーマップに曖昧なチョードはない")
 }
@@ -334,7 +452,7 @@ mod tests {
     #[test]
     fn 頻出操作はどの_must_端末でも_拡張キーなしで届く既定キーを持つ() {
         let ops = frequent_ops();
-        assert_eq!(ops.len(), 37, "計 37 個 (07 §11.6): {ops:?}");
+        assert_eq!(ops.len(), 40, "計 40 個 (07 §11.6): {ops:?}");
         let docs = doc_bindings();
         let km = default_keymap();
         let mut bound: BTreeMap<String, Vec<Vec<KeyStroke>>> = BTreeMap::new();
@@ -372,5 +490,27 @@ mod tests {
             missing.is_empty(),
             "届く既定キーが無い頻出操作: {missing:?}"
         );
+    }
+
+    // spec: 04 §8.4、07 §7.3 (`search.replace_all_focused`)
+    #[test]
+    fn 検索バーの_enter_はフォーカスの欄で_置換_すべて置換_次へに解決する() {
+        use super::super::{FOCUS_SEARCH, Resolution};
+        use crate::command::context::CtxValue;
+        let enter = parse_sequence("enter").expect("キーの書式")[0];
+        let mut km = default_keymap();
+        let mut run = |focused: Option<&str>| {
+            let lookup = |n: &str| Some(CtxValue::Bool(Some(n) == focused));
+            match km.resolve(FOCUS_SEARCH, enter, &lookup) {
+                Resolution::Run(inv) => inv.id.as_str().to_owned(),
+                other => panic!("{focused:?}: {other:?}"),
+            }
+        };
+        assert_eq!(
+            run(Some("search.replace_all_focused")),
+            "search.replace_all"
+        );
+        assert_eq!(run(Some("search.replace_focused")), "search.replace");
+        assert_eq!(run(None), "search.next", "検索欄");
     }
 }

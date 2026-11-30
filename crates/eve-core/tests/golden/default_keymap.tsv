@@ -1,5 +1,6 @@
 # context	keys	command	args	when	enhanced
 search	Enter	search.replace	Args({})	ContextExpr(Some(Var("search.replace_focused")))	false
+search	Enter	search.replace_all	Args({})	ContextExpr(Some(Var("search.replace_all_focused")))	false
 global	Ctrl+Q	app.quit	Args({})	ContextExpr(None)	false
 global	Ctrl+P	ui.palette_open	Args({})	ContextExpr(None)	false
 global	F1	ui.palette_open	Args({})	ContextExpr(None)	false
@@ -38,8 +39,10 @@ search	Ctrl+H	search.replace_open	Args({})	ContextExpr(None)	true
 search	Ctrl+F	search.open	Args({})	ContextExpr(None)	false
 search	Ctrl+S	file.save	Args({})	ContextExpr(None)	false
 search	Ctrl+Shift+S	file.save_as	Args({})	ContextExpr(None)	true
-search	Ctrl+O	file.open	Args({})	ContextExpr(None)	false
+search	Ctrl+O	workspace.open_file	Args({})	ContextExpr(None)	false
 search	Ctrl+N	file.new	Args({})	ContextExpr(None)	false
+search	Ctrl+Shift+F	search.workspace	Args({})	ContextExpr(None)	true
+search	Ctrl+K F	search.workspace	Args({})	ContextExpr(None)	false
 editor	Ctrl+F	search.open	Args({})	ContextExpr(None)	false
 editor	Esc	ui.cancel	Args({})	ContextExpr(None)	false
 editor	Ctrl+R	search.replace_open	Args({})	ContextExpr(None)	false
@@ -77,7 +80,9 @@ editor	Ctrl+S	file.save	Args({})	ContextExpr(None)	false
 editor	Ctrl+Shift+S	file.save_as	Args({})	ContextExpr(None)	true
 editor	Ctrl+K S	file.save_as	Args({})	ContextExpr(None)	false
 editor	Ctrl+K A	file.save_all	Args({})	ContextExpr(None)	false
-editor	Ctrl+O	file.open	Args({})	ContextExpr(None)	false
+editor	Ctrl+O	workspace.open_file	Args({})	ContextExpr(None)	false
+editor	Ctrl+Shift+F	search.workspace	Args({})	ContextExpr(None)	true
+editor	Ctrl+K F	search.workspace	Args({})	ContextExpr(None)	false
 editor	Ctrl+N	file.new	Args({})	ContextExpr(None)	false
 editor	Ctrl+W	buffer.close	Args({})	ContextExpr(None)	false
 editor	Ctrl+K W	buffer.close	Args({})	ContextExpr(None)	false
@@ -143,6 +148,40 @@ editor	Ctrl+K Down	edit.move_line_down	Args({})	ContextExpr(None)	false
 editor	Alt+B	cursor.move_word_left	Args({})	ContextExpr(None)	false
 editor	Alt+F	cursor.move_word_right	Args({})	ContextExpr(None)	false
 editor	Ctrl+G	cursor.goto_line	Args({})	ContextExpr(None)	false
+editor	Ctrl+\	pane.split_right	Args({})	ContextExpr(None)	false
+editor	Ctrl+K \	pane.split_right	Args({})	ContextExpr(None)	false
+editor	Ctrl+K |	pane.split_right	Args({})	ContextExpr(None)	false
+editor	Ctrl+K -	pane.split_down	Args({})	ContextExpr(None)	false
+editor	F6	pane.focus_next	Args({})	ContextExpr(None)	false
+editor	Shift+F6	pane.focus_prev	Args({})	ContextExpr(None)	false
+editor	Ctrl+K Tab	pane.focus_next	Args({})	ContextExpr(None)	false
+editor	Ctrl+K Shift+Tab	pane.focus_prev	Args({})	ContextExpr(None)	false
+editor	Ctrl+K Q	pane.close	Args({})	ContextExpr(None)	false
+editor	Ctrl+K ]	pane.grow	Args({})	ContextExpr(None)	false
+editor	Ctrl+K [	pane.shrink	Args({})	ContextExpr(None)	false
+editor	Ctrl+K =	pane.equalize	Args({})	ContextExpr(None)	false
+editor	Ctrl+D	select.add_next_match	Args({})	ContextExpr(None)	false
+editor	Ctrl+Shift+L	select.all_matches	Args({})	ContextExpr(None)	true
+editor	Ctrl+K E	select.all_matches	Args({})	ContextExpr(None)	false
+editor	Ctrl+Alt+Up	select.add_cursor_above	Args({})	ContextExpr(None)	false
+editor	Ctrl+Alt+Down	select.add_cursor_below	Args({})	ContextExpr(None)	false
+editor	Ctrl+K Shift+Up	select.add_cursor_above	Args({})	ContextExpr(None)	false
+editor	Ctrl+K Shift+Down	select.add_cursor_below	Args({})	ContextExpr(None)	false
+editor	Ctrl+K V	edit.paste	Args({})	ContextExpr(None)	false
+editor	Ctrl+]	cursor.goto_bracket	Args({})	ContextExpr(None)	false
+editor	Ctrl+K %	cursor.goto_bracket	Args({})	ContextExpr(None)	false
+editor	Ctrl+/	edit.toggle_comment	Args({})	ContextExpr(None)	false
+editor	Ctrl+K /	edit.toggle_comment	Args({})	ContextExpr(None)	false
+editor	Ctrl+L	select.line	Args({})	ContextExpr(None)	false
+editor	Alt+U	select.expand	Args({})	ContextExpr(None)	false
+editor	Alt+I	select.shrink	Args({})	ContextExpr(None)	false
+editor	Ctrl+K U	select.expand	Args({})	ContextExpr(None)	false
+editor	Ctrl+K I	select.shrink	Args({})	ContextExpr(None)	false
+editor	Alt+J	cursor.jump_back	Args({})	ContextExpr(None)	false
+editor	Alt+K	cursor.jump_forward	Args({})	ContextExpr(None)	false
+editor	Ctrl+K J	cursor.jump_back	Args({})	ContextExpr(None)	false
+editor	Ctrl+K K	cursor.jump_forward	Args({})	ContextExpr(None)	false
+editor	Ctrl+K B	select.toggle_box	Args({})	ContextExpr(None)	false
 editor	Ctrl+K Left	cursor.home	Args({})	ContextExpr(None)	false
 editor	Ctrl+K Right	cursor.end	Args({})	ContextExpr(None)	false
 editor	Ctrl+K Shift+Left	select.extend_home	Args({})	ContextExpr(None)	false
@@ -151,3 +190,13 @@ editor	Ctrl+K ,	cursor.page_up	Args({})	ContextExpr(None)	false
 editor	Ctrl+K .	cursor.page_down	Args({})	ContextExpr(None)	false
 editor	Ctrl+K <	select.extend_page_up	Args({})	ContextExpr(None)	false
 editor	Ctrl+K >	select.extend_page_down	Args({})	ContextExpr(None)	false
+finder	Alt+C	search.toggle_case	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+finder	Ctrl+K C	search.toggle_case	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+finder	Alt+R	search.toggle_regex	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+finder	Ctrl+K X	search.toggle_regex	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+finder	Alt+W	search.toggle_word	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+finder	Ctrl+K B	search.toggle_word	Args({})	ContextExpr(Some(Cmp { var: "overlay.active", value: "workspace_search", equal: true }))	false
+prompt	Alt+Up	ui.history_prev	Args({})	ContextExpr(Some(Or(And(Cmp { var: "overlay.active", value: "", equal: true }, Var("search.active")), Cmp { var: "overlay.active", value: "workspace_search", equal: true })))	false
+prompt	Alt+Down	ui.history_next	Args({})	ContextExpr(Some(Or(And(Cmp { var: "overlay.active", value: "", equal: true }, Var("search.active")), Cmp { var: "overlay.active", value: "workspace_search", equal: true })))	false
+prompt	Ctrl+K Up	ui.history_prev	Args({})	ContextExpr(Some(Or(And(Cmp { var: "overlay.active", value: "", equal: true }, Var("search.active")), Cmp { var: "overlay.active", value: "workspace_search", equal: true })))	false
+prompt	Ctrl+K Down	ui.history_next	Args({})	ContextExpr(Some(Or(And(Cmp { var: "overlay.active", value: "", equal: true }, Var("search.active")), Cmp { var: "overlay.active", value: "workspace_search", equal: true })))	false

@@ -13,6 +13,12 @@ pub struct StartupConfig {
     pub system_encoding: Option<Option<crate::Encoding>>,
     /// 設定の値。
     pub config: Option<eve_config::Config>,
+    /// 設定の値の由来 (`config.show`、07 §3.5)。
+    pub config_origins: Option<eve_config::Origins>,
+    /// ユーザー層 (設定ファイルだけを重ねたもの。ワークスペース層を重ねる土台と「方向のみ」の比較の下の層、07 §12.3 / §12.5)。
+    pub config_user: Option<eve_config::UserLayer>,
+    /// 設定ファイルの `[[language]]` の定義 (`eve_config::Resolved::languages`、07 §9.6)。起動時の言語定義の読込に渡す。
+    pub config_languages: Option<Vec<eve_config::LanguageDef>>,
     /// テーマファイルから読んだテーマ (名前、読めなければ `None`。07 §8.6)。
     pub user_theme: Option<(String, Option<eve_config::theme::Theme>)>,
     /// 設定の読込元 (`config.reload` が同じ元を読み直す、07 §6)。
@@ -23,6 +29,8 @@ pub struct StartupConfig {
     pub catalog: Option<std::sync::Arc<eve_config::Catalog>>,
     /// ユーザーの言語ファイルの事実 (候補の言語・選んだ言語のファイルの起動時の大きさと更新日時。07 §17.4)。
     pub locale_files: Option<crate::io::config_reload::LocaleFiles>,
+    /// `--workspace` / `-w` の値 (入力されたまま、07 §18.3)。起動 (`open_initial*`) が投入するルートの検出に渡す (03 §12.7.1)。
+    pub workspace: Option<String>,
 }
 
 /// 起動の後に Host が Editor に知らせる事実。
@@ -71,6 +79,17 @@ impl Editor {
         if let Some(config) = c.config {
             st.set_config(config);
         }
+        if let Some(origins) = c.config_origins {
+            st.settings.config_origins = origins;
+            // 文書ごとの値は由来 (`--set` か) で決まる (07 §3.6 の LAYER-1)
+            st.refresh_all_doc_settings();
+        }
+        if let Some(user) = c.config_user {
+            st.settings.user_layer = Some(user);
+        }
+        if let Some(defs) = c.config_languages {
+            st.set_config_languages(defs);
+        }
         if let Some((name, theme)) = c.user_theme {
             st.set_user_theme(&name, theme);
         }
@@ -85,6 +104,9 @@ impl Editor {
         }
         if let Some(files) = c.locale_files {
             st.io.locale_files = files;
+        }
+        if let Some(w) = c.workspace {
+            st.workspace.set_explicit_arg(Some(w));
         }
     }
 

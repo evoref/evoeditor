@@ -3,6 +3,7 @@
 use eve_text::{LineIdx, TextRead, grapheme_display, grapheme_indices};
 use eve_view::{CellText, CutPolicy, RenderRow, RowSource, Span, Style, StyleMods, ViewId};
 
+use eve_config::LineNumberMode;
 use eve_encoding::unescape_char;
 
 use crate::document::Document;
@@ -53,32 +54,51 @@ pub(crate) fn wrap_ctx(state: &EditorState, view: ViewId) -> Option<(WrapSetting
     if d.format.long_lines > 0 {
         return None;
     }
-    Some((v.wrap, wrap_width(d, state.viewport())))
+    Some((v.wrap, wrap_width(d, state.view_size(view))))
 }
 
 /// 1 論理行を表示行に分けた結果 (03 §14.3.1)。移動とスクロールが表示行を数えるのに使う。
-/// 位置はすべて行頭からのバイト位置 (`rel`)。
+/// 位置はすべて行頭からのバイト位置 (`rel`)。写しは安い (中身を共有する)。
+#[derive(Clone)]
 pub(crate) struct LineRows {
     /// 行頭の絶対バイト位置。
     pub ls: usize,
     content_len: usize,
     units: std::rc::Rc<Vec<Unit>>,
-    rows: Vec<wrap::WrapRow>,
+    rows: std::rc::Rc<Vec<wrap::WrapRow>>,
 }
 
 pub(crate) fn line_rows(doc: &Document, line: usize, s: WrapSettings, cols: usize) -> LineRows {
+    // 長い行は、同じ行・同じ幅の折り返しを覚える (複数カーソルの表示行の移動で、カーソルごとに折り返さない)
+    let t = doc.text();
+    let l = eve_text::LineIdx(line);
+    let long = t.line_end_byte(l).0 - t.line_to_byte(l).0 >= super::units::UNITS_CACHE_MIN;
+    let key = (super::units::units_key(doc, line), s, cols);
+    if long && let Some(lr) = doc.layout_cache.borrow_mut().get_rows(&key) {
+        return lr;
+    }
     let (ls, content) = line_content(doc, line);
     let units = units_for(doc, line, &content);
-    let rows = wrap_line(&content, &units, cols, s);
-    LineRows {
+    let rows = std::rc::Rc::new(wrap_line(&content, &units, cols, s));
+    let lr = LineRows {
         ls,
         content_len: content.len(),
         units,
         rows,
+    };
+    if long {
+        doc.layout_cache.borrow_mut().put_rows(key, lr.clone());
     }
+    lr
 }
 
 impl LineRows {
+    /// 表示単位 (覚えとの共有を試験で確かめる)。
+    #[cfg(test)]
+    pub(super) fn units_rc(&self) -> &std::rc::Rc<Vec<Unit>> {
+        &self.units
+    }
+
     /// 表示行の数 (1 以上)。
     pub fn len(&self) -> usize {
         self.rows.len()
@@ -102,28 +122,56 @@ impl LineRows {
         cursor_in_rows(&self.units, &self.rows, rel, affinity)
     }
 
+    /// 表示行 `r` の (継続行のずらし, 先頭の表示列, 表示単位)。範囲の外の `r` は空の表示行。
+    fn row_parts(&self, r: usize) -> (usize, usize, &[Unit]) {
+        let Some(row) = self.rows.get(r) else {
+            return (0, 0, &[]);
+        };
+        let base = self.units.get(row.first).map_or(0, |u| u.col);
+        let units = self.units.get(row.first..row.end).unwrap_or(&[]);
+        (row.indent, base, units)
+    }
+
     /// 表示行 `r` の画面上の列 `col` の位置 (セルの途中は前に寄せる)。行の幅を超えたら表示行の末尾で、
     /// 折り返し位置なら上の表示行の末尾 (`Before`) にとどめる。
     pub fn at_col(&self, r: usize, col: usize) -> (usize, Affinity) {
-        let row = self.rows[r];
-        let base = self.units.get(row.first).map_or(0, |u| u.col);
-        let want = col.saturating_sub(row.indent) + base;
-        for u in &self.units[row.first..row.end] {
-            if want < u.col + u.width {
-                return (u.byte, Affinity::After);
-            }
+        let (indent, base, units) = self.row_parts(r);
+        let want = col.saturating_sub(indent) + base;
+        if let Some(u) = units.iter().find(|u| want < u.col + u.width) {
+            return (u.byte, Affinity::After);
         }
-        if r + 1 == self.rows.len() {
-            (self.content_len, Affinity::After)
+        match self.rows.get(r) {
+            Some(row) if r + 1 < self.rows.len() => (self.byte_of_unit(row.end), Affinity::Before),
+            _ => (self.content_len, Affinity::After),
+        }
+    }
+
+    /// 表示行 `r` の画面上の列 `col` の、論理行の行頭からの表示列 (矩形選択のマウスの位置、03 §4.8 の BOX-6)。表示行の中の
+    /// セルはその書記素の始まりの列 (全角・タブの途中のセルも前に寄せる。継続行のずらしの左のセルは表示行の先頭)。最後の
+    /// 表示行の末尾より右のセルは、その末尾の表示列にはみ出したセルの数を足した列 (仮想の列)。途中の表示行 (折り返し位置で
+    /// 終わる表示行) の末尾より右のセルは、その表示行の末尾の表示列 (単語の折り返し・禁則の右の空きを、次の表示行の列に
+    /// 数えない)。
+    pub fn display_col_at(&self, r: usize, col: usize) -> usize {
+        let (indent, base, units) = self.row_parts(r);
+        let want = col.saturating_sub(indent) + base;
+        if let Some(u) = units.iter().find(|u| want < u.col + u.width) {
+            return u.col;
+        }
+        if r + 1 < self.rows.len() {
+            units.last().map_or(base, |u| u.col + u.width)
         } else {
-            (self.byte_of_unit(row.end), Affinity::Before)
+            want
         }
     }
 }
 
-/// 行番号のガターの幅 (桁数 + 区切りの空白 1)。画面が狭くて本文が入らないときは、ガターを出さない (0)。
+/// 行番号のガターの幅 (桁数 + 区切りの空白 1)。画面が狭くて本文が入らないときと、`view.line_numbers = "off"` のときは、
+/// ガターを出さない (0。03 §14.7 の LNO-1)。`relative` でも文書の行数の桁数で決める (LNO-4)。
 /// 先行表示の間は、ファイルの大きさから推定した行数で決める (完了で確定する。03 §9.2.1 の「ステータスバー」)。
 pub(crate) fn gutter_width(doc: &Document, cols: usize) -> u16 {
+    if doc.display.line_numbers == LineNumberMode::Off {
+        return 0;
+    }
     let lines = crate::io::partial_view::estimated_lines(doc);
     let w = lines.to_string().len().max(2) + 1;
     if cols >= w + 2 {
@@ -182,6 +230,8 @@ pub(super) struct Marks<'a> {
     pub(super) current: Option<(usize, usize)>,
     /// 保存先の文字コードで表せない文字 (E3、03 §8.6)。
     pub(super) unmappable: &'a [(usize, usize)],
+    /// 対応括弧の強調のセル (文書のバイト位置。書記素の始まり。主のカーソルの括弧と対応の 2 つか空、03 §5.7 の BRK-5)。
+    pub(super) bracket: Option<[usize; 2]>,
     /// 行の組み立てで使うロールのスタイル (フレームごとに 1 回引く)。
     pub(super) styles: &'a RowStyles,
 }
@@ -197,6 +247,7 @@ pub(super) struct RowStyles {
     pub(super) search_current: Style,
     pub(super) line_number: Style,
     pub(super) line_number_active: Style,
+    pub(super) bracket_match: Style,
 }
 
 impl RowStyles {
@@ -210,6 +261,7 @@ impl RowStyles {
             search_current: roles.get("ui.search.current"),
             line_number: roles.get("ui.line_number"),
             line_number_active: roles.get("ui.line_number.active"),
+            bracket_match: roles.get("ui.bracket_match"),
         }
     }
 }
@@ -289,7 +341,8 @@ pub(super) fn build_row(
     let mut wide_tail = false;
     'units: for u in us.clone() {
         let at = ls + u.byte;
-        // 重ねる順 (低 → 高、03 §14.5): 記号 → 表現不能の文字 → 検索の一致 / 現在の一致 → 選択
+        // 重ねる順 (低 → 高、03 §14.5): 記号 → 表現不能の文字 → 検索の一致 / 現在の一致 → 選択 → 対応括弧 (属性だけを
+        // 足す重ねるロール、07 §8.6)
         let mut decor = Style::DEFAULT;
         if marks.unmappable.iter().any(|&(s, e)| s <= at && at < e) {
             decor = over(
@@ -307,6 +360,9 @@ pub(super) fn build_row(
         }
         if selected(at) {
             decor = over(decor, marks.styles.selection);
+        }
+        if marks.bracket.is_some_and(|c| c.contains(&at)) {
+            decor = over(decor, marks.styles.bracket_match);
         }
         let mut c = u.col - base + shift;
         let mut buf = [0u8; 4];
@@ -399,12 +455,25 @@ pub(super) fn build_row(
     }
 }
 
-/// 行番号のガター (`ui.line_number`。主カーソルのある行は `ui.line_number.active` を重ねる)。
-pub(super) fn gutter_spans(line: usize, width: u16, style: Style) -> Vec<Span> {
+/// 行番号のガター (`ui.line_number`。主カーソルのある行は `ui.line_number.active` を重ねる)。`cursor_line` は View の主の
+/// Range の `head` の行 (03 §14.7 の LNO-3)。`relative` では、その行に絶対の行番号を左寄せで、ほかの行にその行からの論理行の
+/// 差を右寄せで出す (LNO-2)。幅は `gutter_width` が決め、寄せ方で変わらない (LNO-4)。
+pub(super) fn gutter_spans(
+    line: usize,
+    cursor_line: usize,
+    mode: LineNumberMode,
+    width: u16,
+    style: Style,
+) -> Vec<Span> {
     if width == 0 {
         return Vec::new();
     }
-    let text = format!("{:>w$} ", line + 1, w = width as usize - 1);
+    let w = width as usize - 1;
+    let text = match mode {
+        LineNumberMode::Relative if line == cursor_line => format!("{:<w$} ", line + 1),
+        LineNumberMode::Relative => format!("{:>w$} ", line.abs_diff(cursor_line)),
+        LineNumberMode::Absolute | LineNumberMode::Off => format!("{:>w$} ", line + 1),
+    };
     vec![Span { text, width, style }]
 }
 
@@ -421,8 +490,15 @@ pub(super) fn line_number_style(styles: &RowStyles, line: usize, cursor_line: us
 /// 文字列を `CellText` にする (INV-F1: 制御文字などは記号に展開済み。幅は core が計算する)。
 /// `cut` が `Never` 以外のときは 1 書記素 = 1 `Span` で渡す。
 pub(crate) fn cell_text(s: &str, cut: CutPolicy) -> CellText {
+    cell_text_indexed(s, cut).0
+}
+
+/// [`cell_text`] と、`s` の書記素の番号 → `Span` の番号の写し (幅 0 で落とした書記素は `None`)。一致の位置 (書記素の番号) を
+/// 記法に直した後の `Span` の番号に直すのに使う (03 §12.7.4 の「表示」。`ListItem.match_ranges`)。
+pub(crate) fn cell_text_indexed(s: &str, cut: CutPolicy) -> (CellText, Vec<Option<usize>>) {
     let cfg = width_config();
     let mut spans = Vec::new();
+    let mut map = Vec::new();
     let mut width = 0u16;
     for (_, g) in grapheme_indices(s) {
         let (text, w, style) = match g {
@@ -439,8 +515,10 @@ pub(crate) fn cell_text(s: &str, cut: CutPolicy) -> CellText {
             }
         };
         if w == 0 {
+            map.push(None);
             continue;
         }
+        map.push(Some(spans.len()));
         width = width.saturating_add(w);
         spans.push(Span {
             text,
@@ -448,5 +526,5 @@ pub(crate) fn cell_text(s: &str, cut: CutPolicy) -> CellText {
             style,
         });
     }
-    CellText { spans, width, cut }
+    (CellText { spans, width, cut }, map)
 }

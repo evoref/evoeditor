@@ -17,14 +17,14 @@ workspace = true
 test-hooks = []
 
 [dependencies]
-eve-core = { version = "0.4.0", path = "../eve-core" }
-eve-text = { version = "0.4.0", path = "../eve-text" }
+eve-core = { version = "0.5.0", path = "../eve-core" }
+eve-text = { version = "0.5.0", path = "../eve-text" }
 xxhash-rust = { version = "0.8.19", features = ["xxh3"] }
 
 [dev-dependencies]
-eve-view = { version = "0.4.0", path = "../eve-view" }
+eve-view = { version = "0.5.0", path = "../eve-view" }
 # FileSystem の契約試験 (eve_testkit::fs_contract を MemFs と同じく実 FS に掛ける。tests/fs_contract.rs だけが使う)
-eve-testkit = { version = "0.4.0", path = "../eve-testkit" }
+eve-testkit = { version = "0.5.0", path = "../eve-testkit" }
 memory-stats = "1.2.0"
 encoding_rs = "0.8.42"
 
@@ -52,6 +52,12 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+
+# ファイル監視 (FR-117、05 §12。v0.5 の M33 の段 7)。版の決め方は 02 §13.7 (9.0 の安定版)。`default-features = false` で
+# macOS の backend を入れない。監視するのは Windows と Linux だけ (macOS は出荷する版で決める、05 §12.2 の 13。
+# backend の無い OS で notify の `RecommendedWatcher` がポーリングにならないよう、その OS には依存そのものを置かない)
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+notify = { version = "9.0.0", default-features = false }
 
 # Unix の API (xattr・renameat2・access)。unsafe は Unix 専用のモジュール `unix_fs` に閉じる (R5)
 [target.'cfg(unix)'.dependencies]

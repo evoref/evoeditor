@@ -229,7 +229,7 @@ pub fn contrast(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
 }
 
 /// mono の段が空であってはならない、意味のあるロール (09 §3.5 (d))。
-pub const MEANINGFUL_ROLES: [&str; 7] = [
+pub const MEANINGFUL_ROLES: [&str; 9] = [
     "ui.message.error",
     "ui.message.warning",
     "ui.selection",
@@ -237,6 +237,10 @@ pub const MEANINGFUL_ROLES: [&str; 7] = [
     "ui.search.current",
     "ui.dialog.button.focused",
     "ui.search_bar.toggle_on",
+    // フォーカスのあるペインの見出し (v0.5 の M30。07 §8.2)
+    "ui.pane.bar.active",
+    // アクティブなタブ (v0.5 の M32。07 §8.2)
+    "ui.tab_line.active",
 ];
 
 /// 表そのものの検査 (09 §3.5 (a)(b)(c)(d))。エラーを列挙して返す。
@@ -562,11 +566,22 @@ pub fn check_role_set(theme: &str, rows: &[RoleRow], default_rows: &[RoleRow]) -
 }
 
 /// 重ねるロールと、その下に来るロール (07 §8.6 の 3 本目)。下が `ui.text` のものは本文の前景で判定する。
-pub const LAYERED_UNDER: [(&str, &[&str]); 4] = [
+pub const LAYERED_UNDER: [(&str, &[&str]); 5] = [
     ("ui.status_bar.chord", &["ui.status_bar"]),
     ("ui.line_number.active", &["ui.line_number"]),
     ("ui.overlay.match", &["ui.overlay", "ui.overlay.selected"]),
     ("ui.search_bar.toggle_on", &["ui.overlay"]),
+    // 対応括弧 (v0.5 の M32) は本文・現在行・選択・検索の一致の上 (07 §8.8)
+    (
+        "ui.bracket_match",
+        &[
+            "ui.text",
+            "ui.cursor_line",
+            "ui.selection",
+            "ui.search.match",
+            "ui.search.current",
+        ],
+    ),
 ];
 
 /// (h10): 色の段で、前景だけのロール (形 (iii)) の前景が本文の前景と違う。

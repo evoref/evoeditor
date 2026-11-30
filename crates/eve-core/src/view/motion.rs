@@ -3,9 +3,8 @@
 //! 移動の起点はいつも `head`。`select.extend_*` は移動先を `with_head` で head にし (anchor は動かさない)、
 //! `cursor.*` は移動先へ潰す。複数 Range には各 Range 独立に適用し、`normalized()` で併合する。
 use eve_text::{
-    ByteOff, ByteRange, LineIdx, Range, Selection, TextRead, next_grapheme_boundary,
-    next_word_stop, next_word_stop_near, prev_grapheme_boundary, prev_word_stop,
-    prev_word_stop_near,
+    ByteOff, LineIdx, Range, Selection, TextRead, next_grapheme_boundary, next_word_stop,
+    next_word_stop_near, prev_grapheme_boundary, prev_word_stop, prev_word_stop_near,
 };
 use eve_view::{DocumentId, ViewId};
 
@@ -14,6 +13,7 @@ use crate::document::Document;
 use crate::ui_model::keys;
 
 use crate::layout::{Affinity, WrapSettings, line_rows};
+use crate::view::box_select::BoxMove;
 
 use crate::command::{
     ArgValue, CommandCtx, CommandKind, CommandRegistry, CommandResult, Permission, RejectReason,
@@ -43,9 +43,27 @@ impl Motion {
             Motion::Up | Motion::Down | Motion::PageUp | Motion::PageDown
         )
     }
+
+    /// 矩形選択のモードの間の、矩形の `head` の動かし方 (03 §4.8 の BOX-2)。
+    fn box_move(self) -> BoxMove {
+        match self {
+            Motion::Left => BoxMove::Left,
+            Motion::Right => BoxMove::Right,
+            Motion::Up => BoxMove::Up,
+            Motion::Down => BoxMove::Down,
+            Motion::WordLeft => BoxMove::WordLeft,
+            Motion::WordRight => BoxMove::WordRight,
+            Motion::Home => BoxMove::Home,
+            Motion::End => BoxMove::End,
+            Motion::DocStart => BoxMove::DocStart,
+            Motion::DocEnd => BoxMove::DocEnd,
+            Motion::PageUp => BoxMove::PageUp,
+            Motion::PageDown => BoxMove::PageDown,
+        }
+    }
 }
 
-fn active(ctx: &CommandCtx<'_>) -> Option<(ViewId, DocumentId)> {
+pub(crate) fn active(ctx: &CommandCtx<'_>) -> Option<(ViewId, DocumentId)> {
     let w = ctx.state.focused_window()?;
     let v = ctx.state.window_view(w)?;
     Some((v, ctx.state.view(v)?.doc))
@@ -72,14 +90,28 @@ fn pos_at_dcol(doc: &Document, line: usize, dcol: u32) -> ByteOff {
 
 /// 行頭空白 (空白とタブ) の直後 (インデント終端)。空白の続く間だけを読む (長大行でも行全体を読まない)。
 pub(crate) fn indent_end(doc: &Document, ls: usize, le: usize) -> usize {
+    indent_end_text(doc.text(), ls, le)
+}
+
+/// `indent_end` の本体 (`TextRead` だけを読む。選択の拡張の候補、03 §5.7 の SEL-2 の (4) も使う)。空白の続く間のチャンクだけを
+/// 読む。
+pub(crate) fn indent_end_text(t: &dyn TextRead, ls: usize, le: usize) -> usize {
     let mut end = ls;
-    for chunk in doc.text().chunks(ByteRange::new(ByteOff(ls), ByteOff(le))) {
-        let n = chunk
-            .bytes()
+    while end < le {
+        let (chunk, cs) = t.chunk_at(ByteOff(end));
+        let Some(rest) = chunk.as_bytes().get(end - cs.0..) else {
+            break;
+        };
+        let rest = &rest[..rest.len().min(le - end)];
+        if rest.is_empty() {
+            break;
+        }
+        let n = rest
+            .iter()
             .take_while(|b| matches!(b, b' ' | b'\t'))
             .count();
         end += n;
-        if n < chunk.len() {
+        if n < rest.len() {
             break;
         }
     }
@@ -102,7 +134,7 @@ pub(crate) fn word_stop(doc: &Document, p: ByteOff, forward: bool) -> ByteOff {
 }
 
 /// 折り返し ON の View の (設定, 折り返し幅)。OFF は `None`。
-type Wrap = Option<(WrapSettings, usize)>;
+pub(crate) type Wrap = Option<(WrapSettings, usize)>;
 
 /// 1 回の移動。`goal` は垂直移動の目標列 (未設定なら現在の表示列で初期化する)。
 /// 折り返し ON では、垂直移動は表示行を 1 つ動き、`goal` は表示行内の画面上の列になる (03 §14.3.1)。
@@ -232,6 +264,44 @@ fn step_rows(
     ByteOff(lr.ls + rel)
 }
 
+/// 上下の移動を 1 回した位置 (03 §4.5.1 の MCUR-4。カーソルを上下に足す操作が使う)。`goal` は目標の表示列 (未設定なら
+/// `p` の表示列で埋める)、`aff` は折り返し位置の帰属 (移動の前の値を読み、移動の後の値を書く)。文書の先頭の行 (`up`) /
+/// 最後の行 (折り返し ON では先頭 / 最後の表示行) にいれば `None` (上下の移動のように文書の端へ寄せない)。
+pub(crate) fn vertical_neighbor(
+    doc: &Document,
+    goal: &mut Option<u32>,
+    aff: &mut Affinity,
+    p: ByteOff,
+    up: bool,
+    wrap: Wrap,
+) -> Option<ByteOff> {
+    let (line, ls, _) = line_of(doc, p);
+    let last_line = doc.text().len_lines().saturating_sub(1);
+    let at_edge = match wrap {
+        Some((s, cols)) => {
+            let lr = line_rows(doc, line, s, cols);
+            let (r, _) = lr.locate(p.0 - ls, *aff);
+            if up {
+                line == 0 && r == 0
+            } else {
+                line == last_line && r + 1 == lr.len()
+            }
+        }
+        None => {
+            if up {
+                line == 0
+            } else {
+                line == last_line
+            }
+        }
+    };
+    if at_edge {
+        return None;
+    }
+    let m = if up { Motion::Up } else { Motion::Down };
+    Some(step(doc, goal, aff, p, m, 1, wrap))
+}
+
 /// 移動を各 Range に適用する。垂直・ページ移動は目標列を維持し、移動の後にカーソルが見えるようスクロールを調整する。
 fn run(ctx: &mut CommandCtx<'_>, m: Motion, extend: bool) -> CommandResult {
     let Some((view_id, doc_id)) = active(ctx) else {
@@ -243,7 +313,12 @@ fn run(ctx: &mut CommandCtx<'_>, m: Motion, extend: bool) -> CommandResult {
         Some(ArgValue::Int(n)) if *n >= 1 => usize::try_from(*n).unwrap_or(usize::MAX),
         Some(_) => return CommandResult::Rejected(RejectReason::InvalidArgs),
     };
-    let rows = ctx.state.viewport().1 as usize;
+    // 矩形選択のモードの間は、選択を伸ばすコマンドが矩形を作る・動かす (03 §4.8 の BOX-2)。移動 (`cursor.*`) は今までどおり
+    // (選択を置き直すので矩形は消える。モードは残る)
+    if extend && ctx.state.box_mode(view_id) {
+        return ctx.state.box_extend(view_id, m.box_move(), count);
+    }
+    let rows = ctx.state.view_size(view_id).1 as usize;
     let (Some(doc), Some(view)) = (ctx.state.document(doc_id), ctx.state.view(view_id)) else {
         return CommandResult::Rejected(RejectReason::NoTarget);
     };
@@ -298,7 +373,12 @@ fn run(ctx: &mut CommandCtx<'_>, m: Motion, extend: bool) -> CommandResult {
         _ => None,
     };
     let keep = m.keeps_goal().then_some(primary_goal).flatten();
+    // 文書の端への移動 (選択を伸ばさないもの) はジャンプにする (03 §5.9 の JMP-1 (a))
+    let jump = (!extend && matches!(m, Motion::DocStart | Motion::DocEnd))
+        .then(|| ctx.state.jump_mark(view_id))
+        .flatten();
     ctx.state.set_selection_with_goal(view_id, sel, keep);
+    ctx.state.commit_jump(jump);
     ctx.state.set_cursor_affinity(view_id, primary_aff);
     if let Some(d) = page_scroll {
         // カーソルの画面上の相対位置を保つので、余白は適用しない
@@ -408,7 +488,10 @@ pub(crate) fn goto_line_command(ctx: &mut CommandCtx<'_>) -> CommandResult {
         Some(_) => return CommandResult::Rejected(RejectReason::InvalidArgs),
     };
     let p = line_col_byte(t, line, col);
+    // 行へ移動はジャンプにする (主のカーソルが動いたときだけ記録する、03 §5.9 の JMP-1 (a))
+    let jump = ctx.state.jump_mark(view_id);
     ctx.state.set_selection(view_id, Selection::point(p));
+    ctx.state.commit_jump(jump);
     // 範囲外の行番号は最終行に丸めて通知する (FR-306 AC-1)
     if let Some(want) = clamped_from {
         ctx.state.show_message(

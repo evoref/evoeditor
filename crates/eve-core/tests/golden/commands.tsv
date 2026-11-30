@@ -10,12 +10,16 @@ buffer.prev	Ui	Ui	—
 clipboard.copy	Ui	None	!selection.empty
 clipboard.cut	Edit	None	!selection.empty && !doc.read_only
 config.reload	Ui	None	—
+config.show	Ui	Ui	—
 config.show_diagnostics	Ui	Ui	—
 cursor.doc_end	Motion	Read	—
 cursor.doc_start	Motion	Read	—
 cursor.end	Motion	Read	—
+cursor.goto_bracket	Motion	Read	—
 cursor.goto_line	Motion	Read	—
 cursor.home	Motion	Read	—
+cursor.jump_back	Motion	Read	—
+cursor.jump_forward	Motion	Read	—
 cursor.move_down	Motion	Read	—
 cursor.move_left	Motion	Read	—
 cursor.move_right	Motion	Read	—
@@ -38,6 +42,12 @@ edit.newline	Edit	Propose	!doc.read_only
 edit.outdent	Edit	Propose	!doc.read_only
 edit.paste	Edit	None	!doc.read_only
 edit.redo	Edit	None	!doc.read_only
+edit.sort_lines_ascending	Edit	Propose	!doc.read_only
+edit.sort_lines_descending	Edit	Propose	!doc.read_only
+edit.toggle_comment	Edit	Propose	!doc.read_only
+edit.transform_lower	Edit	Propose	!doc.read_only
+edit.transform_upper	Edit	Propose	!doc.read_only
+edit.trim_trailing_whitespace	Edit	Propose	!doc.read_only
 edit.undo	Edit	None	!doc.read_only
 file.check_external_changes	File	None	doc.has_path
 file.new	File	None	—
@@ -53,17 +63,36 @@ file.toggle_read_only	File	None	doc.read_only_releasable || !doc.read_only
 help.commands	Ui	Ui	—
 help.keys	Ui	Ui	—
 help.open	Ui	Ui	—
+lang.set	Ui	Ui	—
+pane.close	Ui	Ui	pane.split
+pane.equalize	Ui	Ui	pane.split
+pane.focus_down	Ui	Ui	pane.split
+pane.focus_left	Ui	Ui	pane.split
+pane.focus_next	Ui	Ui	pane.split
+pane.focus_prev	Ui	Ui	pane.split
+pane.focus_right	Ui	Ui	pane.split
+pane.focus_up	Ui	Ui	pane.split
+pane.grow	Ui	Ui	pane.split
+pane.shrink	Ui	Ui	pane.split
+pane.split_down	Ui	Ui	—
+pane.split_right	Ui	Ui	—
 search.next	Motion	Read	search.active
 search.open	Ui	Ui	—
 search.prev	Motion	Read	search.active
 search.replace	Edit	Propose	search.replace_active && !doc.read_only
 search.replace_all	Edit	Propose	search.replace_active && !doc.read_only
 search.replace_open	Ui	Ui	!doc.read_only
-search.toggle_case	Ui	Ui	search.active
-search.toggle_regex	Ui	Ui	search.active
+search.toggle_case	Ui	Ui	search.active || overlay.active == "workspace_search"
+search.toggle_regex	Ui	Ui	search.active || overlay.active == "workspace_search"
 search.toggle_selection	Ui	Ui	search.active
-search.toggle_word	Ui	Ui	search.active
+search.toggle_word	Ui	Ui	search.active || overlay.active == "workspace_search"
+search.workspace	Ui	Ui	—
+select.add_cursor_above	Motion	Read	—
+select.add_cursor_below	Motion	Read	—
+select.add_next_match	Motion	Read	—
 select.all	Motion	Read	—
+select.all_matches	Motion	Read	—
+select.expand	Motion	Read	—
 select.extend_down	Motion	Read	—
 select.extend_end	Motion	Read	—
 select.extend_home	Motion	Read	—
@@ -76,9 +105,14 @@ select.extend_to_doc_start	Motion	Read	—
 select.extend_up	Motion	Read	—
 select.extend_word_left	Motion	Read	—
 select.extend_word_right	Motion	Read	—
+select.line	Motion	Read	—
+select.shrink	Motion	Read	—
+select.toggle_box	Ui	Ui	—
 ui.cancel	Ui	None	—
 ui.confirm	Ui	None	overlay.active != "" || search.active
 ui.dialog_choose	Ui	None	overlay.active == "dialog"
+ui.history_next	Ui	None	(overlay.active == "" && search.active) || overlay.active == "workspace_search"
+ui.history_prev	Ui	None	(overlay.active == "" && search.active) || overlay.active == "workspace_search"
 ui.list_next	Ui	None	overlay.active != "" || search.active
 ui.list_page_down	Ui	None	overlay.active != "" || search.active
 ui.list_page_up	Ui	None	overlay.active != "" || search.active
@@ -90,3 +124,4 @@ ui.redraw	Ui	None	—
 ui.toggle_hint_bar	Ui	Ui	—
 ui.toggle_mouse	Ui	None	caps.mouse
 view.toggle_wrap	Ui	Ui	—
+workspace.open_file	Ui	Ui	—

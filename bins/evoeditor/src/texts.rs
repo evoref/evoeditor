@@ -315,6 +315,11 @@ pub fn usage_error(e: &UsageError) -> Bi {
             format!("Standard input (-) can be given only once. {tail_en}"),
             format!("標準入力 (-) は 1 つだけ指定できます。{tail_ja}"),
         ),
+        // `stderr.usage.generic` (07 §18.3: `--workspace` は 1 つまで)
+        UsageError::WorkspaceTwice => Bi::new(
+            format!("--workspace (-w) can be given only once. {tail_en}"),
+            format!("--workspace (-w) は 1 つだけ指定できます。{tail_ja}"),
+        ),
     }
 }
 
@@ -376,7 +381,7 @@ pub fn ignored_args(args: &[String]) -> Bi {
 
 /// `--help` の本文 (`cli.help.*`)。オプション名の後ろに英語の説明、次の行に日本語の説明を揃えて出す。
 pub fn help() -> String {
-    const OPTIONS: [(&str, &str, &str); 15] = [
+    const OPTIONS: [(&str, &str, &str); 18] = [
         (
             "-R, --readonly",
             "Open the file read-only",
@@ -402,10 +407,22 @@ pub fn help() -> String {
             "Do not read config.toml, keymap.toml, theme files, or language files (use the defaults)",
             "config.toml・keymap.toml・テーマファイル・言語ファイルを読みません (既定値で動きます)",
         ),
+        // 07 §18.3。v0.5 の M33 の段 5 (ワークスペース設定、07 §12.5 の WSC-7)
+        (
+            "--no-workspace-config",
+            "Do not read the workspace settings (.eve/config.toml, .eve/keymap.toml) or .editorconfig",
+            "ワークスペース設定 (.eve/config.toml・.eve/keymap.toml) と .editorconfig を読みません",
+        ),
         (
             "-s, --set <key>=<value>",
             "Override one setting (e.g. --set view.wrap=soft)",
             "設定を 1 項目上書きします (例: --set view.wrap=soft)",
+        ),
+        // 07 §18.3。ルートを決めるだけで、ファインダは開かない (開くのは位置引数の DIR)
+        (
+            "-w, --workspace <dir>",
+            "Use this folder as the workspace root (a DIR argument also sets it)",
+            "このフォルダをワークスペースのルートにします (位置引数のフォルダでも決まります)",
         ),
         (
             "--log-level <level>",
@@ -426,6 +443,12 @@ pub fn help() -> String {
             "--dump-config [--defaults] [--json]",
             "Print the resolved settings (or the defaults) and exit",
             "解決した設定 (または既定値) を表示して終了します",
+        ),
+        // 07 §18.3。v0.5 の M33 の段 2 (言語定義、07 §9.6 の LANG-1)
+        (
+            "--dump-languages",
+            "Print the language definitions (built-in merged with yours) and exit",
+            "言語定義 (組込みにユーザーの定義を重ねたもの) を表示して終了します",
         ),
         (
             "-V, --version",
@@ -457,8 +480,8 @@ pub fn help() -> String {
     let mut out = String::new();
     let mut pair = |en: &str, ja: &str| out.push_str(&format!("{en}\n  {ja}\n\n"));
     pair(
-        "Usage: evoeditor [OPTIONS] [--] [FILE | -]...",
-        "使い方: evoeditor [オプション] [--] [ファイル | -]...",
+        "Usage: evoeditor [OPTIONS] [--] [FILE | DIR | -]...",
+        "使い方: evoeditor [オプション] [--] [ファイル | フォルダ | -]...",
     );
     pair(
         "A modeless text editor for the terminal.",
@@ -590,11 +613,14 @@ mod tests {
             "--wait",
             "--config",
             "--no-config",
+            "--no-workspace-config",
             "--set",
             "--check-config",
             "--dump-config",
+            "--dump-languages",
             "--log-level",
             "--crash-report",
+            "--workspace",
         ] {
             assert!(h.contains(opt), "{opt}");
         }

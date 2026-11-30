@@ -69,6 +69,16 @@ impl EditorState {
                 cursor: &mut p.cursor,
                 all_selected: &mut p.all_selected,
             }),
+            Some(Overlay::Finder(f)) => Some(FieldMut {
+                text: &mut f.text,
+                cursor: &mut f.cursor,
+                all_selected: &mut f.all_selected,
+            }),
+            Some(Overlay::WorkspaceSearch(w)) => Some(FieldMut {
+                text: &mut w.text,
+                cursor: &mut w.cursor,
+                all_selected: &mut w.all_selected,
+            }),
             None => {
                 let b = self.find.search_bar.as_mut()?;
                 match b.focus {
@@ -102,6 +112,14 @@ impl EditorState {
         if id.starts_with("ui.") || id == ids::APP_QUIT {
             return None;
         }
+        // 横断検索のトグルは、オーバーレイの検索語に効く (03 §12.7.5)
+        if matches!(
+            id,
+            ids::SEARCH_TOGGLE_CASE | ids::SEARCH_TOGGLE_REGEX | ids::SEARCH_TOGGLE_WORD
+        ) && self.overlay_name() == "workspace_search"
+        {
+            return None;
+        }
         // バッファ一覧の中の `buffer.close` は、選んでいる文書を閉じる (07 §11.6 の `list` コンテキスト)
         if id == ids::BUFFER_CLOSE && self.overlay_name() == "buffer_list" {
             return None;
@@ -119,6 +137,8 @@ impl EditorState {
             return None;
         }
         let is_prompt = matches!(self.ui.overlay, Some(Overlay::Prompt(_)));
+        let is_finder = matches!(self.ui.overlay, Some(Overlay::Finder(_)));
+        let is_ws_search = matches!(self.ui.overlay, Some(Overlay::WorkspaceSearch(_)));
         let Some(f) = self.input_mut() else {
             return Some(CommandResult::Rejected(RejectReason::NotAvailable));
         };
@@ -198,12 +218,18 @@ impl EditorState {
             }
         }
         if edited {
+            // 編集した欄の履歴の呼び出しを止める (編集した文字列が次の下書きになる、03 §12.8 の段 9 の細目)
+            self.reset_field_recall();
             if is_prompt {
                 if let Some(p) = self.prompt_mut() {
                     p.error = None;
                 }
             } else if self.ui.overlay.is_none() {
                 self.bar_edited();
+            } else if is_finder {
+                self.finder_edited();
+            } else if is_ws_search {
+                self.ws_search_edited();
             } else {
                 self.palette_reset_selection();
             }

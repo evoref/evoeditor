@@ -22,11 +22,13 @@ use crate::search::{
 };
 use crate::time::Tick;
 use crate::ui_model::keys;
+use crate::ui_model::search_history::Recall;
 
 use crate::editor::state::EditorState;
 use crate::io::pending::Pending;
 use crate::layout::cell_text;
 use crate::search::search_state::{Found, SearchCount, SearchStep};
+use crate::view::jump::JumpEntry;
 
 impl SearchBarState {
     /// 今の入力とトグルから作る問い合わせ。条件が前と同じなら前のもの (コンパイル済みの照合器を共有する) を返す (PRF-09)。
@@ -126,6 +128,12 @@ pub(crate) struct SearchBarState {
     pub all_selected: bool,
     /// Frame を作るたびの計算の覚え。
     pub memo: SearchBarMemo,
+    /// 検索バーを開いてから、検索の移動の前の位置をジャンプ履歴に記録した (続く移動では記録しない、03 §5.9 の JMP-1 (b))。
+    pub jump_noted: bool,
+    /// 検索欄の履歴の呼び出しの位置 (03 §12.8 の SHI-4。バーを開くたびに最新から)。
+    pub recall_search: Recall,
+    /// 置換欄の履歴の呼び出しの位置 (置換欄を足すたびに最新から)。
+    pub recall_replace: Recall,
 }
 
 /// この件数以上のすべて置換は、Undo の記録を 1 件の置き換えにしてよい (`REPLACE_COARSE_UNDO_MIN`、03 §12.5)。
@@ -197,6 +205,9 @@ impl EditorState {
             focus: BarFocus::Search,
             all_selected: false,
             memo: SearchBarMemo::default(),
+            jump_noted: false,
+            recall_search: Recall::default(),
+            recall_replace: Recall::default(),
         });
         self.set_bar_rows();
         CommandResult::Done
@@ -218,6 +229,7 @@ impl EditorState {
         if let Some(bar) = &mut self.find.search_bar {
             if bar.replace.is_none() {
                 bar.replace = Some((String::new(), 0));
+                bar.recall_replace.reset();
             }
             // 検索語が空なら検索欄、あれば置換欄にフォーカスを置く
             bar.all_selected = false;
@@ -293,6 +305,10 @@ impl EditorState {
 
     /// 大小の区別を巡回する (Smart → Sensitive → Insensitive → Smart) 。切り替えたら再検索する。
     pub fn search_toggle_case(&mut self) -> CommandResult {
+        // 横断検索のオーバーレイが開いていれば、オーバーレイの検索語に効く (検索バーのトグルは変えない、03 §12.7.5)
+        if let Some(r) = self.ws_search_toggle(crate::workspace::ws_search_ui::WsToggle::Case) {
+            return r;
+        }
         let Some(bar) = &mut self.find.search_bar else {
             return CommandResult::Rejected(crate::command::RejectReason::NotAvailable);
         };
@@ -303,6 +319,9 @@ impl EditorState {
 
     /// 正規表現の ON / OFF を切り替える。切り替えたら再検索する。
     pub fn search_toggle_regex(&mut self) -> CommandResult {
+        if let Some(r) = self.ws_search_toggle(crate::workspace::ws_search_ui::WsToggle::Regex) {
+            return r;
+        }
         let Some(bar) = &mut self.find.search_bar else {
             return CommandResult::Rejected(crate::command::RejectReason::NotAvailable);
         };
@@ -313,6 +332,9 @@ impl EditorState {
 
     /// 単語単位の ON / OFF を切り替える。切り替えたら再検索する。
     pub fn search_toggle_word(&mut self) -> CommandResult {
+        if let Some(r) = self.ws_search_toggle(crate::workspace::ws_search_ui::WsToggle::Word) {
+            return r;
+        }
         let Some(bar) = &mut self.find.search_bar else {
             return CommandResult::Rejected(crate::command::RejectReason::NotAvailable);
         };
@@ -557,31 +579,55 @@ impl EditorState {
         Some((r.start(), r.end()))
     }
 
-    /// 選択を動かさずに、`pos` が見えるようスクロールする。
+    /// 選択を動かさずに、`pos` が見えるようスクロールする。選択と、`set_selection` が消す目標の列・折り返し位置の帰属・
+    /// 「単語の一致」の印 (03 §4.5.1 の MCUR-2 (e)。検索バーの逐次検索は選択を変えない)・選択の拡張の履歴 (03 §5.7 の
+    /// SEL-4)・矩形 (03 §4.8 の BOX-2) を戻す。
     fn reveal(&mut self, pos: ByteOff) {
         let Some(view) = self.focused_view() else {
             return;
         };
-        let Some(saved) = self.view(view).map(|v| v.selection.clone()) else {
+        let Some(saved) = self.docs.views.get_mut(&view).map(|v| {
+            (
+                v.selection.clone(),
+                v.goal_dcol,
+                v.cursor_affinity,
+                v.word_match.clone(),
+                // 拡張の履歴は大きくなり得る (64 個の Selection) ので、写さずに預かって戻す
+                v.expand_history.take(),
+                // 矩形も Selection の写しを持つので、写さずに預かって戻す
+                v.box_mark.take(),
+            )
+        }) else {
             return;
         };
         self.set_selection(view, Selection::point(pos));
         self.ensure_cursor_visible(view);
         if let Some(v) = self.docs.views.get_mut(&view) {
-            v.selection = saved;
+            (
+                v.selection,
+                v.goal_dcol,
+                v.cursor_affinity,
+                v.word_match,
+                v.expand_history,
+                v.box_mark,
+            ) = saved;
         }
     }
 
     /// `Enter` / `↓` / `F3` (`search.next`) と `↑` (`search.prev`)。入力で強調した一致があれば、まずそれを選択する。
+    /// 欄のフォーカスに依らず一致の間を移るだけで、置換しない (ボタンの `Enter` はキーマップで `search.replace_all`
+    /// に結ぶ、04 §8.4、Issue #655)。
+    ///
+    /// spec: 04 §8.4
     pub fn search_move(&mut self, forward: bool) -> SearchStep {
+        if self.find.search_bar.is_none() {
+            return SearchStep::NoQuery;
+        }
+        // 次 / 前を実行した検索語を履歴に記録する (一致の有無・探さない理由に依らない、03 §12.8 の SHI-2)
+        self.record_search_term();
         let Some(bar) = &self.find.search_bar else {
             return SearchStep::NoQuery;
         };
-        // ボタンにフォーカスがあるときの Enter はすべて置換 (Alt が使えない端末向け、04 §8.4)
-        if bar.focus == BarFocus::Button {
-            self.search_replace_all();
-            return SearchStep::NoQuery;
-        }
         // 探さない理由がある: 何もせず、メッセージ行に理由を出す (03 §12.3.1 の「探さない場合」)
         if bar.refusal.is_some() {
             self.notify_search_limit();
@@ -604,10 +650,12 @@ impl EditorState {
             && let Some(cur) = bar.current
             && let Some(view) = self.focused_view()
         {
+            let jump = self.search_jump_mark(view);
             self.set_selection(
                 view,
                 Selection::single(eve_text::Range::new(cur.start, cur.end)),
             );
+            self.commit_search_jump(jump);
             self.ensure_cursor_visible(view);
             if let Some(bar) = &mut self.find.search_bar {
                 bar.current = None;
@@ -983,7 +1031,9 @@ impl EditorState {
 
 /// 探さない理由の文言 (03 §12.3.1 の「探さない場合」と「最悪の入力の上限」、04 §15.2): (メッセージの基の名前, その `.text`
 /// のキー, 引数)。検索バーの件数の位置には `.text` だけを出し、次 / 前・置換ではメッセージ行に text と hint を出す。
-fn limit_message(l: ScanLimit) -> (&'static str, &'static str, Vec<(&'static str, String)>) {
+pub(crate) fn limit_message(
+    l: ScanLimit,
+) -> (&'static str, &'static str, Vec<(&'static str, String)>) {
     match l {
         ScanLimit::TooLarge => (
             keys::MSG_SEARCH_MULTILINE_TOO_LARGE,
@@ -999,7 +1049,7 @@ fn limit_message(l: ScanLimit) -> (&'static str, &'static str, Vec<(&'static str
 }
 
 /// 正規表現が不正という誤りの理由 (構文エラーと大きさの上限の超過)。
-fn invalid_regex_reason(e: &QueryError) -> &str {
+pub(crate) fn invalid_regex_reason(e: &QueryError) -> &str {
     match e {
         QueryError::Syntax(reason) => reason,
         QueryError::TooLarge => "pattern too large",
@@ -1025,7 +1075,7 @@ impl EditorState {
     }
 
     /// 探さない理由をメッセージ行に text と hint で出す (03 §12.3.1、04 §8.4)。
-    fn show_limit_message(&mut self, l: ScanLimit) {
+    pub(crate) fn show_limit_message(&mut self, l: ScanLimit) {
         let (key, _, args) = limit_message(l);
         let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
         self.show_message(MessageLevel::Warn, key, &args);
@@ -1074,8 +1124,16 @@ impl EditorState {
     }
 
     /// `search.replace_all` (03 §12.5): 検索欄の検索語・大小の区別で、置換欄の文字列にすべて置き換える。1 つの Undo 単位。
-    /// 文書が 1 MiB 以下ならメインスレッドで、超えればジョブで `ChangeSet` を作る。
+    /// 文書が 1 MiB 以下ならメインスレッドで、超えればジョブで `ChangeSet` を作る。`Alt+A` とボタンの `Enter` は、どちらも
+    /// キーマップからコマンドとして呼ぶ (`when` と権限の判定を通る、04 §8.4)。
+    ///
+    /// spec: 03 §12.5, 03 §12.8
     pub fn search_replace_all(&mut self) -> CommandResult {
+        // 置換を実行した検索語と置換の文字列を履歴に記録する (置換欄があるときだけ。読み取り専用の文書で断るときは記録しない、
+        // 03 §12.8.1。コマンドの経路は `when` の `!doc.read_only` で先に断るので、ここは関数を直に呼ぶときの守り)
+        if self.active_document_editable() {
+            self.record_replace();
+        }
         let Some(bar) = &self.find.search_bar else {
             return CommandResult::Rejected(crate::command::RejectReason::NotAvailable);
         };
@@ -1252,6 +1310,11 @@ impl EditorState {
     /// `search.replace` (03 §12.5): 現在の一致を置換欄の文字列に置き換え、次の一致を強調する。置換ごとに別の Undo 単位。
     /// 正規表現では `$1` / `${name}` を展開し、`\n` を既定の改行にする。
     pub fn search_replace(&mut self) -> CommandResult {
+        // 置換を実行した検索語と置換の文字列を履歴に記録する (置換欄があるときだけ。読み取り専用の文書で断るときは記録しない。
+        // `when` の `!doc.read_only` で断る経路と、ボタンの `Enter` から直に呼ぶ経路をそろえる、03 §12.8.1)
+        if self.active_document_editable() {
+            self.record_replace();
+        }
         let Some(bar) = &self.find.search_bar else {
             return CommandResult::Rejected(crate::command::RejectReason::NotAvailable);
         };
@@ -1431,7 +1494,9 @@ impl EditorState {
         {
             let view = self.focused_view();
             if let Some(v) = view {
+                let jump = self.search_jump_mark(v);
                 self.set_selection(v, Selection::point(range.end));
+                self.commit_search_jump(jump);
             }
             if let Some(bar) = &mut self.find.search_bar {
                 bar.anchor = range.end;
@@ -1451,6 +1516,11 @@ impl EditorState {
         };
         let view = self.focused_view();
         let sel = view.and_then(|v| self.docs.views.get(&v).map(|v| v.selection.clone()));
+        // 置換の後の移動の前の位置 (03 §5.9 の JMP-1 (b))。置換の後の本文の位置に写しておく
+        let jump = view.and_then(|v| self.search_jump_mark(v)).map(|(at, e)| {
+            let pos = changes.map_pos(e.pos, eve_text::Bias::Before);
+            (at, JumpEntry { pos, ..e })
+        });
         let mut tx = Transaction::new(
             changes,
             Origin::Command(eve_view::CommandId::new(ids::SEARCH_REPLACE)),
@@ -1470,6 +1540,7 @@ impl EditorState {
         // 次の一致は、置換した文字列の後ろから探す。カーソルも置換の後ろに置く
         if let Some(v) = view {
             self.set_selection(v, Selection::point(after));
+            self.commit_search_jump(jump);
         }
         if let Some(bar) = &mut self.find.search_bar {
             bar.anchor = after;

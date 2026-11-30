@@ -30,6 +30,10 @@ title = "切り取り"
 description = "設定ファイル (config.toml と keymap.toml) を読み直して、再起動せずに反映します。"
 title = "設定を読み直す"
 
+[cmd.config.show]
+description = "今効いている設定の値と、どこで決まったかを一覧で示します。Enter で値を書いたファイルのその行を開きます。"
+title = "設定の値と由来を表示"
+
 [cmd.config.show_diagnostics]
 description = "設定ファイル・キーマップ・テーマ・言語ファイルの問題を一覧で表示します。Enter で該当のファイルの該当の行を開きます。"
 title = "設定の診断を表示"
@@ -46,6 +50,10 @@ title = "文書の先頭へ移動"
 description = "カーソルを行の末尾へ動かします。"
 title = "行末へ移動"
 
+[cmd.cursor.goto_bracket]
+description = "カーソルの位置の括弧と対応する括弧へ移ります。"
+title = "対応する括弧へ移動"
+
 [cmd.cursor.goto_line]
 description = "指定した行へカーソルを動かします。"
 title = "行へ移動"
@@ -53,6 +61,14 @@ title = "行へ移動"
 [cmd.cursor.home]
 description = "カーソルを行の先頭へ動かします。"
 title = "行頭へ移動"
+
+[cmd.cursor.jump_back]
+description = "行へ移動・検索・ファイルの切り替えなどの前にいた位置へ戻ります"
+title = "前の位置へ戻る"
+
+[cmd.cursor.jump_forward]
+description = "戻った位置から進みます"
+title = "次の位置へ進む"
 
 [cmd.cursor.move_down]
 description = "カーソルを下の行へ動かします。"
@@ -142,13 +158,37 @@ title = "貼り付け"
 description = "元に戻した編集をやり直します。"
 title = "やり直し"
 
+[cmd.edit.sort_lines_ascending]
+description = "選んだ行 (無ければ文書の全体) を Unicode のコードポイントの順に並べ替えます"
+title = "行を昇順に並べ替え"
+
+[cmd.edit.sort_lines_descending]
+description = "選んだ行 (無ければ文書の全体) を Unicode のコードポイントの逆の順に並べ替えます"
+title = "行を降順に並べ替え"
+
+[cmd.edit.toggle_comment]
+description = "対象の行に行コメントを付ける・外す"
+title = "行コメントの切替"
+
+[cmd.edit.transform_lower]
+description = "選択 (無ければカーソルの単語) を小文字にします"
+title = "小文字にする"
+
+[cmd.edit.transform_upper]
+description = "選択 (無ければカーソルの単語) を大文字にします"
+title = "大文字にする"
+
+[cmd.edit.trim_trailing_whitespace]
+description = "選んだ行 (無ければ文書の全体) の行末の空白とタブを消します"
+title = "行末の空白を削除"
+
 [cmd.edit.undo]
 description = "直前の編集を取り消します。"
 title = "元に戻す"
 
 [cmd.buffer.close]
-description = "現在の文書を閉じます。未保存の変更があれば確認します。"
-title = "閉じる"
+description = "現在の文書を閉じます。未保存の変更があれば確認します。文書を表示していたペインは閉じず、ほかの文書を表示します (ペインを閉じるのは「ペインを閉じる」(pane.close) です)。"
+title = "文書を閉じる"
 
 [cmd.buffer.list]
 description = "開いている文書の一覧を出して、切り替えます。"
@@ -218,6 +258,58 @@ title = "キー一覧を開く"
 description = "ヘルプ画面をコマンド一覧の節で開きます。"
 title = "コマンド一覧を開く"
 
+[cmd.pane.split_right]
+description = "今のペインの右に新しいペインを作り、同じ文書を同じ位置で表示します (左右に並べる)。"
+title = "右に分割 (左右に並べる)"
+
+[cmd.pane.split_down]
+description = "今のペインの下に新しいペインを作り、同じ文書を同じ位置で表示します (上下に並べる)。"
+title = "下に分割 (上下に並べる)"
+
+[cmd.pane.focus_next]
+description = "次のペインへフォーカスを移します。最後のペインからは最初のペインへ移ります。"
+title = "次のペイン"
+
+[cmd.pane.focus_prev]
+description = "前のペインへフォーカスを移します。最初のペインからは最後のペインへ移ります。"
+title = "前のペイン"
+
+[cmd.pane.focus_left]
+description = "左に隣り合うペインへフォーカスを移します。"
+title = "左のペインへ"
+
+[cmd.pane.focus_right]
+description = "右に隣り合うペインへフォーカスを移します。"
+title = "右のペインへ"
+
+[cmd.pane.focus_up]
+description = "上に隣り合うペインへフォーカスを移します。"
+title = "上のペインへ"
+
+[cmd.pane.focus_down]
+description = "下に隣り合うペインへフォーカスを移します。"
+title = "下のペインへ"
+
+[cmd.lang.set]
+description = "文書の言語 (字下げとコメントの記号) を替えます"
+title = "言語を選ぶ"
+
+[cmd.pane.close]
+description = "今のペインを閉じます。文書は閉じません (未保存の変更があっても確認しません)。文書を閉じるのは「文書を閉じる」(buffer.close) です。"
+title = "ペインを閉じる"
+
+[cmd.pane.grow]
+description = "今のペインを、隣のペインから少し広げます。"
+title = "ペインを広げる"
+
+[cmd.pane.shrink]
+description = "今のペインを少し狭め、隣のペインに返します。"
+title = "ペインを狭める"
+
+[cmd.pane.equalize]
+description = "すべてのペインの大きさを揃えます。"
+title = "ペインの大きさを揃える"
+
 [cmd.search.next]
 description = "次の一致へ移動します。"
 title = "次を検索"
@@ -254,13 +346,37 @@ title = "正規表現を切替"
 description = "一致の両端が単語の境界にあるものだけを探すかを切り替えます。"
 title = "単語単位を切替"
 
+[cmd.search.workspace]
+description = "ワークスペースのファイルを横断して検索します。"
+title = "ワークスペースを検索"
+
 [cmd.search.toggle_selection]
 description = "検索バーを開いたときの選択範囲の中だけを探すかを切り替えます。"
 title = "選択範囲内を切替"
 
+[cmd.select.add_cursor_above]
+description = "一番上のカーソルの上の行にカーソルを足します。"
+title = "上の行にカーソルを追加"
+
+[cmd.select.add_cursor_below]
+description = "一番下のカーソルの下の行にカーソルを足します。"
+title = "下の行にカーソルを追加"
+
+[cmd.select.add_next_match]
+description = "選択と同じ文字列の次の一致を、カーソルとして足します (カーソルだけなら単語を選びます)。"
+title = "次の一致を選択に追加"
+
 [cmd.select.all]
 description = "文書全体を選択します。"
 title = "すべて選択"
+
+[cmd.select.all_matches]
+description = "選択と同じ文字列をすべて選び、それぞれにカーソルを置きます。"
+title = "一致をすべて選択"
+
+[cmd.select.expand]
+description = "今の選択を含む、次に大きい範囲 (単語・括弧・行・文書) へ広げます"
+title = "選択を広げる"
 
 [cmd.select.extend_down]
 description = "選択範囲を下の行へ広げます。"
@@ -310,6 +426,18 @@ title = "単語の左へ選択"
 description = "選択範囲を次の単語まで広げます。"
 title = "単語の右へ選択"
 
+[cmd.select.line]
+description = "カーソルの行の全体を選びます。続けると次の行を足します"
+title = "行を選択"
+
+[cmd.select.shrink]
+description = "選択を広げる前に戻します"
+title = "選択を縮める"
+
+[cmd.select.toggle_box]
+description = "矩形選択のモードを入れます。入れている間は、選択を伸ばす操作とドラッグが矩形を選びます。もう一度実行すると切ります"
+title = "矩形選択のモードを切り替え"
+
 [cmd.ui.cancel]
 description = "開いている入力欄やダイアログを閉じます。"
 title = "取り消し"
@@ -321,6 +449,14 @@ title = "決定"
 [cmd.ui.dialog_choose]
 description = "ダイアログの選択肢を指定して選びます。"
 title = "選択肢を選ぶ"
+
+[cmd.ui.history_next]
+description = "入力欄に 1 つ新しい検索語 (置換欄では置換の文字列) を入れます。"
+title = "次の履歴"
+
+[cmd.ui.history_prev]
+description = "入力欄に 1 つ前の検索語 (置換欄では置換の文字列) を入れます。"
+title = "前の履歴"
 
 [cmd.ui.list_next]
 description = "一覧やダイアログで次の項目へ移ります。"
@@ -366,6 +502,10 @@ title = "マウスの切り替え"
 description = "折り返し表示のオンとオフを切り替えます。"
 title = "折り返しの切り替え"
 
+[cmd.workspace.open_file]
+description = "ワークスペースのファイルを名前で絞り込んで開きます。"
+title = "ファイルを探して開く"
+
 [hint.app]
 quit = "終了"
 
@@ -376,7 +516,6 @@ goto_line = "行へ移動"
 undo = "元に戻す"
 
 [hint.file]
-open = "開く"
 save = "保存"
 
 [hint.search]
@@ -392,12 +531,24 @@ confirm = "決定"
 list_next = "次へ"
 palette_open = "コマンド"
 
+[hint.workspace]
+open_file = "開く"
+
 [info.app]
-release_summary = "編集していない所を元のバイト列のまま保存し、不正なバイトを含む文書も編集できるようにしました。行をまたぐ正規表現、標準入力、高コントラストのテーマなども加わりました。詳しくはリリースノートを見てください"
+release_summary = "画面の分割、ファイルを探すファインダ、ワークスペースの横断検索、複数カーソルを加えました。ファイルの監視、言語ごと・ワークスペースの設定なども加わりました。詳しくはリリースノートを見てください"
 updated = "evoeditor {version} に更新しました: {summary}"
 
 [info.cli]
 unsupported = "{option} はこのバージョンでは使えないため無視しました"
+
+[info.bracket]
+no_match = "対応する括弧がありません"
+none = "カーソルの前後に括弧がありません"
+too_far = "対応する括弧は {limit} の範囲に見つかりませんでした"
+
+[info.comment]
+no_lines = "コメントにする行がありません"
+unsupported = "{language} には行コメントの記号がありません"
 
 [info.config]
 diagnostic_no_file = "{file} の診断は、ファイルに書かれたものではないため開けません"
@@ -410,6 +561,12 @@ reload_unchanged = "設定を読み直しました (変わった項目はあり�
 reloaded = "設定を読み直しました。{count} 項目が変わりました: {keys}"
 unsupported = "{item} はこのバージョンでは未対応のため無視しました"
 
+[info.cursor]
+limit = "カーソルは {limit} 個までです。選択を変えませんでした"
+
+[info.lang]
+changed = "言語を {language} にしました"
+
 [info.eol]
 converted = "{count} 個の改行を {eol} に変換しました (元に戻すで戻せます)"
 unchanged = "改行はすでに {eol} です"
@@ -419,6 +576,10 @@ clamped = "行 {line} はありません。最後の行 ({last}) へ移動しま
 
 [info.history]
 copied = "{count} 件のメッセージをコピーしました"
+
+[info.jump]
+no_back = "戻る位置はありません"
+no_forward = "進む位置はありません"
 
 [info.hint_bar]
 hidden = "ヒントバーを隠しました (その行を本文に使います)"
@@ -438,11 +599,18 @@ partial_end = "先頭の {size} だけを表示しています。残りは読込
 preserve_off = "この文書では元のバイト列を覚えていません。元の文字コードで保存すると、一部の文字が同じ文字の別のバイト表現になることがあります"
 preserve_partial = "{count} 行は元のバイト列を覚えられませんでした。編集して保存すると、これらの行はエスケープシーケンスの書き方が変わることがあります (文字は変わりません)"
 redetected = "文字コードを {encoding} と判定し直しました"
+same_file = "{path} は {other} として開いています"
+
+[info.pane]
+collapsed = "端末が狭いので、フォーカスのペインだけを表示しています"
+no_room = "ペインを分ける広さがありません。端末を広げるか、ほかのペインを閉じてください"
+single_pane = "ペインが 1 つだけです"
 
 [info.paste]
 first_line_only = "入力欄には最初の行だけを貼り付けました"
 as_bytes = "不正なバイト {count} 個を、バイトのまま貼り付けました"
 escape_as_text = "不正なバイト {count} 個は、この文書ではバイトとして扱えないため <0xNN> の文字列として貼り付けました"
+multi_too_large = "貼り付ける量の合計が大きすぎるため (全カーソルで 64 MiB まで)、貼り付けませんでした"
 notation_as_text = "クリップボードの内容がエディタ内のコピーと違うため、<0xNN> の形の文字列は文字列のまま貼り付けました"
 pua_as_text = "私用文字 (U+10FF00〜U+10FFFF) {count} 個は、そのままでは入れられないため <U+XXXX> の文字列にしました"
 search_notation = "<0xNN> の文字列は不正なバイトに一致しません。正規表現の \\x{{10FFNN}} で探せます"
@@ -455,6 +623,13 @@ old = "30 日より古い退避が {count} 件あります: {dir}"
 
 [info.external]
 unchanged = "{path} は変更されていません"
+changed = "{name} が外部で変更されました"
+deleted = "{name} が外部で削除されました"
+changed_many = "{count} 個のファイルが外部で変更・削除されました (バッファ一覧に印があります)"
+reloaded = "{name} を外部の変更に合わせて読み直しました (元に戻すこともできます)"
+
+[info.watch]
+unavailable = "{path} のフォルダは監視できません ({reason})。外部の変更は、ほかのアプリから戻ったときと保存のときに確かめます"
 
 [info.reload]
 busy = "{path} は読み込み中です。読込が終わってから実行してください"
@@ -480,6 +655,18 @@ in_progress = "保存中です"
 to_recovery = "退避先 {target} に保存しました。元のファイル {path} は変更していません"
 unchanged = "変更はありません (ファイルは書き換えていません)"
 
+[info.save.suffix]
+transform_kept = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています。{key:edit.undo} で戻せます"
+transform_remains = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています"
+transform_reverted = "保存時の変換 (行末の空白・末尾の改行) は戻しました"
+transform_skipped_large = "(1 MiB を超える文書なので、行末の空白の除去と末尾の改行はしていません)"
+transformed = "({detail})"
+
+[info.save.transformed]
+final_newline = "末尾に改行を足しました"
+separator = "、"
+trimmed = "行末の空白を {lines} 行で除きました"
+
 [info.leftover]
 deleted = "{path} の後始末として削除しました"
 restored = "{path} を元に戻しました"
@@ -488,6 +675,15 @@ restored = "{path} を元に戻しました"
 done = "{saved} 件の文書を保存しました"
 done_skipped = "{saved} 件の文書を保存しました。名前の無い・読み取り専用の {skipped} 件は保存していません"
 none = "保存する文書はありません"
+
+[info.save_all.suffix]
+transformed = "(うち {count} 件は保存時に行末の空白・末尾の改行を整えました)"
+
+[info.select]
+no_more_matches = "ほかに一致はありません"
+no_word = "カーソルの位置に単語がありません"
+query_too_long = "選択が長すぎるため (64 KiB まで)、一致を探しませんでした"
+too_many_matches = "一致が {limit} 件を超えるため、選択を変えませんでした"
 
 [info.search]
 no_selection = "選択範囲がありません。選択してから検索バーを開いてください"
@@ -512,6 +708,10 @@ discarded = "スワップを破棄しました"
 encoding_mismatch = "{path} の未保存の内容は {encoding} で書かれています。文字コードを指定して開き直す ({key:file.reopen_with_encoding}) で {encoding} を選ぶと、復旧を提案します"
 recovered = "復旧内容を適用しました。保存するまで {path} は変わりません"
 
+[info.transform]
+sort_skipped_cr_lf = "並べ替えると改行 (CR と LF) がつながる範囲は並べ替えませんでした"
+unchanged = "変更する箇所はありませんでした"
+
 [info.undo]
 history_trimmed = "メモリの上限のため、古い元に戻す履歴を破棄しました"
 
@@ -519,9 +719,45 @@ history_trimmed = "メモリの上限のため、古い元に戻す履歴を破�
 hint = "ファイルのパスを指定して起動してください"
 text = "{path} はフォルダなので開けません。無題の文書を開きました"
 
+[msg.cli.directory_ignored]
+hint = "ワークスペースにするフォルダは 1 つだけ指定してください"
+text = "{path} はフォルダなので開けません。ワークスペースは {root} です"
+
 [msg.clipboard.fallback]
 hint = "他のアプリとの間でコピー・貼り付けするには、端末の範囲選択と貼り付けを使ってください"
 text = "システムのクリップボードを使えないため、エディタ内のクリップボードを使いました: {reason}"
+
+[msg.config.condition_unknown]
+hint = "〔{suggestion} ではありませんか? 〕使える名前は os.windows・os.macos・os.linux・os.unix・frontend.tui・env.ssh・env.tmux・env.wsl です。このセクションは使いません"
+text = "{item} は条件付きセクションの名前ではありません"
+
+[msg.config.condition_nested]
+hint = "条件ごとに別のセクションに書いてください。このセクションは使いません"
+text = "条件付きセクションは入れ子にできません ({item})"
+
+[msg.config.condition_bare_key]
+hint = "[os.windows.editor] のようにセクションをはさんでください。このキーは使いません"
+text = "条件付きセクションの直下にはキーを書けません ({item})"
+
+[msg.config.condition_unsupported_table]
+hint = "言語定義は条件の外に、キーの割当は keymap.toml の when に書いてください。このセクションは使いません"
+text = "条件付きセクションの中に {item} は書けません"
+
+[msg.config.condition_in_keymap]
+hint = 'OS ごとの割当は when = "os == \"windows\"" のように書いてください。このセクションは使いません'
+text = "keymap.toml では条件付きセクション ({item}) を使えません"
+
+[msg.config.more]
+hint = "最初の 100 件だけを示しています。直してから読み直してください"
+text = "このファイルには、ほかに {count} 件の問題があります"
+
+[msg.config.invalid_item]
+hint = "この要素は使いません"
+text = "{item} の要素 {value} は使えません ({reason})"
+
+[msg.config.broad_safe_directory]
+hint = "その下のすべてで所有者の検査を省きます。リポジトリのフォルダを書いてください"
+text = "{item} の {value} は広すぎます"
 
 [msg.config.invalid_value]
 hint = "使える値: {allowed}。この項目は既定値 {default} を使います"
@@ -562,6 +798,30 @@ text = "{item} は、既定の続けて押すキー (Ctrl+K など) の先頭で
 [msg.config.keymap_escape_key]
 hint = "既定の割当を残しました。別のキーにしてください"
 text = "{item} の割当だと、終了・コマンドパレット・取消のどれかに届かなくなります"
+
+[msg.config.keymap_user_chord_prefix]
+hint = "続けて押すキーを優先し、この割当は使いません"
+text = "{item} は、続けて押すキー {value} の先頭です"
+
+[msg.config.keymap_chord_shadows_default]
+hint = "続けて押すキーを優先します。既定のキーも使うには、別のキーで始めてください"
+text = "{item} を割り当てたため、既定の割当 {value} は使えなくなります"
+
+[msg.config.keymap_chord_prefix_partly]
+hint = "そのコンテキストが効く場所では続けて押すキーを優先し、この割当は使いません。ほかの場所では使います"
+text = "{item} は、続けて押すキー {value} の先頭です"
+
+[msg.config.keymap_chord_shadows_default_partly]
+hint = "{item} のコンテキストが効く場所では続けて押すキーを優先します。ほかの場所では既定のキーを使えます"
+text = "{item} を割り当てたため、既定の割当 {value} は一部の場所で使えなくなります"
+
+[msg.config.keymap_duplicate_key]
+hint = "後に書いた割当を使います"
+text = "{item} は {value} と同じキーです"
+
+[msg.config.keymap_bad_args]
+hint = "引数の名前と型は設定の仕様 (07 §11.6) を見てください。この割当は使いません"
+text = "{item} の args の {value} がコマンドの引数に合いません"
 
 [msg.config.locale_accelerator]
 hint = "同梱と同じ英字を同じ順に書いてください"
@@ -635,8 +895,16 @@ text = "{item} という文言のキーはありません"
 hint = "読める通常のファイルか確かめてください"
 text = "この言語ファイルを読めないため使っていません: {reason}"
 
+[msg.config.multi_cursor_always]
+hint = "使わないときは keymap.toml で足す操作のキーを \"none\" にしてください"
+text = "editor.multi_cursor は使えません。複数カーソルは常に有効です"
+
 [msg.config.out_of_range]
 hint = "{range} で指定してください。この項目は {default} を使います"
+text = "{item} の値 {value} は範囲外です"
+
+[msg.config.out_of_range_no_default]
+hint = "{range} で指定してください。この項目は使いません"
 text = "{item} の値 {value} は範囲外です"
 
 [msg.config.problem]
@@ -646,6 +914,10 @@ text = "設定の問題 ({file}〔:{line}〕): {detail}"
 [msg.config.problems]
 hint = "一覧は「設定の診断を表示」で見られます"
 text = "設定に {count} 件の問題があります。最初の 1 件: {detail}"
+
+[msg.config.reload_busy_kept]
+hint = "そのプログラムを閉じてから、もう一度読み直してください"
+text = "{file} をほかのプログラムが開いていたため、前の設定のままにしました"
 
 [msg.config.reload_kept]
 hint = "エラーを直してから、もう一度読み直してください"
@@ -775,6 +1047,74 @@ text = "「退避先に保存」で書いた内容が残っています: {dir} (
 hint = "新しい版の evoeditor で開いてください"
 text = "{dir} の退避は新しい版の形式なので読みません (移動も削除もしていません)"
 
+[msg.editorconfig.invalid_value]
+hint = "許される値: {allowed}。この値は使いません"
+text = ".editorconfig の {item} = {value} は使えません"
+
+[msg.editorconfig.charset_unmapped]
+hint = "新しいファイルは今の既定の文字コードで作ります"
+text = ".editorconfig の charset = {value} には対応していません"
+
+[msg.editorconfig.too_large]
+hint = "この .editorconfig の設定は使いません"
+text = "{path} を読みませんでした ({reason})"
+
+[msg.editorconfig.bad_glob]
+hint = "{{ の入れ子は 8 段まで、選択肢は合わせて 1,024 個までにしてください。このセクションは使いません"
+text = ".editorconfig のセクション [{item}] は複雑すぎます"
+
+[msg.language.ambiguous]
+hint = "どちらかの定義の file_types などを直してください"
+text = "{file} は言語 {first} と {second} の両方に当たるため、{second} を使います"
+
+[msg.language.bad_auto_pairs]
+hint = "この項目は使わず、ほかの設定を使います"
+text = "言語定義の {item} の組が正しくありません (1 文字ずつ、16 組まで)"
+
+[msg.language.bad_comment]
+hint = "1〜16 バイトで、空白と制御文字を含まない記号にしてください。この項目は使いません"
+text = "{item} の記号 {value} は使えません"
+
+[msg.language.bad_first_line]
+hint = "正規表現を直してください。この項目は使いません"
+text = "{item} の正規表現 {value} を組めません ({reason})"
+
+[msg.language.bad_glob]
+hint = "{{ の入れ子は 8 段まで、選択肢は合わせて 1,024 個までにしてください。この glob は使いません"
+text = "{item} の glob {value} は複雑すぎます"
+
+[msg.language.dir_unreadable]
+hint = "フォルダの権限を確かめてください。言語定義のファイルは読まず、ほかの設定は使います"
+text = "languages/ を読めません ({reason})"
+
+[msg.language.file_type_dot]
+hint = "file_types は先頭の . を付けずに書いてください (rs)。この値は当たりません"
+text = "{item} の {value} は . で始まっています"
+
+[msg.language.too_many_definitions]
+hint = "超えた分の定義は使いません"
+text = "言語定義が {count} 個を超えています"
+
+[msg.language.file_too_large]
+hint = "256 KiB 以下にしてください"
+text = "この言語定義のファイルは大きすぎるため読みません"
+
+[msg.language.invalid_name]
+hint = "英小文字・数字・_・+・- で 32 文字までにしてください (plain は使えません)"
+text = "言語の名前 {value} は使えません"
+
+[msg.language.missing_name]
+hint = "name = \"rust\" のように言語の名前を書いてください。この定義は使いません"
+text = "言語定義に name がありません"
+
+[msg.language.too_long]
+hint = "display_name は 64 文字、first_line と配列の要素は 256 バイト、配列は 64 個までです。この項目は使いません"
+text = "{item} が長すぎます"
+
+[msg.language.too_many_files]
+hint = "名前の順で {count} 個までを読みます。残りは読みません"
+text = "languages/ の言語定義のファイルが {count} 個を超えています"
+
 [msg.leftover.failed]
 hint = "パスと権限を確認してください"
 text = "{path} の後始末に失敗しました: {reason}"
@@ -804,7 +1144,11 @@ hint = "標準入力に渡すコマンドを確かめて、実行し直してく
 text = "標準入力を読めませんでした: {reason}"
 
 [msg.stdin.unsaveable]
-hint = "--encoding を付けて起動し直してください"
+hint = "--encoding を付けて起動し直すか、表示している内容を選択してコピーしてください"
+text = "この内容は保存できません"
+
+[msg.stdin.unsaveable_copy]
+hint = "表示している内容は、選択してコピーできます"
 text = "この内容は保存できません"
 
 [msg.swap.found]
@@ -834,6 +1178,83 @@ text = "復旧の提案の後で文書が変わったので、適用しません
 [msg.swap.remove_failed]
 hint = "手で削除してください"
 text = "スワップを削除できませんでした: {dir}"
+
+[msg.transform.failed]
+hint = "対象を小さく選んで実行してください"
+text = "変換できませんでした (メモリが足りない可能性があります)"
+
+[msg.transform.stale]
+hint = "入力を止めてから、もう一度実行してください"
+text = "編集が続いたため、変換しませんでした"
+
+[msg.transform.target_gone]
+hint = "範囲を選び直して、もう一度実行してください"
+text = "変換する範囲が編集で無くなったため、変換しませんでした"
+
+[msg.workspace.not_reread]
+hint = "ほかのプログラムが開いていて、変えた安全な場所で読み直せませんでした。閉じてから設定を読み直してください"
+text = "{path} を外しました"
+
+[msg.workspace.root_invalid]
+hint = "フォルダのパスを指定してください。今は {root} をワークスペースにしています"
+text = "{path} をワークスペースにできません: {reason}"
+
+[msg.workspace.scan_failed]
+hint = "フォルダの権限を確認してください"
+text = "ワークスペース {root} を読めません: {reason}"
+
+[msg.workspace.search_failed]
+hint = "検索語を変えると探し直します"
+text = "ワークスペースの検索に失敗しました: {reason}"
+
+[msg.workspace.item_pending]
+hint = "v0.5 では、使うときはユーザーの設定に書いてください"
+text = "{item} はワークスペース設定からは使いません ({class})"
+
+[msg.workspace.item_pending_unsafe]
+hint = "中身を確かめてから決めてください"
+text = "{item} = {value} はこのリポジトリが求めた値ですが、安全のため使っていません"
+
+[msg.workspace.item_ignored]
+hint = "ワークスペース設定は、この項目を変えられません"
+text = "{item} はワークスペース設定に書けません (常に無視します)"
+
+[msg.workspace.item_no_effect]
+hint = "ユーザーの設定に書いてください"
+text = "{item} はワークスペース設定では効きません (起動時に決まります)"
+
+[msg.workspace.key_rejected]
+hint = "ワークスペースのキー割当は、まだ割当の無いキーに足すことだけができます"
+text = "ワークスペースのキー割当 {key} は使いません ({reason})"
+
+[msg.workspace.too_many_keys]
+hint = "超えた分の割当は読みません"
+text = "ワークスペースのキー割当が {count} 件を超えています"
+
+[msg.workspace.not_owned]
+hint = "自分の所有にする (takeown / chown) か、ユーザーの設定の workspace.safe_directories に足してください"
+text = "{path} を読みませんでした: 所有者が {owner} です"
+
+[msg.workspace.others_can_write]
+hint = "Windows は icacls で継承を切ってそのアカウントを外し、Unix は chmod o-w で外してください"
+text = "{path} を読みませんでした: ほかのユーザー ({who}) が書き込めます"
+
+[msg.workspace.owner_unknown]
+hint = "読むときは、ユーザーの設定の workspace.safe_directories に足してください"
+text = "{path} を読みませんでした: この FS ({fs}) では所有者を判定できません"
+
+[msg.workspace.opened_elsewhere]
+hint = "途中のリンクやジャンクションの行き先を確かめてから、設定を読み直してください"
+text = "{path} を読みませんでした: 開いたファイルが確かめた場所にありません"
+
+[msg.workspace.not_regular]
+hint = "リンクにせず、ふつうのファイルとして置いてください"
+text = "{path} を読みませんでした: ふつうのファイルではありません (シンボリックリンク・ジャンクションなど)"
+
+[msg.workspace.too_large]
+hint = "256 KiB 以下にしてください"
+text = "{path} を読みませんでした: 大きすぎます"
+
 
 [msg.reload.missing]
 hint = "今の内容を残すには、上書き保存 ({key:file.save}) でファイルを作り直すか、名前を付けて保存 ({key:file.save_as}) してください"
@@ -919,6 +1340,18 @@ text = "{path} に書き込む権限がありません"
 hint = "保存するときにも、ファイルが変わっていないかを照合します"
 text = "{path} の変更を確かめられませんでした: {reason}"
 
+[msg.finder.dangling_link]
+hint = "リンク先を確かめてください"
+text = "{path} はリンクで、リンク先 {target} がありません"
+
+[msg.finder.not_found]
+hint = "ファイルが移動・削除されていないかを確かめてください"
+text = "{path} はもうありません"
+
+[msg.finder.match_failed]
+hint = "入力を変えると絞り込み直します"
+text = "ファイルの絞り込みに失敗しました: {reason}"
+
 [msg.save.permission_narrowed]
 hint = "必要なら OS で権限を設定し直してください"
 text = "{path} を保存しましたが、他の利用者からの権限が元より狭くなりました"
@@ -942,6 +1375,14 @@ text = "{path} の保存を中止しました。書き出す内容を読み直�
 [msg.save_as.not_a_file]
 hint = "別のファイル名を入力してください"
 text = "{path} はファイルではありません (フォルダ等)"
+
+[msg.save_as.now_open_in_other]
+hint = "どちらかの文書を閉じてから編集を続けてください"
+text = "{path} に保存しましたが、同じファイルを別の文書 {other} としても開いています"
+
+[msg.save_as.open_in_other]
+hint = "その文書に切り替えて保存するか、別の名前を指定してください"
+text = "{path} は別の文書 {other} として開いています"
 
 [msg.save_as.same_file_read_only]
 hint = "別のファイル名を入力してください"
@@ -1009,6 +1450,12 @@ os = "OS の言語"
 key_depth = "16 段を超えるキーがあります"
 nesting = "インラインの表と配列の入れ子が 16 段を超えています"
 
+[ui.config.item_reason]
+empty = "空です"
+not_name = "フォルダの直下の名前ではありません"
+relative = "絶対パスではありません"
+wildcard = "* は書けません"
+
 [ui.config.type]
 array = "配列"
 bool = "真偽値 (`true` か `false`)"
@@ -1047,8 +1494,12 @@ message = "{path} の先頭に UTF-32 の BOM があります。UTF-32 には対
 readonly = "[R] 読み取り専用で開く"
 encoding = "[E] 文字コードを指定して開く"
 
-[ui.confirm.save]
-overwrite = "{path} は既にあります。上書きしますか? — `[O] 上書き` / `[R] 別の名前を入力` ★ (既定は別の名前を入力。確定 (ユーザー回答))"
+[ui.confirm.save.overwrite]
+title = "同名のファイルがあります"
+message = "{path} は既にあります。上書きしますか?"
+overwrite = "[O] 上書き"
+rename = "[R] 別の名前を入力"
+link = "リンク先: {target}"
 
 [ui.confirm.swap_recovery]
 title = "未保存の内容が見つかりました"
@@ -1200,6 +1651,14 @@ reopen = "[E] 文字コードを指定して開き直す"
 [ui.load_state]
 loading = "読込中"
 
+[ui.watch.reason]
+network = "ネットワークや仮想の FS (WSL の /mnt/c など)"
+unsupported_fs = "この FS ({fs}) では監視しません"
+limit = "監視の数が OS の上限に達しました"
+denied = "権限がありません"
+not_found = "フォルダがありません"
+failed = "監視を始められません"
+
 [ui.clipboard_reason]
 no_command = "wl-clipboard または xclip を入れるとシステムのクリップボードが使えます"
 no_display = "画面 (DISPLAY / WAYLAND_DISPLAY) がありません"
@@ -1227,6 +1686,18 @@ untitled = "無題-{n}"
 eol_mixed = "混在"
 selection = "({count} 文字選択)"
 
+[status.box]
+long = "(矩形 {rows}行 {cols}列)"
+short = "矩形{rows}x{cols}"
+
+[status.box_mode]
+long = "(矩形選択)"
+short = "矩形"
+
+[status.cursors]
+long = "カーソル {count} 個"
+short = "{count}カーソル"
+
 [status.loading]
 long = "[読込中 {percent}%]"
 short = "{percent}%"
@@ -1247,13 +1718,25 @@ short = "RO"
 long = "[保存中]"
 short = "保存中"
 
+[status.transforming]
+long = "[変換中]"
+short = "変換中"
+
 [status.external_change]
 long = "[外部で変更]"
 short = "外部変更"
 
+[status.external_deleted]
+long = "[外部で削除]"
+short = "外部削除"
+
 [status.degraded.long_line]
 long = "[長い行: 折り返しなし]"
 short = "折返なし"
+
+[status.degraded.panes]
+long = "[ペイン {index}/{total} だけ表示]"
+short = "{index}/{total}"
 
 [status.encoding]
 bom = "{encoding} BOM"
@@ -1286,6 +1769,7 @@ no_path = "文書に保存先のパスがありません"
 no_selection = "選択範囲がありません"
 unavailable = "今の状態では使えません"
 read_only = "文書が読み取り専用です"
+single_pane = "ペインが 1 つだけです"
 
 [ui.palette]
 title = "コマンド"
@@ -1302,10 +1786,74 @@ no_match = "一致する診断はありません"
 item = "{level}: {text} / {hint}"
 item_no_hint = "{level}: {text}"
 
+[ui.config_show]
+title = "設定 ({name}・{language})"
+placeholder = "キー・値・由来で絞り込み"
+no_match = "一致する設定はありません"
+item = "{key} = {value}"
+
+[ui.config_origin]
+default = "既定"
+user = "ユーザー: {file}:{line}"
+cli = "--set"
+condition = "{origin} [{condition}]"
+language_builtin = "言語 {language} (組込み)"
+language_file = "言語 {language}: {file}:{line}"
+workspace = "ワークスペース: .eve/config.toml:{line}"
+language_workspace = "言語 {language}: .eve/config.toml:{line}"
+editorconfig = ".editorconfig:{line} [{section}]"
+
+[ui.lang_set]
+title = "言語を選ぶ (今: {language})"
+auto = "自動で判定"
+current = "{language} (今の言語)"
+
+[ui.editorconfig.reason]
+too_large = "256 KiB を超えています"
+not_utf8 = "UTF-8 ではありません"
+total_limit = "1 つの文書で読む量の上限を超えました"
+
+[ui.finder]
+title = "ファイルを開く ({root})"
+placeholder = "ファイル名・パスで絞り込み"
+footer_waiting = "ワークスペースを調べています…"
+footer_no_root = "ワークスペースを決められませんでした"
+footer_incomplete = "{matched}/{total} (一覧が途中までです)"
+footer_scanning = "{matched}/{total} 走査中…"
+footer_truncated = "{matched}/{total} (ファイルが多いため {limit} 件で打ち切りました)"
+unreadable_suffix = "・読めないフォルダ {dirs}"
+no_match = "一致するファイルはありません"
+
+[ui.workspace.class]
+semi_safe = "準安全"
+
+[ui.workspace.key_reason]
+bound = "既にある割当を変えるため"
+shadows = "既にある割当を使えなくするため"
+text = "文字入力のキーのため"
+args = "引数を持つため"
+none = "割当の解除のため"
+exec = "外部コマンドのため"
+command = "ワークスペースからは割り当てられないコマンドのため"
+dialog = "確認のダイアログのキーのため"
+
+[ui.workspace_search]
+title = "ワークスペースを検索 {toggles}"
+placeholder = "検索語を入力"
+item = "{path}:{line}: {text}"
+footer_running = "{lines} 件・{files} ファイルを検索中…"
+footer_done = "{lines} 件 ({hit_files}/{files} ファイル)"
+footer_truncated = "{lines} 件で打ち切りました ({hit_files} ファイル)"
+footer_failed = "{lines} 件 (検索に失敗しました)"
+skipped_suffix = "・飛ばした {skipped}"
+no_match = "一致はありません"
+
 [ui.buffer_list]
 title = "バッファ"
 placeholder = "文書名で絞り込み"
 no_match = "一致する文書はありません"
+external_changed = "外部で変更"
+external_deleted = "外部で削除"
 
 [ui.help]
 title = "ヘルプ"
@@ -1334,6 +1882,7 @@ quit = "終了は {key:app.quit}"
 palette = "すべてのコマンドは {key:ui.palette_open} のコマンドパレットから探して実行できます"
 
 [ui.help.keys]
+disabled = "! の付いたキーは、キーマップの続けて押すキーの先頭に使われているため使えません (設定の診断を表示で確かめられます)"
 note = "続けて押すキー (例: Ctrl+K S) は、順に押します。同じコマンドに複数のキーがあるときは、コンマで並べます"
 unreachable = "* の付いたキーは、この端末では届きません (コマンドパレットか、ほかのキーで実行できます)"
 
@@ -1362,6 +1911,10 @@ compat_yen_key = "¥ キーで入る文字の多くは \\ (U+005C) で、これ�
 ime = "IME が ON のとき、文字キーは確認ダイアログのアクセラレータとして届きません。Tab や矢印と Enter で選んでください"
 chord = "Ctrl+K で始まるキーは、Ctrl+K を押してから次のキーを押します。Esc で取り消せます"
 alt = "Alt が届かない端末 (Terminal.app の既定など) では、Ctrl+K を使う代替のキーがあります"
+multi_cursor_paste = "複数のカーソルに 1 行ずつ貼り付けるときは Ctrl+K V を使ってください (端末の短い貼り付けは、カーソルごとに分けられません)"
+ctrl_shift_l = "一部の端末では Ctrl+Shift+L が Ctrl+L (行を選択) として届きます。一致をすべて選ぶには Ctrl+K E を使ってください"
+redraw = "画面が乱れたときは Ctrl+K R で描き直します (Ctrl+L は行の選択です)"
+auto_pairs_paste = "自動閉じを使っているときは Ctrl+K V で貼り付けてください (端末の短い貼り付けは打鍵として届き、閉じ字が足されることがあります)"
 stdin_keys = "標準入力 (cmd | evoeditor -) の書き手が端末から読むとき (cat 単独など) は、キー入力を取り合います"
 stdin_redraw = "書き手のエラー出力で画面が崩れたら、{key:ui.redraw} で描き直してください"
 stdin_powershell = "Windows PowerShell 5.1 のパイプは非 ASCII を ? に置き換えます。PowerShell 7.4 以降か cmd /c \"evoeditor - < file\" を使ってください"
@@ -1376,9 +1929,11 @@ cursor = "移動"
 edit = "編集"
 help = "ヘルプ"
 file = "ファイル"
+pane = "ペイン"
 search = "検索"
 select = "選択"
 ui = "画面"
+workspace = "ワークスペース"
 
 [ui.prompt.open]
 title = "開く"

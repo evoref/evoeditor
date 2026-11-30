@@ -8,8 +8,8 @@ use eve_core::Paths as _;
 
 use crate::exit::{EXIT_CONFIG_ERROR, EXIT_ERROR};
 use crate::settings::{
-    LocaleRead, LocaleSetup, config_sources, load_config, load_keymap, load_user_theme,
-    setup_locale,
+    LocaleRead, LocaleSetup, config_sources, load_config, load_keymap, load_languages,
+    load_user_theme, setup_locale,
 };
 use crate::{NativePaths, cli, texts};
 
@@ -54,7 +54,8 @@ fn locale_summary(cat: &Catalog, setup: &LocaleSetup) -> String {
 }
 
 /// `--check-config` (07 §18.3): 設定を読んで診断を標準出力へ出し、終える。エラーがあれば終了コード 3、警告だけなら 0。
-/// キーマップは書式だけを確かめる (コマンド名などの照合は起動したときの診断で行う)。選ばれる言語のユーザーの言語ファイルも
+/// キーマップは起動したときと同じく、書式に加えてコマンド名・`when`・`args`・プレフィックスの衝突・脱出キーまで確かめる
+/// (v0.5 の FR-608。組込みの既定キーマップに重ねて解決する)。選ばれる言語のユーザーの言語ファイルも
 /// 検査し、先頭に言語の選択の結果を 1 行出す (07 §17.4)。文言は画面と同じく選んだ言語の表 (ユーザーの言語ファイルを
 /// 重ねた表) で出し、先頭の行と言語ファイル・言語の選択の診断は、補う言語の **同梱の** 表で出す (壊れた訳で読めなくならない
 /// ように)。標準出力へ出す行の全体を無害化する (Frame を通らないため、07 §4.3)。
@@ -74,14 +75,18 @@ pub(crate) fn check_config(args: &cli::ConfigArgs, cli_locale: Option<&str>) -> 
     };
     line(&mut out, &locale_summary(builtin, &setup));
     let mut reports = resolved.reports.clone();
-    if !keymap.diagnostics.is_empty() {
-        reports.push((KEYMAP_FILE.to_owned(), keymap.diagnostics.clone()));
+    let (_, keymap_diagnostics) = eve_core::resolve_keymap(&keymap);
+    if !keymap_diagnostics.is_empty() {
+        reports.push((KEYMAP_FILE.to_owned(), keymap_diagnostics));
     }
     if let Some((_, _, theme_reports)) =
         load_user_theme(&src, &resolved.config, resolved.theme_name_at.as_ref())
     {
         eve_config::merge_reports(&mut reports, theme_reports);
     }
+    // 言語定義 (`config.toml` の `[[language]]` の正規表現と、`languages/*.toml`。07 §9.6 の LANG-2、FR-704 AC-2)
+    let (_, language_reports) = load_languages(&paths, &src, &resolved.languages);
+    eve_config::merge_reports(&mut reports, language_reports);
     let mut error = resolved.has_error || setup.has_error();
     let locale_reports = setup.reports.len();
     reports.extend(setup.reports.iter().cloned());
@@ -156,6 +161,21 @@ pub(crate) fn crash_report() -> u8 {
     let _ = writeln!(out);
     texts::crash_report_guide(&format!("{}/issues", env!("CARGO_PKG_REPOSITORY")))
         .write_to(&mut out);
+    0
+}
+
+/// `--dump-languages` (07 §18.3): 組込みの言語定義にユーザー層の定義 (設定ファイルの `[[language]]` と `languages/*.toml`) を
+/// 重ねた結果を `[[language]]` の TOML で出し、終える (`--no-config` なら組込みだけ。ワークスペース層は含めない、07 §9.6 の
+/// LANG-1)。診断は出さない (`--check-config` で見る)。
+pub(crate) fn dump_languages(args: &cli::ConfigArgs) -> u8 {
+    let paths = match NativePaths::from_process_env() {
+        Ok(p) => p,
+        Err(_) => return EXIT_ERROR,
+    };
+    let src = config_sources(&paths, args);
+    let resolved = load_config(&src);
+    let (set, _) = load_languages(&paths, &src, &resolved.languages);
+    print!("{}", set.dump());
     0
 }
 

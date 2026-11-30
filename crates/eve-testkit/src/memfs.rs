@@ -9,9 +9,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use eve_core::{
-    ChunkError, Clock, Expect, FileId, FileKind, FileMeta, FileStamp, FileSystem, FileTime,
-    FsError, FsErrorDetail, FsErrorKind, FsKind, FsPath, FsyncLevel, HardlinkPolicy,
-    InflightRecord, Millis, ReadChunks, RecoveryDirEntry, SaveMethod, SaveOptions, SaveReport,
+    CheckedObject, CheckedRead, ChunkError, Clock, DirEntry, DirLinks, DirListing, EntryKind,
+    Expect, FileId, FileKind, FileMeta, FileStamp, FileSystem, FileTime, FsError, FsErrorDetail,
+    FsErrorKind, FsKind, FsPath, FsyncLevel, HardlinkPolicy, InflightRecord, LinkInfo, LinkKind,
+    Millis, OwnerVerdict, ReadChunks, RecoveryDirEntry, SaveMethod, SaveOptions, SaveReport,
+    WORKSPACE_CONFIG_DIR,
 };
 
 use crate::ManualClock;
@@ -35,6 +37,10 @@ pub enum FsOp {
     WriteSwap,
     /// スワップの破棄 (`FileSystem::discard_swap`)。
     DiscardSwap,
+    /// ディレクトリの列挙 (`FileSystem::read_dir`)。
+    ReadDir,
+    /// 所有者の検査つきの読込 (`FileSystem::read_checked`)。
+    ReadChecked,
 }
 
 /// このプロセスのスワップの鍵 (パス、無題なら文書)。
@@ -78,6 +84,16 @@ struct State {
     /// シンボリックリンク (リンク → リンク先)。リンク先が無ければダングリング。
     links: BTreeMap<FsPath, FsPath>,
     dirs: BTreeSet<FsPath>,
+    /// FIFO・ソケット・デバイスの代わり (`read_dir` が `EntryKind::Other` で返す。開けない)。
+    specials: BTreeSet<FsPath>,
+    /// 呼び戻しの属性を持つファイル (`read_dir` の `offline`)。
+    offline: BTreeSet<FsPath>,
+    /// ネットワークの FS とするディレクトリ (`set_network_dir`)。
+    network_dirs: BTreeSet<FsPath>,
+    /// 列挙できないディレクトリ (`read_dir` が `PermissionDenied`)。
+    unreadable: BTreeSet<FsPath>,
+    /// 列挙が途中で失敗するディレクトリと、失敗するまでに返す項目の数 (`read_dir` の `incomplete`)。
+    read_dir_fail_after: BTreeMap<FsPath, usize>,
     next_id: u128,
     seq: u32,
     chunk_size: usize,
@@ -111,6 +127,14 @@ struct State {
     swap_unsupported: bool,
     /// 他のプロセスが残したスワップ (テストが `add_swap_entry` で積む)。復旧の探索が返す。
     swap_entries: Vec<(eve_core::SwapEntry, Option<eve_core::SwapBody>)>,
+    /// `metadata` の `file_id_unique` (既定 `true`。`false` で FAT・`exFAT`・ネットワークの FS のふりをする、05 §5.4)。
+    file_id_unique: bool,
+    /// 偽の所有者 (09 §3.4 の `FakePathsOwner`): `read_checked` の判定で落とすディレクトリ・ファイルと、その理由。
+    /// 印の無いものは「自分の所有で他人が書けない、判定できる FS」として通す。
+    owner_verdicts: BTreeMap<FsPath, OwnerVerdict>,
+    /// 読んでいる間の書込 (`write_during_read`): 次にそのパスを読んだ (`open_read`・`read_checked`) 直後に、この内容に
+    /// 書き換える (読んだ側は書く前の内容を受け取り、読んだ後の `metadata` は新しい大きさと更新日時を返す)。
+    write_during_read: BTreeMap<FsPath, (FsPath, Vec<u8>)>,
 }
 
 /// メモリ上の `FileSystem` (偽 Port)。ファイル・ディレクトリ・シンボリックリンクを持ち、`fail_next` などで障害を注入できる。
@@ -131,6 +155,11 @@ impl MemFs {
             state: Mutex::new(State {
                 files: BTreeMap::new(),
                 dirs: BTreeSet::new(),
+                specials: BTreeSet::new(),
+                offline: BTreeSet::new(),
+                network_dirs: BTreeSet::new(),
+                unreadable: BTreeSet::new(),
+                read_dir_fail_after: BTreeMap::new(),
                 links: BTreeMap::new(),
                 next_id: 1,
                 seq: 0,
@@ -152,6 +181,9 @@ impl MemFs {
                 swap_writes: 0,
                 swap_unsupported: false,
                 swap_entries: Vec::new(),
+                file_id_unique: true,
+                owner_verdicts: BTreeMap::new(),
+                write_during_read: BTreeMap::new(),
             }),
         }
     }
@@ -177,6 +209,28 @@ impl MemFs {
         self.set_file(&FsPath::from(path), data);
     }
 
+    /// 次に `path` を読んだ直後に、内容を `data` に書き換える (遅い書き手・同期ソフトが、読んでいる間に書いた。読んだ側は
+    /// 書く前の内容を受け取る。07 §6 の RLD-3 の試験)。
+    pub fn write_during_read(&self, path: &str, data: &[u8]) {
+        self.write_other_during_read(path, path, data);
+    }
+
+    /// 次に `read` を読んだ直後に、ほかのファイル `write` を `data` にする (無ければ作る。読んでいる間に同じディレクトリに
+    /// ファイルが増えた・変わった。07 §6 の RLD-3 の試験)。
+    pub fn write_other_during_read(&self, read: &str, write: &str, data: &[u8]) {
+        self.st()
+            .write_during_read
+            .insert(FsPath::from(read), (FsPath::from(write), data.to_vec()));
+    }
+
+    /// 読んだ直後の書込 (`write_during_read`) があれば当てる。
+    fn apply_write_during_read(&self, s: &mut State, path: &FsPath) {
+        let Some((target, data)) = s.write_during_read.remove(path) else {
+            return;
+        };
+        self.put_file(s, &target, &data);
+    }
+
     /// ディレクトリを作る (祖先も作る)。
     pub fn add_dir(&self, path: &str) {
         let mut s = self.st();
@@ -194,9 +248,13 @@ impl MemFs {
     /// 外部からの変更: 内容と mtime を変える (`file_id` は保つ)。無ければ作る。
     pub fn set_file(&self, path: &FsPath, data: &[u8]) {
         let mut s = self.st();
-        let mtime = self.now_time(&mut s);
+        self.put_file(&mut s, path, data);
+    }
+
+    fn put_file(&self, s: &mut State, path: &FsPath, data: &[u8]) {
+        let mtime = self.now_time(s);
         if let Some(parent) = path.parent() {
-            Self::add_ancestors_and_self(&mut s, &parent);
+            Self::add_ancestors_and_self(s, &parent);
         }
         let (id, readonly, nlink) = match s.files.get(path) {
             Some(e) => (e.id, e.readonly, e.nlink),
@@ -358,11 +416,119 @@ impl MemFs {
         }
     }
 
-    /// シンボリックリンクを置く。開く・保存はリンク先を対象にする (リンク先が無ければダングリング)。
+    /// シンボリックリンクを置く。開く・保存はリンク先を対象にする (リンク先が無ければダングリング)。ディレクトリを指すリンクは、
+    /// `metadata` がディレクトリ (リンクの情報つき) を、`canonicalize` がリンク先を返す (`read_dir` は辿って列挙する)。
     pub fn add_link(&self, link: &str, target: &str) {
         self.st()
             .links
             .insert(FsPath::from(link), FsPath::from(target));
+    }
+
+    /// FIFO・ソケット・デバイスの代わりを置く (祖先のフォルダも作る)。`read_dir` は `EntryKind::Other` で返す。
+    pub fn add_special(&self, path: &str) {
+        let mut s = self.st();
+        let p = FsPath::from(path);
+        if let Some(parent) = p.parent() {
+            Self::add_ancestors_and_self(&mut s, &parent);
+        }
+        s.specials.insert(p);
+    }
+
+    /// `dir` の下のファイルを、ネットワークの FS (`FsKind::Network`) の上のものとして `metadata` に出す (監視しない FS の
+    /// 縮退の試験、03 §9.5.1 の WATCH-2)。
+    pub fn set_network_dir(&self, dir: &str) {
+        self.st().network_dirs.insert(FsPath::from(dir));
+    }
+
+    /// 呼び戻しの属性 (`OneDrive` のオンライン専用など) を付け外しする。`read_dir` の `offline` と、ファイルの `metadata` の
+    /// `offline` に出る。
+    pub fn set_offline(&self, path: &str, offline: bool) {
+        let mut s = self.st();
+        let p = FsPath::from(path);
+        if offline {
+            s.offline.insert(p);
+        } else {
+            s.offline.remove(&p);
+        }
+    }
+
+    /// 偽の所有者 (09 §3.4 の `FakePathsOwner`、07 §12.1): `path` (ディレクトリかファイル) を、`read_checked` の判定で
+    /// `verdict` の理由で落とす (`NotOwner`・`OthersCanWrite`・`Unknown`)。`None` で印を外す (通す)。
+    /// `read_checked` の `safe_dirs` の下 (リンクを辿った後のパスで比べる) では印を見ない。リンク・ディレクトリ・FIFO の
+    /// 代わりは印に依らず `NotRegular`。
+    pub fn set_owner_verdict(&self, path: &str, verdict: Option<OwnerVerdict>) {
+        let mut s = self.st();
+        let p = FsPath::from(path);
+        match verdict {
+            Some(v) => s.owner_verdicts.insert(p, v),
+            None => s.owner_verdicts.remove(&p),
+        };
+    }
+
+    /// ディレクトリを列挙できなくする (`read_dir` が `PermissionDenied`)。`false` で戻す。
+    pub fn set_unreadable(&self, dir: &str, unreadable: bool) {
+        let mut s = self.st();
+        let p = FsPath::from(dir);
+        if unreadable {
+            s.unreadable.insert(p);
+        } else {
+            s.unreadable.remove(&p);
+        }
+    }
+
+    /// `dir` の列挙を、`after` 個の項目を返した後に失敗させる (SMB の切断・NFS の `ESTALE` の再現。`read_dir` は
+    /// そこまでの項目で `incomplete` を返す)。項目が `after` 個以下なら失敗しない。`None` で戻す。
+    pub fn set_read_dir_fail_after(&self, dir: &str, after: Option<usize>) {
+        let mut s = self.st();
+        let p = FsPath::from(dir);
+        match after {
+            Some(n) => {
+                s.read_dir_fail_after.insert(p, n);
+            }
+            None => {
+                s.read_dir_fail_after.remove(&p);
+            }
+        }
+    }
+
+    /// ハードリンクを作る: `link` に `existing` と同じ `file_id` の項目を置き、両方の `nlink` を 1 つ増やす (同じファイルの
+    /// 判定の試験用。内容は作った時点の写しで、その後の書込は共有しない)。`existing` が無ければ何もしない。
+    pub fn add_hardlink(&self, link: &str, existing: &str) {
+        let mut s = self.st();
+        let Some(e) = s.files.get_mut(&FsPath::from(existing)) else {
+            return;
+        };
+        e.nlink += 1;
+        let copy = Entry {
+            data: e.data.clone(),
+            mtime: e.mtime,
+            readonly: e.readonly,
+            id: e.id,
+            nlink: e.nlink,
+            fake_len: e.fake_len,
+        };
+        let link = FsPath::from(link);
+        if let Some(parent) = link.parent() {
+            Self::add_ancestors_and_self(&mut s, &parent);
+        }
+        s.files.insert(link, copy);
+    }
+
+    /// ファイルの識別 (`FileId.index`。ボリュームは常に 1) を決める (識別の使い回しの試験用。無いパスは何もしない)。
+    pub fn set_file_id(&self, path: &str, index: u128) {
+        if let Some(e) = self.st().files.get_mut(&FsPath::from(path)) {
+            e.id = index;
+        }
+    }
+
+    /// ファイルの識別 (`FileId.index`)。無いパスは `None`。
+    pub fn file_id_of(&self, path: &str) -> Option<u128> {
+        self.st().files.get(&FsPath::from(path)).map(|e| e.id)
+    }
+
+    /// `metadata` が返す `file_id_unique` を決める (`false` で、`file_id` を同じファイルの判定に使えない FS のふりをする)。
+    pub fn set_file_id_unique(&self, unique: bool) {
+        self.st().file_id_unique = unique;
     }
 
     /// ハードリンク数を決める (`HardlinkPolicy` の試験用。無いパスは何もしない)。
@@ -458,6 +624,8 @@ fn meta_of(e: &Entry) -> FileMeta {
         link: None,
         fs_kind: FsKind::Local,
         owner_is_me: Some(true),
+        offline: false,
+        file_id_unique: true,
     }
 }
 
@@ -472,6 +640,8 @@ fn dir_meta() -> FileMeta {
         link: None,
         fs_kind: FsKind::Local,
         owner_is_me: Some(true),
+        offline: false,
+        file_id_unique: false,
     }
 }
 
@@ -679,10 +849,42 @@ impl FileSystem for MemFs {
         injected(&mut s, FsOp::Metadata)?;
         let path = &link_target(&s, path);
         if let Some(e) = s.files.get(path) {
-            return Ok(meta_of(e));
+            let network = s
+                .network_dirs
+                .iter()
+                .any(|d| path.as_path().starts_with(d.as_path()));
+            return Ok(FileMeta {
+                file_id_unique: s.file_id_unique,
+                offline: s.offline.contains(path),
+                fs_kind: if network {
+                    FsKind::Network
+                } else {
+                    FsKind::Local
+                },
+                ..meta_of(e)
+            });
         }
         if s.dirs.contains(path) {
             return Ok(dir_meta());
+        }
+        if s.specials.contains(path) {
+            return Ok(FileMeta {
+                kind: FileKind::Other,
+                ..dir_meta()
+            });
+        }
+        // ディレクトリを指すリンク (ワークスペースの走査の `follow_symlinks`、03 §12.7.2 の 4): 辿った先の種類とリンクの情報
+        if let Some(t) = s.links.get(path)
+            && s.dirs.contains(t)
+        {
+            return Ok(FileMeta {
+                link: Some(LinkInfo {
+                    kind: LinkKind::Symlink,
+                    target: Some(t.clone()),
+                    dangling: false,
+                }),
+                ..dir_meta()
+            });
         }
         Err(not_found(&s, path))
     }
@@ -705,11 +907,193 @@ impl FileSystem for MemFs {
             .collect())
     }
 
+    fn read_dir(&self, dir: &FsPath, max_entries: usize) -> Result<DirListing, FsError> {
+        let mut s = self.st();
+        injected(&mut s, FsOp::ReadDir)?;
+        // リンクは辿る (OS の列挙と同じ)。ダングリングなら NotFound + DanglingLink (02 §4.5 の read_dir の注)
+        let dir = match s.links.get(dir) {
+            Some(t)
+                if !dir_exists(&s, t) && !s.files.contains_key(t) && !s.specials.contains(t) =>
+            {
+                return Err(FsError::with_detail(
+                    FsErrorKind::NotFound,
+                    FsErrorDetail::DanglingLink { target: t.clone() },
+                ));
+            }
+            Some(t) => t.clone(),
+            None => dir.clone(),
+        };
+        // ディレクトリでない (ファイルを指すリンクを含む)
+        if s.files.contains_key(&dir) || s.specials.contains(&dir) {
+            return Err(FsError::new(FsErrorKind::InvalidPath));
+        }
+        // 無いディレクトリの NotFound は detail を付けない (親の有無を言わない)
+        if !dir_exists(&s, &dir) {
+            return Err(FsError::new(FsErrorKind::NotFound));
+        }
+        if s.unreadable.contains(&dir) {
+            return Err(FsError::new(FsErrorKind::PermissionDenied));
+        }
+        let name = |p: &FsPath| {
+            (p.as_path().parent() == Some(dir.as_path()))
+                .then(|| p.as_path().file_name().map(std::ffi::OsStr::to_os_string))
+                .flatten()
+        };
+        // 同じパスが複数の集合にあれば、後に入れたもの (リンク > その他 > ファイル > ディレクトリ) を採る
+        let mut found: BTreeMap<std::ffi::OsString, (EntryKind, Option<u64>)> = BTreeMap::new();
+        for p in &s.dirs {
+            if let Some(n) = name(p) {
+                found.insert(n, (EntryKind::Dir, None));
+            }
+        }
+        for (p, e) in &s.files {
+            if let Some(n) = name(p) {
+                found.insert(n, (EntryKind::File, Some(meta_of(e).len)));
+            }
+        }
+        for p in &s.specials {
+            if let Some(n) = name(p) {
+                found.insert(n, (EntryKind::Other, None));
+            }
+        }
+        for p in s.links.keys() {
+            if let Some(n) = name(p) {
+                found.insert(n, (EntryKind::Symlink, None));
+            }
+        }
+        // 名前の逆順に返す (OS の並びは決まらない。並べるのは呼ぶ側で、その試験が並びに頼らないように)
+        let all: Vec<_> = found.into_iter().rev().collect();
+        let fail_at = s
+            .read_dir_fail_after
+            .get(&dir)
+            .copied()
+            .filter(|&n| n < all.len());
+        let mut listing = DirListing::default();
+        for (i, (name, (kind, len))) in all.into_iter().enumerate() {
+            // 列挙そのものの途中の失敗 (実 FS と同じく、打ち切りより先に見る)
+            if Some(i) == fail_at {
+                listing.incomplete = true;
+                break;
+            }
+            if listing.entries.len() == max_entries {
+                listing.truncated = true;
+                break;
+            }
+            let offline = s.offline.contains(&dir.join(&name));
+            listing.entries.push(DirEntry {
+                name,
+                kind,
+                len,
+                offline,
+            });
+        }
+        Ok(listing)
+    }
+
+    fn read_checked(
+        &self,
+        dir: &FsPath,
+        name: &std::ffi::OsStr,
+        max_len: u64,
+        safe_dirs: &[FsPath],
+        links: DirLinks,
+    ) -> Result<CheckedRead, FsError> {
+        use std::path::Component;
+        let mut s = self.st();
+        injected(&mut s, FsOp::ReadChecked)?;
+        let invalid = || Err(FsError::new(FsErrorKind::InvalidPath));
+        // Windows で Win32 の正規化が落とす・別に読む形 (末尾の `.`・空白、`:`) は受け付けない (実 FS と同じ規則)
+        let bad_win =
+            |s: &str| cfg!(windows) && (s.ends_with('.') || s.ends_with(' ') || s.contains(':'));
+        // 1 つの名前だけ (Windows は `\` も区切り)
+        let bad = |c: char| c == '/' || c == '\0' || (cfg!(windows) && c == '\\');
+        match name.to_str() {
+            Some(n)
+                if !n.is_empty() && n != "." && n != ".." && !n.contains(bad) && !bad_win(n) => {}
+            _ => return invalid(),
+        }
+        let comps: Vec<Component<'_>> = dir.as_path().components().collect();
+        if comps.iter().any(|c| match c {
+            Component::ParentDir => true,
+            Component::Normal(n) => bad_win(&n.to_string_lossy()),
+            _ => false,
+        }) {
+            return invalid();
+        }
+        let rejected = |what, verdict| Ok(CheckedRead::Rejected { what, verdict });
+        let dir = match links {
+            // ディレクトリのリンクは辿る (1 段)
+            DirLinks::Follow => s.links.get(dir).cloned().unwrap_or_else(|| dir.clone()),
+            // 最後の `.eve` (大文字小文字を区別しない) から `dir` までの要素はリンクを辿らない
+            DirLinks::NoFollowFromEve => {
+                let is_eve = |c: &Component<'_>| {
+                    matches!(c, Component::Normal(n)
+                        if n.to_str().is_some_and(|n| n.eq_ignore_ascii_case(WORKSPACE_CONFIG_DIR)))
+                };
+                let Some(i) = comps.iter().rposition(is_eve) else {
+                    return invalid();
+                };
+                // `.eve` より上はリンクを辿る (1 段)
+                let base = FsPath::new(comps[..i].iter().collect::<std::path::PathBuf>());
+                let mut cur = s.links.get(&base).cloned().unwrap_or(base);
+                for c in &comps[i..] {
+                    cur = cur.join(c.as_os_str());
+                    if s.links.contains_key(&cur) {
+                        return rejected(CheckedObject::Dir, OwnerVerdict::NotRegular);
+                    }
+                }
+                cur
+            }
+        };
+        // 無い・ディレクトリでない (`.eve` がファイル) なら、その中のファイルは無い
+        if !dir_exists(&s, &dir) || s.files.contains_key(&dir) || s.specials.contains(&dir) {
+            return Ok(CheckedRead::Missing);
+        }
+        if s.unreadable.contains(&dir) {
+            return Err(FsError::new(FsErrorKind::PermissionDenied));
+        }
+        let path = dir.join(name);
+        let entry = s.files.get(&path);
+        let not_regular =
+            s.links.contains_key(&path) || s.dirs.contains(&path) || s.specials.contains(&path);
+        // 無ければディレクトリの判定に依らず Missing (診断を出さない)
+        if entry.is_none() && !not_regular {
+            return Ok(CheckedRead::Missing);
+        }
+        // 安全な場所の下か (リンクを辿った後のディレクトリで比べる。実 FS の最終のパスと同じ)。相対のパスと空のパスは
+        // 比べない (実 FS の `is_absolute` に当たる。MemFs のパスはどの OS でも `/` から始まる形なので `has_root` で見る)
+        let check = !safe_dirs.iter().any(|sd| {
+            let sd = sd.as_path();
+            sd.has_root() && dir.as_path().starts_with(sd)
+        });
+        if check && let Some(v) = s.owner_verdicts.get(&dir) {
+            return rejected(CheckedObject::Dir, v.clone());
+        }
+        let Some(e) = entry.filter(|_| !not_regular) else {
+            return rejected(CheckedObject::File, OwnerVerdict::NotRegular);
+        };
+        if check && let Some(v) = s.owner_verdicts.get(&path) {
+            return rejected(CheckedObject::File, v.clone());
+        }
+        if e.data.len() as u64 > max_len {
+            return Ok(CheckedRead::TooLarge);
+        }
+        let bytes = e.data.clone();
+        self.apply_write_during_read(&mut s, &path);
+        Ok(CheckedRead::Read { bytes })
+    }
+
     fn canonicalize(&self, path: &FsPath) -> Result<FsPath, FsError> {
         let mut s = self.st();
         injected(&mut s, FsOp::Canonicalize)?;
-        if s.files.contains_key(path) || s.dirs.contains(path) {
-            Ok(path.clone())
+        // シンボリックリンクは、リンク先が在ればリンク先にする (05 §3.3。ファイルを指すリンクも、ディレクトリを指すリンクも
+        // 辿る。ダングリングは `not_found` が詳細を付ける)。同じファイルの判定 (03 §12.7.6) とワークスペースの走査が使う
+        let target = match s.links.get(path) {
+            Some(t) if s.dirs.contains(t) => t.clone(),
+            _ => link_target(&s, path),
+        };
+        if s.files.contains_key(&target) || s.dirs.contains(&target) {
+            Ok(target)
         } else {
             Err(not_found(&s, path))
         }
@@ -720,17 +1104,20 @@ impl FileSystem for MemFs {
         injected(&mut s, FsOp::OpenRead)?;
         let path = &link_target(&s, path);
         match s.files.get(path) {
-            Some(e) => Ok(Box::new(MemReader {
-                data: e.data.clone(),
-                pos: 0,
-                chunk: s.chunk_size,
-                fail_after: s.read_fail_after,
-                delay: s.read_delay.clone(),
-            })),
-            None if s.dirs.contains(path) => Err(FsError::with_detail(
-                FsErrorKind::InvalidPath,
-                FsErrorDetail::NotAFile,
-            )),
+            Some(e) => {
+                let reader = MemReader {
+                    data: e.data.clone(),
+                    pos: 0,
+                    chunk: s.chunk_size,
+                    fail_after: s.read_fail_after,
+                    delay: s.read_delay.clone(),
+                };
+                self.apply_write_during_read(&mut s, path);
+                Ok(Box::new(reader))
+            }
+            None if s.dirs.contains(path) || s.specials.contains(path) => Err(
+                FsError::with_detail(FsErrorKind::InvalidPath, FsErrorDetail::NotAFile),
+            ),
             None => Err(not_found(&s, path)),
         }
     }
@@ -769,7 +1156,7 @@ impl FileSystem for MemFs {
         let current = existing
             .as_ref()
             .map(|e| FileStamp::from_meta(&meta_of(e), None));
-        let conflict = |current| FsError::new(FsErrorKind::Conflict { current });
+        let conflict = FsError::conflict;
         match (opts.expected, &current) {
             (Expect::Absent, Some(_)) => return Err(conflict(current)),
             (Expect::Stamp(_), None) => return Err(conflict(None)),
@@ -863,9 +1250,7 @@ impl FileSystem for MemFs {
         if let Expect::Stamp(want) = opts.expected
             && !stamp_matches(&want, &have)
         {
-            return Err(FsError::new(FsErrorKind::Conflict {
-                current: Some(have),
-            }));
+            return Err(FsError::conflict(Some(have)));
         }
         if existing.readonly {
             return Err(FsError::new(FsErrorKind::PermissionDenied));
@@ -1110,7 +1495,7 @@ mod tests {
         fs.set_file(&FsPath::from("/w/a.txt"), b"v2"); // 同じ長さでも mtime が変わる
         let e = save(&fs, "/w/a.txt", b"mine", Expect::Stamp(stamp)).unwrap_err();
         assert!(
-            matches!(e.kind, FsErrorKind::Conflict { current: Some(c) } if Some(c) == fs.stamp("/w/a.txt"))
+            matches!(e.kind, FsErrorKind::Conflict { current: Some(ref c) } if Some(**c) == fs.stamp("/w/a.txt"))
         );
         assert_eq!(fs.read("/w/a.txt").unwrap(), b"v2");
         assert!(

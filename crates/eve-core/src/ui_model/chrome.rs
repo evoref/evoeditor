@@ -21,7 +21,7 @@ const NORMAL_HINTS: [(&str, u8); 7] = [
     (ids::UI_PALETTE_OPEN, 5),
     (ids::FILE_SAVE, 4),
     (ids::SEARCH_OPEN, 3),
-    (ids::FILE_OPEN, 2),
+    (ids::WORKSPACE_OPEN_FILE, 2),
     (ids::EDIT_UNDO, 2),
     (ids::CURSOR_GOTO_LINE, 1),
 ];
@@ -49,7 +49,7 @@ fn render(state: &EditorState, key: &str, args: &[(&str, &str)]) -> String {
 }
 
 /// 行頭からの書記素数 + 1 (桁。書記素数、04 の `ui.column_unit = "grapheme"`)。長大行は列の索引の書記素の数 (03 §14.4)。
-fn grapheme_column(doc: &Document, head: ByteOff) -> usize {
+pub(crate) fn grapheme_column(doc: &Document, head: ByteOff) -> usize {
     let t = doc.text();
     let line = t.byte_to_line(head);
     let ls = t.line_to_byte(line);
@@ -58,6 +58,45 @@ fn grapheme_column(doc: &Document, head: ByteOff) -> usize {
     }
     let prefix = t.slice_to_string(ByteRange::new(ls, head));
     grapheme_indices(&prefix).len() + 1
+}
+
+/// 文書の名前・変更・読み取り専用の項目 (ステータスバーの左群の先頭 3 つ、04 §8.7)。ペインの見出しも同じ文言・優先度で
+/// 使う (03 §9.9 の PANE-10 (b))。名前 `name` は呼び側が決める (ステータスバーは `(n/total)` 付き、見出しは PANE-11 の区別)。
+pub(crate) fn document_items(state: &EditorState, doc: &Document, name: &str) -> Vec<StatusItem> {
+    use StatusAlign::Left;
+    let mut items = vec![item(
+        StatusKind::Path,
+        name,
+        None,
+        4,
+        Left,
+        CutPolicy::Middle,
+    )];
+    if doc.is_dirty() {
+        items.push(item(
+            StatusKind::Dirty,
+            "[+]",
+            None,
+            5,
+            Left,
+            CutPolicy::Never,
+        ));
+    }
+    if !doc.read_only.is_empty() {
+        let (long, short) = (
+            render(state, keys::STATUS_READ_ONLY_LONG, &[]),
+            render(state, keys::STATUS_READ_ONLY_SHORT, &[]),
+        );
+        items.push(item(
+            StatusKind::ReadOnly,
+            &long,
+            Some(&short),
+            5,
+            Left,
+            CutPolicy::Never,
+        ));
+    }
+    items
 }
 
 pub(crate) fn status_model(
@@ -84,31 +123,15 @@ pub(crate) fn status_model(
         Some((n, total)) => format!("{name} ({n}/{total})"),
         None => name,
     };
-    items.push(item(
-        StatusKind::Path,
-        &name,
-        None,
-        4,
-        Left,
-        CutPolicy::Middle,
-    ));
-    if doc.is_dirty() {
-        items.push(item(
-            StatusKind::Dirty,
-            "[+]",
-            None,
-            5,
-            Left,
-            CutPolicy::Never,
-        ));
-    }
-    if !doc.read_only.is_empty() {
+    items.extend(document_items(state, doc, &name));
+    // 長い行を含む文書: 折り返さずに表示する (NFR-106、03 §14.4 の「文言」、04 §8.7)
+    if doc.format.long_lines > 0 {
         let (long, short) = (
-            render(state, keys::STATUS_READ_ONLY_LONG, &[]),
-            render(state, keys::STATUS_READ_ONLY_SHORT, &[]),
+            render(state, keys::STATUS_DEGRADED_LONG_LINE_LONG, &[]),
+            render(state, keys::STATUS_DEGRADED_LONG_LINE_SHORT, &[]),
         );
         items.push(item(
-            StatusKind::ReadOnly,
+            StatusKind::Degraded,
             &long,
             Some(&short),
             5,
@@ -116,11 +139,14 @@ pub(crate) fn status_model(
             CutPolicy::Never,
         ));
     }
-    // 長い行を含む文書: 折り返さずに表示する (NFR-106、03 §14.4 の「文言」、04 §8.7)
-    if doc.format.long_lines > 0 {
+    // ペインの縮退表示: 端末が狭く、フォーカスのペインだけを出している間 (03 §9.9 の PANE-4 (b)、04 §8.7)。
+    // 長い行の項目の後ろに並べる
+    if let Some((index, total)) = state.collapsed_position() {
+        let (index, total) = (index.to_string(), total.to_string());
+        let a = [("index", index.as_str()), ("total", total.as_str())];
         let (long, short) = (
-            render(state, keys::STATUS_DEGRADED_LONG_LINE_LONG, &[]),
-            render(state, keys::STATUS_DEGRADED_LONG_LINE_SHORT, &[]),
+            render(state, keys::STATUS_DEGRADED_PANES_LONG, &a),
+            render(state, keys::STATUS_DEGRADED_PANES_SHORT, &a),
         );
         items.push(item(
             StatusKind::Degraded,
@@ -176,11 +202,18 @@ pub(crate) fn status_model(
             CutPolicy::Never,
         ));
     }
-    if state.is_saving(view.doc) {
-        let (long, short) = (
-            render(state, keys::STATUS_SAVING_LONG, &[]),
-            render(state, keys::STATUS_SAVING_SHORT, &[]),
-        );
+    // 保存中と同じ位置・同じ種類で、テキスト変換のジョブを待つ間は「変換中」(03 §15.8 の TXT-6。保存中なら保存中を出す)
+    let saving = state.is_saving(view.doc);
+    if saving || state.is_transforming(view.doc) {
+        let (long_key, short_key) = if saving {
+            (keys::STATUS_SAVING_LONG, keys::STATUS_SAVING_SHORT)
+        } else {
+            (
+                keys::STATUS_TRANSFORMING_LONG,
+                keys::STATUS_TRANSFORMING_SHORT,
+            )
+        };
+        let (long, short) = (render(state, long_key, &[]), render(state, short_key, &[]));
         items.push(item(
             StatusKind::Saving,
             &long,
@@ -190,12 +223,22 @@ pub(crate) fn status_model(
             CutPolicy::Never,
         ));
     }
-    // 外部変更: 確認で「無視」を選んだ文書は、ディスクの内容と違うことを保存か再読込まで示す (03 §9.5、04 §8.7)
-    if doc.external_seen.is_some() {
-        let (long, short) = (
-            render(state, keys::STATUS_EXTERNAL_CHANGE_LONG, &[]),
-            render(state, keys::STATUS_EXTERNAL_CHANGE_SHORT, &[]),
-        );
+    // 外部変更: 確認で「無視」を選んだ文書と、監視で外部の変更・削除が分かった文書は、ディスクの内容と違うことを保存か
+    // 再読込まで示す (03 §9.5、§9.5.1 の WATCH-9、04 §8.7)
+    let deleted = doc.external_pending == Some(crate::document::ExternalPending::Deleted);
+    if doc.external_seen.is_some() || doc.external_pending.is_some() {
+        let (long_key, short_key) = if deleted {
+            (
+                keys::STATUS_EXTERNAL_DELETED_LONG,
+                keys::STATUS_EXTERNAL_DELETED_SHORT,
+            )
+        } else {
+            (
+                keys::STATUS_EXTERNAL_CHANGE_LONG,
+                keys::STATUS_EXTERNAL_CHANGE_SHORT,
+            )
+        };
+        let (long, short) = (render(state, long_key, &[]), render(state, short_key, &[]));
         items.push(item(
             StatusKind::ExternalChange,
             &long,
@@ -222,7 +265,47 @@ pub(crate) fn status_model(
 
     // 右群: 選択・位置・文字コード・改行コード
     let r = view.selection.primary();
-    if !r.is_empty() {
+    if let Some(b) = state.box_status(view_id) {
+        // 矩形選択のモード: カーソルの数・選択情報の代わりに、矩形の大きさかモードを出す (03 §4.8 の BOX-7、04 §8.7。優先度 4)
+        let (long, short) = match b {
+            crate::view::box_select::BoxStatus::Rect { rows, cols } => {
+                let a = [("rows", rows.to_string()), ("cols", cols.to_string())];
+                let a: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
+                (
+                    render(state, keys::STATUS_BOX_LONG, &a),
+                    render(state, keys::STATUS_BOX_SHORT, &a),
+                )
+            }
+            crate::view::box_select::BoxStatus::Mode => (
+                render(state, keys::STATUS_BOX_MODE_LONG, &[]),
+                render(state, keys::STATUS_BOX_MODE_SHORT, &[]),
+            ),
+        };
+        items.push(item(
+            StatusKind::Selection,
+            &long,
+            Some(&short),
+            4,
+            Right,
+            CutPolicy::Never,
+        ));
+    } else if view.selection.len() >= 2 {
+        // 複数カーソル: 選択情報の代わりにカーソルの数を出す (03 §4.5.5、04 §8.7。優先度 4)
+        let count = [("count", view.selection.len().to_string())];
+        let count: Vec<(&str, &str)> = count.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (long, short) = (
+            render(state, keys::STATUS_CURSORS_LONG, &count),
+            render(state, keys::STATUS_CURSORS_SHORT, &count),
+        );
+        items.push(item(
+            StatusKind::Selection,
+            &long,
+            Some(&short),
+            4,
+            Right,
+            CutPolicy::Never,
+        ));
+    } else if !r.is_empty() {
         let t = doc.text();
         let n = t.byte_to_char(r.end()).0 - t.byte_to_char(r.start()).0;
         let text = render(state, keys::STATUS_SELECTION, &[("count", &n.to_string())]);
@@ -360,6 +443,8 @@ pub(crate) fn overlay_models(state: &EditorState) -> Vec<OverlayModel> {
         }
         Some(Overlay::Palette(p)) => vec![state.palette_model(p)],
         Some(Overlay::Help(h)) => vec![state.help_model(h)],
+        Some(Overlay::Finder(f)) => vec![state.finder_model(f)],
+        Some(Overlay::WorkspaceSearch(w)) => vec![state.ws_search_model(w)],
         Some(Overlay::Prompt(p)) => {
             let name = p.kind.name();
             let cells = cell_text(&p.text, CutPolicy::End).spans;

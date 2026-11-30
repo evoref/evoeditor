@@ -68,6 +68,7 @@ fn 閉じないパイプの間も_io_のジョブは進み_取消しで読んだ
         JobKind::Metadata {
             path: FsPath::from("/w/a.txt"),
             purpose: MetaPurpose::ExternalCheck,
+            known_ids: Vec::new(),
         },
     );
     let r = loop {
@@ -234,6 +235,7 @@ fn host_with_stdin(
         paths: paths.clone(),
     });
     let ports = eve_core::Ports {
+        watcher: None,
         fs,
         clock: Arc::new(clock),
         jobs: std::rc::Rc::clone(&jobs) as std::rc::Rc<dyn JobSpawner>,
@@ -245,7 +247,7 @@ fn host_with_stdin(
     host.start(
         &mut fe,
         &[eve_core::InitialFile {
-            target: eve_core::InitialTarget::Stdin { terminal: false },
+            target: eve_core::InitialTarget::Stdin(eve_core::StdinKind::Stream),
             line: None,
             col: None,
         }],

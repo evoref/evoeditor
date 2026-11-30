@@ -26,6 +26,15 @@ pub const LOCALE_CLI_SOURCE: &str = "--locale";
 /// 同上 (環境変数)。
 pub const LOCALE_ENV_SOURCE: &str = "EVE_LANG";
 
+/// 診断の要約の出し方 (07 §10.3 の段 6 の細目)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Delivery {
+    /// 表示中のメッセージを置き換える (起動時に同期で出す要約・利用者の操作の結果)。
+    Replace,
+    /// ジョブの結果で非同期に届く要約: 表示中のメッセージが警告・エラーなら置き換えず、履歴にだけ積む。
+    Background,
+}
+
 /// 型の語 (`ui.config.type.*`) のキー。toml の型名から。
 fn type_key(toml_type: &str) -> String {
     let t = match toml_type {
@@ -46,6 +55,17 @@ impl EditorState {
     /// 診断を 1 件または要約 1 件のメッセージ (`warn`) にして出す。0 件なら何もしない。
     /// 最初の Frame の後に呼ぶ (起動を妨げない、FR-703)。
     pub fn report_config(&mut self, file: &str, diagnostics: &[Diagnostic]) {
+        self.report_config_with(file, diagnostics, Delivery::Replace);
+    }
+
+    /// `report_config` と同じだが、要約の出し方を選ぶ (ワークスペース層の診断はジョブの結果で非同期に届くので
+    /// `Delivery::Background`、07 §12.5 の WSC-3)。
+    pub(crate) fn report_config_with(
+        &mut self,
+        file: &str,
+        diagnostics: &[Diagnostic],
+        delivery: Delivery,
+    ) {
         // 一覧 (`config.show_diagnostics`) に出す診断は、ファイルごとに最後に読んだときのものに置き換える
         self.ui.config_diagnostics.retain(|(f, _)| f != file);
         if !diagnostics.is_empty() {
@@ -53,12 +73,17 @@ impl EditorState {
                 .config_diagnostics
                 .push((file.to_owned(), diagnostics.to_vec()));
         }
-        self.show_config_problems(file, diagnostics);
+        // 設定の自動の読み直しでは、前と同じ診断の要約を出さない (07 §6 の RLD-3)
+        if let Some(delivery) = self.reload_delivery(file, diagnostics, delivery) {
+            self.show_config_problems(file, diagnostics, delivery);
+        }
     }
 
     /// `report_config` と同じだが、一覧のそのファイルの診断を置き換えずに足す (テーマが無い診断を、`theme.name` を
     /// 書いた設定ファイルの名前で出すとき。07 §8.7)。
     pub(crate) fn report_config_more(&mut self, file: &str, diagnostics: &[Diagnostic]) {
+        // ワークスペース層のファイルは、足した後の合計で 1 つのファイルの上限を掛ける (07 §4.3)
+        let workspace = self.settings.workspace_files.iter().any(|w| w == file);
         if !diagnostics.is_empty() {
             match self
                 .ui
@@ -66,14 +91,56 @@ impl EditorState {
                 .iter_mut()
                 .find(|(f, _)| f == file)
             {
-                Some((_, ds)) => ds.extend(diagnostics.iter().cloned()),
-                None => self
-                    .ui
-                    .config_diagnostics
-                    .push((file.to_owned(), diagnostics.to_vec())),
+                Some((_, ds)) => {
+                    ds.extend(diagnostics.iter().cloned());
+                    if workspace {
+                        eve_config::cap_diagnostics(ds);
+                    }
+                }
+                None => {
+                    let mut ds = diagnostics.to_vec();
+                    if workspace {
+                        eve_config::cap_diagnostics(&mut ds);
+                    }
+                    self.ui.config_diagnostics.push((file.to_owned(), ds));
+                }
             }
         }
-        self.show_config_problems(file, diagnostics);
+        // 要約も上限を掛けた後の列で作る。ワークスペース層のファイルの診断 (言語定義の読み直し・正規表現の組立ての結果) は
+        // ジョブの結果で非同期に届くので、表示中の警告・エラーを置き換えない (07 §12.5 の WSC-3)
+        let delivery = if workspace {
+            Delivery::Background
+        } else {
+            Delivery::Replace
+        };
+        // 設定の自動の読み直しでは、前と同じ診断の要約を出さない (07 §6 の RLD-3)
+        let Some(delivery) = self.reload_delivery(file, diagnostics, delivery) else {
+            return;
+        };
+        if workspace {
+            let mut shown = diagnostics.to_vec();
+            eve_config::cap_diagnostics(&mut shown);
+            self.show_config_problems(file, &shown, delivery);
+        } else {
+            self.show_config_problems(file, diagnostics, delivery);
+        }
+    }
+
+    /// 一覧 (`config.show_diagnostics`) のファイル `file` の診断を置き換えるだけで、要約は出さない (`.editorconfig` の同じ中身の
+    /// 診断を、開くたびに要約しない。07 §10.3 の EC-6)。
+    pub(crate) fn record_config_diagnostics(&mut self, file: &str, diagnostics: &[Diagnostic]) {
+        self.ui.config_diagnostics.retain(|(f, _)| f != file);
+        if !diagnostics.is_empty() {
+            self.ui
+                .config_diagnostics
+                .push((file.to_owned(), diagnostics.to_vec()));
+        }
+    }
+
+    /// 診断の要約 (1 件か「N 件の問題」) をメッセージ行に出す (一覧は触らない)。`.editorconfig` の要約はジョブの結果で
+    /// 非同期に届くので、表示中の警告・エラーを置き換えない (07 §10.3 の段 6 の細目)。
+    pub(crate) fn summarize_config_diagnostics(&mut self, file: &str, diagnostics: &[Diagnostic]) {
+        self.show_config_problems(file, diagnostics, Delivery::Background);
     }
 
     /// 一覧から、テーマが無い診断 (`DiagKind::ThemeNotFound`) を消す (テーマを読み直す前)。
@@ -85,7 +152,7 @@ impl EditorState {
     }
 
     /// 診断を 1 件または要約 1 件のメッセージにする (`report_config` の画面の側)。
-    fn show_config_problems(&mut self, file: &str, diagnostics: &[Diagnostic]) {
+    fn show_config_problems(&mut self, file: &str, diagnostics: &[Diagnostic], delivery: Delivery) {
         // 「このバージョンでは未対応」の情報診断は画面に出さず、件数にも数えない (07 §4.3)
         let shown: Vec<&Diagnostic> = diagnostics
             .iter()
@@ -103,11 +170,15 @@ impl EditorState {
         };
         // 言語ファイル・言語の選択の診断の要約も、補う言語の同梱の文言で出す (07 §17.4)
         let locale = self.uses_builtin_texts(file, first);
-        let show = |st: &mut EditorState, key: &str, args: &[(&str, &str)]| {
-            if locale {
-                st.show_builtin_message(MessageLevel::Warn, key, args);
-            } else {
-                st.show_message(MessageLevel::Warn, key, args);
+        let show = |st: &mut EditorState, key: &str, args: &[(&str, &str)]| match (locale, delivery)
+        {
+            (true, Delivery::Replace) => st.show_builtin_message(MessageLevel::Warn, key, args),
+            (false, Delivery::Replace) => st.show_message(MessageLevel::Warn, key, args),
+            (true, Delivery::Background) => {
+                st.show_builtin_background_message(MessageLevel::Warn, key, args);
+            }
+            (false, Delivery::Background) => {
+                st.show_background_message(MessageLevel::Warn, key, args);
             }
         };
         if shown.len() == 1 {
@@ -227,7 +298,7 @@ impl EditorState {
     }
 
     /// 診断の表示名から、開くファイルのパス。`--set` (コマンドラインの値) はファイルが無いので `None`。
-    fn config_diagnostic_path(&self, file: &str) -> Option<crate::FsPath> {
+    pub(crate) fn config_diagnostic_path(&self, file: &str) -> Option<crate::FsPath> {
         let src = self.config_sources();
         if let Some((_, p)) = src.files.iter().find(|(name, _)| name == file) {
             return Some(p.clone());
@@ -242,6 +313,20 @@ impl EditorState {
             return src
                 .locales
                 .filter(|_| eve_config::Locale::from_file_name(name).is_some())
+                .map(|dir| dir.join(name));
+        }
+        // ワークスペース層のファイル (`.eve/config.toml`・`.eve/keymap.toml`。表示名が絶対パス、07 §12.5) と `.editorconfig`
+        // (表示名が絶対パス、07 §10.3 の EC-6)
+        if self.settings.workspace_files.iter().any(|w| w == file)
+            || self.settings.editorconfig_reported.contains_key(file)
+        {
+            return Some(crate::FsPath::from(file));
+        }
+        // 言語定義のファイル (`languages/<file>.toml`、07 §9.6)。ファイルの多すぎる診断 (`languages/`) は開かない
+        if let Some(name) = file.strip_prefix(crate::io::languages::LANGUAGES_PREFIX) {
+            return src
+                .languages
+                .filter(|_| !name.is_empty())
                 .map(|dir| dir.join(name));
         }
         let theme = file.strip_prefix(THEME_PREFIX)?;
@@ -275,7 +360,12 @@ impl EditorState {
     }
 
     /// `path` を開いて (開いていれば切り替えて) 行・桁 (1 始まり) へ移る。読込中なら読み終わってから移る。
-    fn open_at(&mut self, path: &crate::FsPath, line: usize, col: usize) -> CommandResult {
+    pub(crate) fn open_at(
+        &mut self,
+        path: &crate::FsPath,
+        line: usize,
+        col: usize,
+    ) -> CommandResult {
         let find_doc = |st: &EditorState| {
             st.docs
                 .documents
@@ -283,6 +373,8 @@ impl EditorState {
                 .find(|(_, d)| d.path.as_ref() == Some(path))
                 .map(|(id, d)| (*id, d.load_state == crate::document::LoadState::Ready))
         };
+        // 移動の前の位置 (03 §5.9 の JMP-1 (c) と同じジャンプ。別の文書なら切り替えでも同じ位置を記録し、同じ行は重ねない)
+        let mark = self.focused_view().and_then(|v| self.jump_mark(v));
         let res = match find_doc(self) {
             Some((id, _)) => {
                 self.activate_document(id);
@@ -294,6 +386,7 @@ impl EditorState {
             Some((id, true)) if self.active_document() == Some(id) => {
                 if let Some(view) = self.focused_view() {
                     self.jump_to_line_col(view, id, line, col);
+                    self.commit_jump(mark);
                 }
             }
             Some((id, _)) => {
@@ -407,15 +500,17 @@ pub fn diagnostic_texts(cat: &eve_config::Catalog, d: &Diagnostic) -> (String, S
     let default = default_display(&d.key);
     let word = |key: &str, args: &[(&str, &str)]| cat.render(key, args, &|_| None);
     let mut args: Vec<(&str, String)> = vec![("item", clean(&d.key)), ("value", clean(&d.value))];
+    // 文言のキーの群 (`msg.config.*`。言語定義の誤りは `msg.language.*`、07 §9.6)
+    let mut group = "config";
     let kind = match &d.kind {
         // 「このバージョンでは未対応」は情報の 1 文だけ (`info.config.unsupported`、07 §4.3。対処は無い)
         DiagKind::Unsupported => {
             let item = clean(&d.key);
-            return (
-                word(keys::INFO_CONFIG_UNSUPPORTED, &[("item", &item)]),
-                String::new(),
-            );
+            let text = word(keys::INFO_CONFIG_UNSUPPORTED, &[("item", &item)]);
+            return (with_condition(cat, text, d), String::new());
         }
+        // 公開しない、常に有効の機能のキー (`editor.multi_cursor`、07 §5.1)。本文と対処の 2 文
+        DiagKind::MultiCursorAlways => "multi_cursor_always",
         DiagKind::Syntax { message } => {
             args.push(("reason", clean(message)));
             "syntax"
@@ -446,7 +541,12 @@ pub fn diagnostic_texts(cat: &eve_config::Catalog, d: &Diagnostic) -> (String, S
         DiagKind::OutOfRange { min, max } => {
             args.push(("range", format!("{min}〜{max}")));
             args.push(("default", default.to_owned()));
-            "out_of_range"
+            // 既定値を持たない項目 (言語定義の `indent.width` など) は、既定値の文の無い文言にする
+            if default.is_empty() {
+                "out_of_range_no_default"
+            } else {
+                "out_of_range"
+            }
         }
         DiagKind::Keymap(p) => {
             use eve_config::KeymapProblem as P;
@@ -459,6 +559,12 @@ pub fn diagnostic_texts(cat: &eve_config::Catalog, d: &Diagnostic) -> (String, S
                 P::PrintableKey => "keymap_printable_key",
                 P::ChordPrefix => "keymap_chord_prefix",
                 P::EscapeKey => "keymap_escape_key",
+                P::UserChordPrefix => "keymap_user_chord_prefix",
+                P::ChordShadowsDefault => "keymap_chord_shadows_default",
+                P::DuplicateKey => "keymap_duplicate_key",
+                P::BadArgs => "keymap_bad_args",
+                P::ChordPrefixPartly => "keymap_chord_prefix_partly",
+                P::ChordShadowsDefaultPartly => "keymap_chord_shadows_default_partly",
             }
         }
         DiagKind::ThemeNotFound { candidates } => {
@@ -501,13 +607,125 @@ pub fn diagnostic_texts(cat: &eve_config::Catalog, d: &Diagnostic) -> (String, S
                 "invalid_value"
             }
         }
+        // 条件付きセクションの誤り (07 §3.4 の COND-5 / COND-6)。未知の名前は、近い名前があれば対処に出す
+        DiagKind::Condition(p) => {
+            if let eve_config::ConditionProblem::Unknown {
+                suggestion: Some(s),
+            } = p
+            {
+                args.push(("suggestion", (*s).to_owned()));
+            }
+            p.message_name()
+        }
+        // 言語定義の誤り (07 §9.6。`msg.language.*`)
+        DiagKind::Language(p) => {
+            use eve_config::LanguageProblem as L;
+            match p {
+                L::Ambiguous { first, second } => {
+                    args.push(("file", clean(&d.value)));
+                    args.push(("first", clean(first)));
+                    args.push(("second", clean(second)));
+                }
+                L::BadFirstLine { reason } => args.push(("reason", clean(reason))),
+                L::TooManyFiles | L::TooManyDefinitions => args.push(("count", clean(&d.value))),
+                L::DirUnreadable => args.push(("reason", clean(&d.value))),
+                _ => {}
+            }
+            group = "language";
+            p.message_name()
+        }
+        // 1 つのファイルの診断の上限を超えた分 (07 §4.3)
+        DiagKind::More { count } => {
+            args.push(("count", count.to_string()));
+            "more"
+        }
+        // 配列の要素の誤り (07 §5.9)。広すぎる安全な場所は使うので、別の文言 (07 §12.1 の OWN-5)
+        DiagKind::ListItem(p) => {
+            if *p == eve_config::ListItemProblem::TooBroad {
+                "broad_safe_directory"
+            } else {
+                args.push((
+                    "reason",
+                    word(&format!("ui.config.item_reason.{}", p.reason_name()), &[]),
+                ));
+                "invalid_item"
+            }
+        }
+        // ワークスペース層の診断 (`msg.workspace.*`、07 §12.5 の WSC-4・§7.4 の WKEY-2・§12.1 の OWN-7)。パスは切らずに
+        // 制御文字などだけを直す (場所を示すため)
+        DiagKind::Workspace(p) => {
+            use eve_config::WorkspaceProblem as W;
+            let path = eve_config::escape_untrusted(&d.value);
+            match p {
+                W::Pending => args.push(("class", word("ui.workspace.class.semi_safe", &[]))),
+                W::KeyRejected(r) => {
+                    args.push(("key", clean(&d.key)));
+                    args.push((
+                        "reason",
+                        word(&format!("ui.workspace.key_reason.{}", r.reason_name()), &[]),
+                    ));
+                }
+                W::TooManyKeys => args.push(("count", clean(&d.value))),
+                W::NotOwned { owner } => {
+                    args.push(("path", path));
+                    args.push(("owner", clean(owner)));
+                }
+                W::OthersCanWrite { who } => {
+                    args.push(("path", path));
+                    args.push(("who", clean(who)));
+                }
+                W::OwnerUnknown { fs } => {
+                    args.push(("path", path));
+                    args.push(("fs", clean(fs)));
+                }
+                W::OpenedElsewhere | W::NotRegular | W::TooLarge => args.push(("path", path)),
+                W::PendingUnsafe | W::Ignored | W::NoEffect => {}
+            }
+            group = "workspace";
+            p.message_name()
+        }
+        // `.editorconfig` の診断 (`msg.editorconfig.*`、07 §10.1 / §10.3 の EC-6)。パスは切らずに制御文字などだけを直す
+        DiagKind::EditorConfig(p) => {
+            use eve_config::EditorConfigProblem as E;
+            match p {
+                E::InvalidValue { allowed } => {
+                    args.push(("allowed", clean(&allowed.join(", "))));
+                }
+                E::NotRead(reason) => {
+                    args.push(("path", eve_config::escape_untrusted(&d.value)));
+                    args.push((
+                        "reason",
+                        word(
+                            &format!("ui.editorconfig.reason.{}", reason.reason_name()),
+                            &[],
+                        ),
+                    ));
+                }
+                E::CharsetUnmapped | E::BadGlob(_) => {}
+            }
+            group = "editorconfig";
+            p.message_name()
+        }
     };
     let refs: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let key = |part: &str| format!("msg.config.{kind}.{part}");
+    let key = |part: &str| format!("msg.{group}.{kind}.{part}");
+    let text = cat.render(&key("text"), &refs, &|_| None);
     (
-        cat.render(&key("text"), &refs, &|_| None),
+        with_condition(cat, text, d),
         cat.render(&key("hint"), &refs, &|_| None),
     )
+}
+
+/// 条件付きセクションの中の診断の本文に、そのセクションの条件を添える (`{本文} [os.linux]`。07 §3.4 の COND-4)。
+fn with_condition(cat: &eve_config::Catalog, text: String, d: &Diagnostic) -> String {
+    match d.condition {
+        Some(c) => cat.render(
+            keys::UI_CONFIG_ORIGIN_CONDITION,
+            &[("origin", &text), ("condition", c.name())],
+            &|_| None,
+        ),
+        None => text,
+    }
 }
 
 /// 言語ファイルの診断 (`msg.config.locale_*`) の引数。理由の語は `cat` で解決する。
@@ -600,6 +818,7 @@ pub fn diagnostic_texts_long(cat: &eve_config::Catalog, d: &Diagnostic) -> (Stri
 pub fn diagnostic_kind(d: &Diagnostic) -> &'static str {
     match &d.kind {
         DiagKind::Unsupported => "unsupported",
+        DiagKind::MultiCursorAlways => "multi_cursor_always",
         DiagKind::Syntax { .. } | DiagKind::Structure(_) => "syntax",
         DiagKind::UnknownKey { .. } => "unknown_key",
         DiagKind::TypeMismatch { .. } => "type_mismatch",
@@ -608,6 +827,13 @@ pub fn diagnostic_kind(d: &Diagnostic) -> &'static str {
         DiagKind::Keymap(_) => "keymap",
         DiagKind::ThemeNotFound { .. } => "theme_not_found",
         DiagKind::Locale(p) => p.message_name(),
+        DiagKind::Condition(p) => p.message_name(),
+        DiagKind::Language(p) => p.message_name(),
+        DiagKind::ListItem(eve_config::ListItemProblem::TooBroad) => "broad_safe_directory",
+        DiagKind::ListItem(_) => "invalid_item",
+        DiagKind::Workspace(p) => p.message_name(),
+        DiagKind::EditorConfig(p) => p.message_name(),
+        DiagKind::More { .. } => "more",
     }
 }
 
@@ -616,7 +842,8 @@ pub fn problem_count(diags: &[&Diagnostic]) -> usize {
     diags
         .iter()
         .map(|d| match &d.kind {
-            DiagKind::Locale(eve_config::LocaleProblem::More { count }) => *count,
+            DiagKind::Locale(eve_config::LocaleProblem::More { count })
+            | DiagKind::More { count } => *count,
             _ => 1,
         })
         .sum()
@@ -672,6 +899,7 @@ mod tests {
                 value: String::new(),
                 line: 1,
                 column: 5,
+                condition: None,
             };
             assert_eq!(super::diagnostic_kind(&d), "syntax");
             let (text, hint) = diagnostic_texts(Catalog::builtin_ja(), &d);
@@ -695,6 +923,7 @@ mod tests {
             value: String::new(),
             line: 1,
             column: 2,
+            condition: None,
         };
         for cat in [Catalog::builtin_ja(), Catalog::builtin_en()] {
             let (text, hint) = diagnostic_texts(cat, &d);
@@ -713,6 +942,7 @@ mod tests {
             value: "high-contrast".to_owned(),
             line: 3,
             column: 1,
+            condition: None,
         };
         let with = d(vec!["high-contrast-dark", "high-contrast-light"]);
         let (text, hint) = diagnostic_texts(Catalog::builtin_ja(), &with);
@@ -749,6 +979,7 @@ mod tests {
             value: "nope".to_owned(),
             line: 1,
             column: 1,
+            condition: None,
         };
         let cases = [
             d(
@@ -796,6 +1027,7 @@ mod tests {
             value: format!("\u{202e}{}", "v".repeat(100)),
             line: 1,
             column: 1,
+            condition: None,
         };
         for cat in [Catalog::builtin_ja(), Catalog::builtin_en()] {
             let (text, hint) = diagnostic_texts(cat, &d);
@@ -819,6 +1051,7 @@ mod tests {
             value: String::new(),
             line: 0,
             column: 0,
+            condition: None,
         };
         let (text, _) = diagnostic_texts(Catalog::builtin_ja(), &s);
         assert!(text.ends_with("bad<U+000A>line<U+009B>"), "{text}");
@@ -830,6 +1063,7 @@ mod tests {
             value: String::new(),
             line: 1,
             column: 1,
+            condition: None,
         };
         let (text, _) = diagnostic_texts(Catalog::builtin_en(), &u);
         assert!(text.starts_with("ai<U+0007> "), "{text}");
@@ -925,6 +1159,7 @@ mod tests {
                 value: "zz".to_owned(),
                 line: 2,
                 column: 1,
+                condition: None,
             };
             for cat in [Catalog::builtin_ja(), Catalog::builtin_en()] {
                 let (text, hint) = diagnostic_texts(cat, &d);
@@ -960,6 +1195,7 @@ mod tests {
                 value: String::new(),
                 line: 0,
                 column: 0,
+                condition: None,
             };
             diagnostic_texts(Catalog::builtin_ja(), &d).0
         };
@@ -1002,6 +1238,7 @@ mod tests {
             value: String::new(),
             line: 1,
             column: 1,
+            condition: None,
         };
         let (text, hint) = diagnostic_texts(Catalog::builtin_ja(), &d);
         assert!(
@@ -1102,6 +1339,7 @@ mod tests {
                     value: "zz".to_owned(),
                     line: 123,
                     column: 1,
+                    condition: None,
                 };
                 let (_, hint) = diagnostic_texts(cat, &d);
                 assert!(
@@ -1131,6 +1369,7 @@ mod tests {
             value: "fr".to_owned(),
             line: 0,
             column: 0,
+            condition: None,
         };
         let (_, short) = diagnostic_texts(Catalog::builtin_ja(), &d);
         assert!(!short.contains("/home/u"), "{short}");

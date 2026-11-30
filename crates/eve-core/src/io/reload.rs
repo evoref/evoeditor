@@ -5,37 +5,78 @@ use eve_view::{DocumentId, MessageLevel, ViewId};
 use crate::document::Document;
 use crate::io::fspath::FsPath;
 use crate::io::io_jobs::OpenOptions;
-use crate::jobs::{JobError, JobKind, JobResult};
+use crate::jobs::{JobKind, JobResult};
 use crate::ui_model::keys;
 use eve_encoding::Encoding;
 
-use super::file::*;
+use super::error_keys::{open_failure, reason_label};
 use super::open::*;
 use super::pending::*;
 use crate::command::{CommandResult, RejectReason};
 use crate::editor::state::EditorState;
 
-/// 旧本文の位置 `head` の行:桁 (書記素) を、新本文の同じ行:桁へ写す (03 §9.5)。
-/// 新本文の行が足りなければ最後の行、桁が足りなければ行末にする。
-fn same_line_col(
-    old: &eve_text::Text,
-    new: &eve_text::Text,
-    head: eve_text::ByteOff,
-) -> eve_text::ByteOff {
-    use eve_text::{ByteOff, TextRead, next_grapheme_boundary};
-    let head = ByteOff(head.0.min(old.len_bytes()));
-    let line = old.byte_to_line(head);
-    let (mut p, mut col) = (old.line_to_byte(line), 1);
-    while p < head {
-        let n = next_grapheme_boundary(old, p);
-        if n == p {
-            break;
-        }
-        p = n;
-        col += 1;
-    }
+/// 旧本文の位置の並び `heads` (昇順) の行:桁 (書記素) を、新本文の同じ行:桁へ写す (03 §9.5、§4.5.2)。
+/// 新本文の行が足りなければ最後の行、桁が足りなければ行末にする。結果は `heads` と同じ順。
+///
+/// 書記素は、旧本文では行ごとに行頭から 1 回だけ、新本文では行ごとに桁の昇順に 1 回だけ数える (同じ行の複数のカーソルを
+/// 行頭から数え直さない。数える回数は「行の長さ + カーソルの数」で、カーソルの数 × 行の長さにならない)。`next` は
+/// 次の書記素の境界 (試験が数える回数を確かめるために渡す)。
+pub(crate) fn same_line_cols(
+    old: &dyn eve_text::TextRead,
+    new: &dyn eve_text::TextRead,
+    heads: &[eve_text::ByteOff],
+    mut next: impl FnMut(&dyn eve_text::TextRead, eve_text::ByteOff) -> eve_text::ByteOff,
+) -> Vec<eve_text::ByteOff> {
+    use eve_text::{ByteOff, LineIdx};
+    // 旧本文: (行, 桁)。同じ行の続きは、直前のカーソルの位置から数え続ける
+    let mut at: Option<(usize, ByteOff, usize)> = None;
+    let targets: Vec<(usize, usize)> = heads
+        .iter()
+        .map(|&h| {
+            let h = ByteOff(h.0.min(old.len_bytes()));
+            let line = old.byte_to_line(h).0;
+            let (mut p, mut col) = match at {
+                Some((l, p, c)) if l == line && p <= h => (p, c),
+                _ => (old.line_to_byte(LineIdx(line)), 1),
+            };
+            while p < h {
+                let n = next(old, p);
+                if n == p {
+                    break;
+                }
+                p = n;
+                col += 1;
+            }
+            at = Some((line, p, col));
+            (line, col)
+        })
+        .collect();
+    // 新本文: 行と桁の昇順に並べ、同じ行は直前の位置から数え続ける (最後の行に丸めた行は桁が昇順とは限らないので並べ直す)
     let last = new.len_lines().saturating_sub(1);
-    crate::view::motion::line_col_byte(new, line.0.min(last), col)
+    let mut order: Vec<usize> = (0..targets.len()).collect();
+    order.sort_by_key(|&i| (targets[i].0.min(last), targets[i].1));
+    let mut out = vec![ByteOff(0); targets.len()];
+    let mut at: Option<(usize, ByteOff, usize)> = None;
+    for i in order {
+        let (line, col) = (targets[i].0.min(last), targets[i].1);
+        let le = new.line_end_byte(LineIdx(line));
+        let (mut p, mut c) = match at {
+            Some((l, p, c)) if l == line => (p, c),
+            _ => (new.line_to_byte(LineIdx(line)), 1),
+        };
+        while c < col {
+            let n = next(new, p);
+            if n > le || n == p {
+                p = le;
+                break;
+            }
+            p = n;
+            c += 1;
+        }
+        at = Some((line, p, c));
+        out[i] = p.min(le);
+    }
+    out
 }
 
 impl EditorState {
@@ -107,6 +148,11 @@ impl EditorState {
             }
         }
         let confirmed_large = pending.contains(crate::document::ReadOnlyReason::LargeFileViewer);
+        // 待っているテキスト変換は取り消す (読み直した本文を変換しない、03 §15.8 の TXT-6)
+        self.cancel_text_transform_for_reload(doc_id);
+        let Some(doc) = self.docs.documents.get_mut(&doc_id) else {
+            return CommandResult::Rejected(RejectReason::NoTarget);
+        };
         let forced = Some(enc.unwrap_or(doc.format.encoding));
         doc.load_state = crate::document::LoadState::Loading;
         let opts = OpenOptions {
@@ -128,6 +174,7 @@ impl EditorState {
             JobKind::Open {
                 path: path.clone(),
                 opts,
+                known_ids: Vec::new(),
             },
         );
         self.io.pending.insert(
@@ -146,6 +193,7 @@ impl EditorState {
 
     /// 再読込の適用 (03 §9.5 手順 5): 新しい内容を全置換の `Origin::Reload` の Transaction として適用する。
     /// 書式と読み取り専用の理由は本文と一緒に差し替え、前後の値を Undo ノードに持たせる (Undo で一緒に戻る)。
+    /// `watch` はファイル監視からの再読込 (完了の知らせを `info.external.reloaded` にする、03 §9.5.1 の WATCH-6)。
     #[allow(clippy::too_many_arguments)] // 読込の結果 (JobResult::Complete) をそのまま受ける
     pub(crate) fn apply_reload(
         &mut self,
@@ -158,6 +206,7 @@ impl EditorState {
         stamp: crate::io::fs::FileStamp,
         detected: crate::document::ReadOnlyReasons,
         read_only_requested: bool,
+        watch: bool,
     ) {
         use crate::document::{FormatChange, FormatState, Origin, Transaction};
         use eve_text::{ByteOff, ChangeSet, InsertText, Op, Selection, TextRead};
@@ -201,10 +250,22 @@ impl EditorState {
             Op::Insert(InsertText::Rope(text.snapshot())),
         ]);
         // カーソルは同じ行:桁 (書記素) を目安にし (行・桁が足りなければ最後の行・行末に丸める)、Undo では元の Selection に戻す
+        // 複数カーソルは各 Range の head に同じ写像を当てた空のカーソルにし (選択は解く。Range が 1 つのときと同じ)、
+        // 正規化で併合する (03 §4.5.2 の「写像して保つ」)
         let before_sel = self.docs.views.get(&view).map(|v| v.selection.clone());
-        let head = before_sel.as_ref().map_or(0, |s| s.primary().head.0);
-        let after_sel =
-            Selection::point(same_line_col(old.text(), &text, ByteOff(head))).normalized(&text);
+        let heads: Vec<ByteOff> = before_sel
+            .as_ref()
+            .map_or_else(|| vec![ByteOff(0)], |s| s.iter().map(|r| r.head).collect());
+        let mapped = same_line_cols(old.text(), &text, &heads, |t, p| {
+            eve_text::next_grapheme_boundary(t, p)
+        });
+        let primary = before_sel.as_ref().map_or(0, Selection::primary_index);
+        let after_sel = Selection::new(
+            mapped.into_iter().map(eve_text::Range::point).collect(),
+            primary,
+        )
+        .unwrap_or_else(|| Selection::point(ByteOff(0)))
+        .normalized(&text);
         let tx = Transaction::new(cs, Origin::Reload, self.now)
             .with_selections(before_sel, Some(after_sel))
             .with_view(view)
@@ -231,10 +292,20 @@ impl EditorState {
             .is_some_and(|d| !d.read_only.is_empty());
         let key = if read_only {
             keys::INFO_RELOAD_DONE_READ_ONLY
+        } else if watch {
+            keys::INFO_EXTERNAL_RELOADED
         } else {
             keys::INFO_RELOAD_DONE
         };
-        self.show_message(MessageLevel::Info, key, &[("path", &path.display())]);
+        let name = path.file_name().unwrap_or_default();
+        let args = [("path", path.display()), ("name", name)];
+        let args: Vec<(&str, &str)> = args.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        if watch {
+            // 監視の読み直しの知らせは、表示中の警告・エラーを置き換えない (03 §9.5.1 の WATCH-7)
+            self.show_watch_message(key, &args);
+        } else {
+            self.show_message(MessageLevel::Info, key, &args);
+        }
     }
 
     /// 開き直しの取消し・失敗: 旧本文・書式・履歴をそのまま保って `Ready` に戻す。
@@ -243,6 +314,9 @@ impl EditorState {
             d.load_state = crate::document::LoadState::Ready;
         }
         self.mark_dirty_render();
+        // 横断検索の結果から、この文書へ移ろうとしていた: 旧本文に戻って `Ready` になったので移る (03 §12.7.5 の段 7 の
+        // 細目 (11)。監視の読み直しの取消し・開く前の確認の中止など、旧本文に戻すどの経路でも残さない)
+        self.finish_ws_jump(doc);
     }
 
     pub(crate) fn finish_reopen(
@@ -254,11 +328,17 @@ impl EditorState {
         kind: OpenKind,
         r: JobResult,
     ) {
+        if kind == OpenKind::WatchReload {
+            self.finish_watch_reload(doc_id, view, path, r);
+            self.finish_ws_jump(doc_id);
+            return;
+        }
         match r {
             JobResult::Complete {
                 text,
                 format,
                 preserved,
+                meta,
                 stamp,
                 changed_during_load,
                 detected,
@@ -274,7 +354,11 @@ impl EditorState {
                     stamp,
                     detected,
                     opts.read_only_requested,
+                    false,
                 );
+                // 再読込した: 監視があることを確かめる (03 §9.5.1 の WATCH-1)
+                self.watch_note_fs(doc_id, meta.fs_kind);
+                self.watch_sync_doc(doc_id);
                 if changed_during_load {
                     self.message(
                         MessageLevel::Warn,
@@ -287,6 +371,7 @@ impl EditorState {
                 text,
                 format,
                 preserved,
+                meta,
                 stamp,
                 changed_during_load,
                 detected,
@@ -299,15 +384,19 @@ impl EditorState {
                 d.path = Some(path.clone());
                 d.disk_stamp = Some(stamp);
                 d.read_only = detected;
+                // ジャンプ履歴の項目は、差し替えの前に旧本文の行:桁から新本文の同じ行:桁へ写す (03 §5.9 の JMP-4、§9.5)
+                if let Some(old) = self.docs.documents.get(&doc_id).map(Document::snapshot) {
+                    self.remap_jumps_line_col_to(doc_id, &old, d.text());
+                }
                 // 本文・書式・理由を一括で差し替え、履歴は新しい根 (保存点 = 根)。開き直しは Undo できない (03 §8.8)
                 self.put_document(doc_id, d);
-                if let Some(v) = self.docs.views.get_mut(&view) {
-                    v.selection = eve_text::Selection::point(eve_text::ByteOff(0));
-                    v.scroll = Default::default();
-                    v.goal_dcol = None;
-                }
+                // 文書の全 View (全ペイン・ペインに属さない View) を先頭に戻す。開き直しを実行したペインの View だけを戻すと、
+                // ほかのペインの View が古い本文の位置を指したままになる (03 §9.9 の PANE-8 (e))
+                self.reset_views_of(doc_id);
                 self.mark_snapshot_update(doc_id);
                 self.mark_dirty_render();
+                self.watch_note_fs(doc_id, meta.fs_kind);
+                self.watch_sync_doc(doc_id);
                 if changed_during_load {
                     self.message(
                         MessageLevel::Warn,
@@ -337,14 +426,7 @@ impl EditorState {
             JobResult::Failed { err, .. } => {
                 self.reopen_restore(doc_id);
                 let reason = reason_label(&err);
-                let (level, key) = match err {
-                    JobError::Cancelled => (MessageLevel::Info, keys::INFO_OPEN_CANCELLED),
-                    JobError::Fs(e) => (MessageLevel::Error, open_error_key(&e)),
-                    JobError::OutOfMemory { .. } => {
-                        (MessageLevel::Error, keys::MSG_OPEN_OUT_OF_MEMORY)
-                    }
-                    _ => (MessageLevel::Error, keys::MSG_OPEN_FAILED),
-                };
+                let (level, key) = open_failure(&err);
                 self.show_message(
                     level,
                     key,
@@ -366,5 +448,71 @@ impl EditorState {
                 );
             }
         }
+        // 横断検索の結果から、再読込・開き直しの間の文書へ移ろうとしていた: 読み終えて (失敗で旧本文に戻った場合も) `Ready`
+        // になったら移る (03 §12.7.5 の段 7 の細目 (11))。確認を待つ間 (`NeedsConfirm`) は持ち越す
+        self.finish_ws_jump(doc_id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::same_line_cols;
+    use eve_text::{ByteOff, Text, TextRead, next_grapheme_boundary};
+
+    /// 1 つずつ行頭から数える素朴な写し (参照)。
+    fn naive(old: &Text, new: &Text, head: ByteOff) -> ByteOff {
+        let head = ByteOff(head.0.min(old.len_bytes()));
+        let line = old.byte_to_line(head);
+        let (mut p, mut col) = (old.line_to_byte(line), 1);
+        while p < head {
+            p = next_grapheme_boundary(old, p);
+            col += 1;
+        }
+        let last = new.len_lines().saturating_sub(1);
+        crate::view::motion::line_col_byte(new, line.0.min(last), col)
+    }
+
+    #[test]
+    fn 各カーソルを同じ行と桁に写し_行と桁が足りなければ丸める() {
+        // (旧本文, 新本文): 行が減る・増える、新本文の CRLF と空の行、結合文字 (書記素の途中の head を含む)
+        let cases = [
+            ("abc\nde\u{301}f\r\nghij\nklmno", "ABCDE\nx\nYZ"),
+            ("ab\ncd", "AB\nCD\nEF\nGH"),
+            ("abc\n\nde\nf", "\r\n\r\nX"),
+            ("e\u{301}e\u{301}x\r\ny", "e\u{301}Z\r\n\r\n"),
+            ("", "abc"),
+        ];
+        for (old, new) in cases {
+            let (old, new) = (Text::from(old), Text::from(new));
+            // char の境界のすべての位置 (結合文字の前の位置 = 書記素の途中を含む)。文書の外の位置も 1 つ
+            let mut heads: Vec<ByteOff> = (0..=old.len_bytes())
+                .map(ByteOff)
+                .filter(|&p| old.is_char_boundary(p))
+                .collect();
+            heads.push(ByteOff(old.len_bytes() + 3));
+            let got = same_line_cols(&old, &new, &heads, |t, p| next_grapheme_boundary(t, p));
+            let want: Vec<ByteOff> = heads.iter().map(|&h| naive(&old, &new, h)).collect();
+            assert_eq!(got, want, "{old:?} → {new:?}");
+        }
+    }
+
+    #[test]
+    fn 長い行の多数のカーソルは行の長さとカーソルの数に比例する回数だけ数える() {
+        let len = 20_000;
+        let k = 2_000;
+        let old = Text::from("a".repeat(len).as_str());
+        let new = Text::from(format!("{}\n{}", "b".repeat(len), "c".repeat(len)).as_str());
+        let heads: Vec<ByteOff> = (0..k).map(|i| ByteOff(i * (len / k))).collect();
+        let mut steps = 0usize;
+        let got = same_line_cols(&old, &new, &heads, |t, p| {
+            steps += 1;
+            next_grapheme_boundary(t, p)
+        });
+        assert_eq!(got, heads, "同じ行の同じ桁");
+        assert!(
+            steps <= 2 * (len + k),
+            "書記素を数えた回数 {steps} (カーソルごとに行頭から数えると約 {})",
+            k * len
+        );
     }
 }

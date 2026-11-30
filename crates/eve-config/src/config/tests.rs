@@ -221,7 +221,7 @@ fn 日本語を含む行でも桁は文字数で数える() {
 #[test]
 fn 公開前のキーとセクションは情報診断で_警告にしない() {
     let l = load_str(
-        "[editor]\nauto_indent = false\n[editor.undo]\nmax_steps = 5\n[search]\nregex_size_limit = 1\n[view]\nline_numbers = \"off\"\n",
+        "[editor]\nauto_indent = false\n[editor.undo]\nmax_steps = 5\n[search]\nregex_size_limit = 1\n[view]\nrulers = [80]\n",
     );
     assert_eq!(l.config, Config::default());
     assert_eq!(l.diagnostics.len(), 4, "{:?}", l.diagnostics);
@@ -239,10 +239,12 @@ fn 公開前のキーとセクションは情報診断で_警告にしない() {
             "editor.undo.max_steps",
             // `search` は公開キー (newline_sugar) を持つセクションなので、中の個々のキーで報告する
             "search.regex_size_limit",
-            "view.line_numbers"
+            "view.rulers"
         ]
     );
 }
+
+// 条件付きセクション (07 §3.4、NFR-405) の解決と診断の試験は `tests/conditional.rs`。
 
 #[test]
 fn 綴りの候補は公開前のキーからも探す() {
@@ -490,14 +492,19 @@ fn changed_keys_は変わった公開キーだけを並べ_全キーを網羅す
         "ui.locale",
         "editor.undo.total_max_bytes",
         "editor.backspace_unit",
+        "editor.trim_trailing_whitespace_on_save",
+        "editor.insert_final_newline_on_save",
+        "editor.auto_pairs",
         "view.wrap",
         "view.wrap_indent",
         "view.wrap_kinsoku",
         "view.show_whitespace",
+        "view.line_numbers",
         "theme.name",
         "theme.background",
         "ui.mouse",
         "ui.hint_bar",
+        "ui.tab_line",
         "ui.mouse_wheel_lines",
         "ui.which_key_delay_ms",
         "clipboard.osc52",
@@ -505,12 +512,19 @@ fn changed_keys_は変わった公開キーだけを並べ_全キーを網羅す
         "file.huge_file_warn_bytes",
         "file.long_line_threshold",
         "file.reload_on_external_change",
+        "file.watch.enabled",
         "search.newline_sugar",
         "search.cp932_compat_fold",
         "search.case",
         "search.regex_default",
         "search.max_matches",
         "search.count_limit",
+        "search.workspace.respect_gitignore",
+        "search.workspace.follow_symlinks",
+        "search.workspace.max_file_size",
+        "workspace.root_markers",
+        "workspace.exclude",
+        "workspace.safe_directories",
     ]
     .into_iter()
     .collect();
@@ -538,14 +552,19 @@ fn 既定値の表記は全公開キーで決まった値() {
         ("ui.locale", "auto"),
         ("editor.undo.total_max_bytes", "268435456"),
         ("editor.backspace_unit", "grapheme"),
+        ("editor.trim_trailing_whitespace_on_save", "false"),
+        ("editor.insert_final_newline_on_save", "false"),
+        ("editor.auto_pairs", "false"),
         ("view.wrap", "off"),
         ("view.wrap_indent", "same"),
         ("view.wrap_kinsoku", "true"),
         ("view.show_whitespace", "minimal"),
+        ("view.line_numbers", "absolute"),
         ("theme.name", "default"),
         ("theme.background", "auto"),
         ("ui.mouse", "true"),
         ("ui.hint_bar", "true"),
+        ("ui.tab_line", "auto"),
         ("ui.mouse_wheel_lines", "3"),
         ("ui.which_key_delay_ms", "500"),
         ("clipboard.osc52", "auto"),
@@ -553,12 +572,25 @@ fn 既定値の表記は全公開キーで決まった値() {
         ("file.huge_file_warn_bytes", "536870912"),
         ("file.long_line_threshold", "1048576"),
         ("file.reload_on_external_change", "auto_if_unmodified"),
+        ("file.watch.enabled", "true"),
         ("search.newline_sugar", "true"),
         ("search.cp932_compat_fold", "true"),
         ("search.case", "smart"),
         ("search.regex_default", "false"),
         ("search.max_matches", "10000"),
         ("search.count_limit", "1000000"),
+        ("search.workspace.respect_gitignore", "true"),
+        ("search.workspace.follow_symlinks", "false"),
+        ("search.workspace.max_file_size", "2097152"),
+        (
+            "workspace.root_markers",
+            "[\".eve\", \".git\", \".hg\", \".svn\"]",
+        ),
+        (
+            "workspace.exclude",
+            "[\"**/.git\", \"**/node_modules\", \"**/target\"]",
+        ),
+        ("workspace.safe_directories", "[]"),
     ];
     assert_eq!(want.len(), KEYS.len());
     for (key, display) in want {
@@ -573,13 +605,15 @@ fn 既定値の表記は全公開キーで決まった値() {
 /// 列挙値の許容値 (診断の「使える値: …」) の並びを固定する。
 #[test]
 fn 列挙値の許容値は決まった並び() {
-    let cases: [(&[&str], &[&str]); 12] = [
+    let cases: [(&[&str], &[&str]); 14] = [
         (IndentUnit::NAMES, &["tab", "space"]),
         (BackspaceUnit::NAMES, &["grapheme", "codepoint"]),
         (SearchCase::NAMES, &["smart", "sensitive", "insensitive"]),
         (ThemeBackground::NAMES, &["auto", "dark", "light"]),
         (ShowWhitespace::NAMES, &["off", "minimal"]),
         (Osc52Policy::NAMES, &["auto", "always", "never"]),
+        (TabLineMode::NAMES, &["auto", "always", "never"]),
+        (LineNumberMode::NAMES, &["absolute", "relative", "off"]),
         (
             ExternalChangePolicy::NAMES,
             &["ask", "auto_if_unmodified", "never"],
@@ -659,7 +693,8 @@ fn 配布する設定例は全公開キーを既定値で書く() {
 }
 
 /// 公開キーを型ごとに分ける (読み方の宣言の表との突合も兼ねる)。
-const INT_KEYS: [&str; 14] = [
+const INT_KEYS: [&str; 15] = [
+    "search.workspace.max_file_size",
     "editor.tab_width",
     "editor.indent_width",
     "view.ambiguous_width",
@@ -675,9 +710,15 @@ const INT_KEYS: [&str; 14] = [
     "search.max_matches",
     "search.count_limit",
 ];
-const BOOL_KEYS: [&str; 8] = [
+const BOOL_KEYS: [&str; 14] = [
+    "editor.trim_trailing_whitespace_on_save",
+    "editor.insert_final_newline_on_save",
+    "editor.auto_pairs",
+    "search.workspace.respect_gitignore",
+    "search.workspace.follow_symlinks",
     "file.swap.enabled",
     "file.swap.exclude_secret_files",
+    "file.watch.enabled",
     "view.wrap_kinsoku",
     "ui.mouse",
     "ui.hint_bar",
@@ -699,10 +740,10 @@ fn 全公開キーで型の取り違えは警告して既定値に戻す() {
     let string_keys: Vec<&str> = KEYS
         .iter()
         .copied()
-        .filter(|k| !INT_KEYS.contains(k) && !BOOL_KEYS.contains(k))
+        .filter(|k| !INT_KEYS.contains(k) && !BOOL_KEYS.contains(k) && !LIST_KEYS.contains(k))
         .collect();
     assert_eq!(
-        INT_KEYS.len() + BOOL_KEYS.len() + string_keys.len(),
+        INT_KEYS.len() + BOOL_KEYS.len() + LIST_KEYS.len() + string_keys.len(),
         KEYS.len()
     );
     // (キー, 期待する型, 取り違えた値の TOML, found, 記録される値)
@@ -718,6 +759,11 @@ fn 全公開キーで型の取り違えは警告して既定値に戻す() {
         cases.push((k, "boolean", "1", "integer", "1"));
         cases.push((k, "boolean", "\"true\"", "string", "true"));
         cases.push((k, "boolean", "0x10", "integer", "0x10"));
+    }
+    for k in LIST_KEYS {
+        cases.push((k, "array", "1", "integer", "1"));
+        cases.push((k, "array", "\"a\"", "string", "a"));
+        cases.push((k, "array", "{ a = 1 }", "table", "table"));
     }
     for k in &string_keys {
         cases.push((k, "string", "1", "integer", "1"));
@@ -1068,4 +1114,56 @@ fn 検索の_4_キーの範囲外と不正な値は警告して既定値に戻�
         }
     );
     assert_eq!(d.value, "Smart");
+}
+
+// verifies: AC-FR-510-2
+#[test]
+fn ui_tab_line_は_3_値を読み_不正な値は警告して_auto() {
+    assert_eq!(Config::default().tab_line, TabLineMode::Auto);
+    for name in TabLineMode::NAMES {
+        let l = load_str(&format!("[ui]\ntab_line = \"{name}\"\n"));
+        assert!(l.diagnostics.is_empty(), "{name}: {:?}", l.diagnostics);
+        assert_eq!(l.config.tab_line.name(), *name);
+    }
+    let l = load_str("ui.tab_line = \"never\"\n");
+    assert_eq!(l.config.tab_line, TabLineMode::Never);
+    for bad in ["\"Always\"", "\"on\"", "true", "1"] {
+        let l = load_str(&format!("ui.tab_line = {bad}\n"));
+        assert_eq!(l.config.tab_line, TabLineMode::Auto, "{bad}");
+        let d = only_diag(&l, "ui.tab_line");
+        assert_eq!(d.severity, Severity::Warning, "{bad}");
+    }
+    let l = load_str("ui.tab_line = \"on\"\n");
+    assert_eq!(
+        only_diag(&l, "ui.tab_line").kind,
+        DiagKind::InvalidValue {
+            allowed: owned(TabLineMode::NAMES)
+        }
+    );
+}
+
+// verifies: AC-FR-502-2
+#[test]
+fn view_line_numbers_は_3_値を読み_不正な値は警告して_absolute() {
+    assert_eq!(Config::default().line_numbers, LineNumberMode::Absolute);
+    for name in LineNumberMode::NAMES {
+        let l = load_str(&format!("[view]\nline_numbers = \"{name}\"\n"));
+        assert!(l.diagnostics.is_empty(), "{name}: {:?}", l.diagnostics);
+        assert_eq!(l.config.line_numbers.name(), *name);
+    }
+    let l = load_str("view.line_numbers = \"relative\"\n");
+    assert_eq!(l.config.line_numbers, LineNumberMode::Relative);
+    for bad in ["\"Relative\"", "\"number\"", "true", "1"] {
+        let l = load_str(&format!("view.line_numbers = {bad}\n"));
+        assert_eq!(l.config.line_numbers, LineNumberMode::Absolute, "{bad}");
+        let d = only_diag(&l, "view.line_numbers");
+        assert_eq!(d.severity, Severity::Warning, "{bad}");
+    }
+    let l = load_str("view.line_numbers = \"number\"\n");
+    assert_eq!(
+        only_diag(&l, "view.line_numbers").kind,
+        DiagKind::InvalidValue {
+            allowed: owned(LineNumberMode::NAMES)
+        }
+    );
 }

@@ -7,6 +7,7 @@ use std::ops::Range;
 use eve_view::{CutPolicy, DocumentId, InputFieldModel, ListItem, OverlayModel, ViewId};
 
 use super::state::EditorState;
+use super::window::PaneRef;
 use crate::command::ids;
 use crate::command::{
     CommandCtx, CommandKind, CommandRegistry, CommandResult, Permission, RejectReason,
@@ -25,20 +26,15 @@ impl EditorState {
     /// (ステータスバーの `(2/3)`、03 §9.8)。置き換えの読込中の文書は数えない。
     pub(crate) fn buffer_position(&self) -> Option<(usize, usize)> {
         let active = self.active_document()?;
-        let ids: Vec<DocumentId> = self
-            .docs
-            .documents
-            .keys()
-            .copied()
-            .filter(|d| *d == active || !self.is_loading_replacement(*d))
-            .collect();
+        // タブライン (03 §9.9 の PANE-12) と同じ集合
+        let ids = self.tab_documents();
         let pos = ids.iter().position(|d| *d == active)?;
         (ids.len() >= 2).then_some((pos + 1, ids.len()))
     }
 
     /// 置き換えで読込中の文書か (まだ表示されておらず、読込が終わるまで集合の外のものとして扱う)。先行表示 (`Partial`)
     /// の文書は先頭を表示できるので、一覧に載せる (03 §9.8 の「読込中のバッファ」)。
-    fn is_loading_replacement(&self, doc: DocumentId) -> bool {
+    pub(crate) fn is_loading_replacement(&self, doc: DocumentId) -> bool {
         let loading = self
             .docs
             .documents
@@ -183,7 +179,23 @@ impl EditorState {
                 } else {
                     doc.format.encoding.name().to_owned()
                 };
-                let detail = format!("{dir}  {kind}");
+                // 外部変更の印 (監視で分かった変更・削除と、確認で「無視」を選んだ文書。文字コードの欄の前、03 §9.5.1 の
+                // WATCH-9、04 §8.5)
+                let mark = match doc.external_pending {
+                    Some(crate::document::ExternalPending::Deleted) => {
+                        Some(render(keys::UI_BUFFER_LIST_EXTERNAL_DELETED, &[]))
+                    }
+                    Some(crate::document::ExternalPending::Modified(_)) => {
+                        Some(render(keys::UI_BUFFER_LIST_EXTERNAL_CHANGED, &[]))
+                    }
+                    None => doc
+                        .external_seen
+                        .map(|_| render(keys::UI_BUFFER_LIST_EXTERNAL_CHANGED, &[])),
+                };
+                let detail = match mark {
+                    Some(m) => format!("{dir}  {m}  {kind}"),
+                    None => format!("{dir}  {kind}"),
+                };
                 Some(ListItem {
                     label: cell_text(
                         &format!("{marker}{}", self.buffer_name(*doc_id)),
@@ -267,35 +279,49 @@ impl EditorState {
         self.close_buffer(doc)
     }
 
-    /// 確認を済ませた (破棄または保存した) 後に文書を閉じる。表示中の文書なら、最近使った順で次の文書を表示する。
-    /// 最後の 1 件なら無題の文書を新しく作る (終了はしない、03 §9.8)。
+    /// 確認を済ませた (破棄または保存した) 後に文書を閉じる。その文書を表示していた各ペインは、最近使った順で次の文書を
+    /// 表示する (03 §9.9 の PANE-9。ペインは閉じない)。最後の 1 件なら無題の文書を新しく作り、表示していたペインに出す
+    /// (終了はしない、03 §9.8)。
     pub(crate) fn close_buffer(&mut self, doc: DocumentId) -> CommandResult {
-        if self.active_document() == Some(doc) {
-            let next = self
-                .docs
-                .recent
-                .iter()
-                .rev()
-                .copied()
-                .find(|d| *d != doc && self.docs.documents.contains_key(d))
-                .or_else(|| self.docs.documents.keys().copied().find(|d| *d != doc));
-            match next {
-                Some(n) => {
-                    self.activate_document(n);
-                    self.close_document(doc);
-                }
+        self.close_document(doc);
+        CommandResult::Done
+    }
+
+    /// 文書 `doc` を表示している全ペインを次の文書へ替えてから閉じる (03 §9.9 の PANE-9)。`prefer` が (ペイン, 文書)
+    /// なら、そのペインには (開いていれば) その文書を優先して出す (読込の失敗で開く前の文書へ戻すのはそのペインだけ、
+    /// PANE-8 (b))。
+    pub(crate) fn close_shown_document(
+        &mut self,
+        doc: DocumentId,
+        prefer: Option<(PaneRef, DocumentId)>,
+    ) {
+        self.move_panes_off(doc, prefer);
+        self.close_document(doc);
+    }
+
+    /// 文書 `doc` を表示している全ペインに、それぞれ次の文書を出す (PANE-9): `prefer` のペインには指定の文書、ほかは
+    /// そのペインの `recent`・Window 全体の `recent`・開いた順。ほかに文書が無ければ無題の文書を 1 つ作る (2 つ目からの
+    /// ペインは、開いた順でその文書を選ぶ)。
+    pub(crate) fn move_panes_off(
+        &mut self,
+        doc: DocumentId,
+        prefer: Option<(PaneRef, DocumentId)>,
+    ) {
+        for at in self.panes_showing(doc) {
+            let preferred = prefer
+                .filter(|(p, d)| *p == at && *d != doc && self.docs.documents.contains_key(d))
+                .map(|(_, d)| d);
+            match preferred.or_else(|| self.next_document_for(at, doc)) {
+                // 閉じる文書の代わりを出すのはジャンプにしない (閉じる文書の項目は消す、03 §5.9 の JMP-5)
+                Some(n) => self.show_document_in_without_jump(at, n),
                 None => {
-                    // 最後の 1 件を閉じた: 無題の文書を新しく作る (終了はしない)
+                    // 最後の 1 件を閉じる: 無題の文書を新しく作る (終了はしない、03 §9.8)
                     let blank = self.blank_document();
                     let (_, view) = self.add_document(blank);
-                    self.show_view(view, Some(doc));
+                    self.show_view_in(at, view);
                 }
             }
-        } else {
-            self.close_document(doc);
         }
-        self.docs.recent.retain(|d| *d != doc);
-        CommandResult::Done
     }
 }
 
@@ -356,31 +382,18 @@ pub(crate) fn register(r: &mut CommandRegistry) {
 
 // ---- (v0.3 の M14、STR-B1 で io/ から移した) ----
 impl EditorState {
-    /// `doc` を表示する (最初の Window の View をその文書のものにする)。文書の View が無ければ作る。
+    /// `doc` をフォーカスのペインに表示する (03 §9.9 の PANE-8 (a)。ほかのペインの表示は変えない)。
     /// 検索バーは文書ごとには持たないので、切り替える前に閉じる (03 §9.8)。
     pub(crate) fn activate_document(&mut self, doc: DocumentId) {
-        if self.active_document() == Some(doc) || !self.docs.documents.contains_key(&doc) {
-            return;
+        if let Some(at) = self.focused_pane() {
+            self.show_document_in(at, doc);
         }
-        self.search_close();
-        if let Some(prev) = self.active_document() {
-            self.docs.recent.retain(|d| *d != prev);
-            self.docs.recent.push(prev);
-        }
-        let view = match self.docs.views.iter().find(|(_, v)| v.doc == doc) {
-            Some((id, _)) => *id,
-            None => self.add_view(doc),
-        };
-        if let Some(w) = self.docs.windows.first_mut() {
-            w.root = view;
-        }
-        self.mark_dirty_render();
     }
 
-    /// Window の表示を `view` に切り替え、`old` の文書を閉じる。Window がなければ作る。
+    /// フォーカスのペインの表示を `view` に切り替え、`old` の文書を閉じる。Window がなければ作る。
     pub(crate) fn show_view(&mut self, view: ViewId, old: Option<DocumentId>) {
-        match self.docs.windows.first_mut() {
-            Some(w) => w.root = view,
+        match self.focused_pane() {
+            Some(at) => self.show_view_in(at, view),
             None => {
                 self.add_window(view);
             }

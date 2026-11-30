@@ -112,7 +112,13 @@ fn wrapped_rows(
                 break;
             }
             let gutter = if r == 0 {
-                gutter_spans(line, gw, line_number_style(marks.styles, line, cursor_line))
+                gutter_spans(
+                    line,
+                    cursor_line,
+                    doc.display.line_numbers,
+                    gw,
+                    line_number_style(marks.styles, line, cursor_line),
+                )
             } else if gw > 0 {
                 vec![Span {
                     text: " ".repeat(gw as usize),
@@ -156,17 +162,111 @@ fn wrapped_rows(
     (out_rows, cursors, primary)
 }
 
-/// Window の Frame を作る。
+/// Window の Frame を作る。ペインを木の葉の順に並べ、各ペインの本文の矩形に描く (03 §9.9 の PANE-10 (a))。
 pub(crate) fn build_frame(
     state: &EditorState,
     window: WindowId,
     chord: &[eve_view::KeyStroke],
 ) -> Option<Frame> {
+    let w = state.window(window)?;
     let view_id = state.window_view(window)?;
     let view = state.view(view_id)?;
     let doc = state.document(view.doc)?;
     let (cols, rows) = state.viewport();
-    let (cols, rows) = (cols as usize, rows as usize);
+    let size = CellSize { cols, rows };
+    let overlay_open = state.ui.overlay.is_some();
+    let bar_open = state.find.search_bar.is_some();
+    let input_here = !overlay_open && !bar_open;
+    let mut panes = Vec::new();
+    let mut primary_cursor = None;
+    let layout = w.layout(size);
+    // 見出しとタブラインの名前 (同じ名前の区別、PANE-11) は、どちらかを出すときだけ求める
+    let tab_line_on = state.term.tab_rows > 0;
+    let names = (tab_line_on || layout.leaves.iter().any(|l| l.bar.is_some()))
+        .then(|| crate::ui_model::pane_bar::display_names(state));
+    for leaf in layout.leaves {
+        let Some(pane) = w.panes.get(&leaf.pane) else {
+            continue;
+        };
+        let active = leaf.pane == w.focus;
+        let Some((mut pf, primary)) =
+            pane_frame(state, pane.view, leaf.body, active && input_here, active)
+        else {
+            continue;
+        };
+        // 見出し (ペインが 2 つ以上で縮退表示でないとき、PANE-10 (b))
+        pf.bar = leaf
+            .bar
+            .filter(|r| r.rows > 0)
+            .zip(names.as_ref())
+            .map(|(rect, names)| eve_view::PaneBarModel {
+                rect,
+                items: crate::ui_model::pane_bar::bar_items(state, pane.view, names),
+            });
+        if active {
+            // `Frame.primary_cursor` は編集面の左上が原点 (ペインの `rect` の位置を足す。PANE-10 (a))
+            primary_cursor = primary.filter(|_| input_here).map(|pos| CursorPlacement {
+                pos: CellPos {
+                    col: pos.col.saturating_add(leaf.body.col),
+                    row: pos.row.saturating_add(leaf.body.row),
+                },
+                shape: CursorShape::Bar,
+            });
+        }
+        panes.push(pf);
+    }
+    // 区切り (`Row` の子の間の 1 列、PANE-10 (c))。縮退表示では配置が空なので出ない
+    let dividers = layout
+        .dividers
+        .into_iter()
+        .map(|rect| eve_view::Divider { rect })
+        .collect();
+    // タブライン (FR-510、PANE-12 (c))。行は `apply_viewport` が編集面から引いてある
+    let tab_line = names
+        .as_ref()
+        .filter(|_| tab_line_on)
+        .map(|names| crate::ui_model::tab_line::tab_line_model(state, names));
+    Some(Frame {
+        window,
+        size,
+        panes,
+        dividers,
+        tab_line,
+        focus: if overlay_open {
+            FocusTarget::Overlay(0)
+        } else if bar_open {
+            FocusTarget::SearchBar
+        } else {
+            FocusTarget::Pane(view_id)
+        },
+        primary_cursor,
+        search: state.search_bar_model(),
+        status: crate::ui_model::chrome::status_model(state, view_id, chord),
+        hints: crate::ui_model::chrome::hint_model(state, chord),
+        hint_bar: state.term.hint_bar_on,
+        overlays: crate::ui_model::chrome::overlay_models(state),
+        which_key: None,
+        messages: message_model(state),
+        texts: crate::ui_model::chrome::chrome_texts(state),
+        title: title(state, doc),
+        roles: state.settings.roles.clone(),
+    })
+}
+
+/// 1 つのペインの `PaneFrame` (見出しは呼び側が入れる) と、主カーソルのセル位置 (`rect` の左上が原点) を作る。`focused` は
+/// 入力の行き先がこの面 (`PaneFrame.focused`)、`active` は Window のフォーカスのペイン (`PaneFrame.active`)。フォーカスの
+/// 無いペインは、現在行の行番号の太字 (`ui.line_number.active`) を付けない (03 §9.9 の PANE-10 (d))。
+/// 生成の費用はペインの可視範囲の大きさに比例する。
+fn pane_frame(
+    state: &EditorState,
+    view_id: ViewId,
+    rect: CellRect,
+    focused: bool,
+    active: bool,
+) -> Option<(PaneFrame, Option<CellPos>)> {
+    let view = state.view(view_id)?;
+    let doc = state.document(view.doc)?;
+    let (cols, rows) = (rect.cols as usize, rect.rows as usize);
     let gw = gutter_width(doc, cols);
     let text_cols = cols.saturating_sub(gw as usize);
     let t = doc.text();
@@ -194,16 +294,21 @@ pub(crate) fn build_frame(
     let heads: Vec<usize> = visible.iter().map(|r| r.head.0).collect();
     let primary_head = view.selection.primary().head.0;
 
-    let overlay_open = state.ui.overlay.is_some();
-    let bar_open = state.find.search_bar.is_some();
     let found = state.visible_matches(view.doc, top_line, rows);
     let current = state.bar_current();
     let unmappable = state.unmappable_marks_for(view.doc);
-    let styles = RowStyles::new(&state.settings.roles);
+    let mut styles = RowStyles::new(&state.settings.roles);
+    if !active {
+        // 重ねる属性が無ければ `ui.line_number` のまま (現在行の行番号を強調しない)
+        styles.line_number_active = eve_view::Style::DEFAULT;
+    }
+    // 対応括弧の強調 (主のカーソルだけ。Frame の前に `sync_bracket_marks` が求めて View に覚えたもの、03 §5.7 の BRK-5)
+    let bracket = state.bracket_cells(view_id);
     let marks = Marks {
         found: found.as_deref().unwrap_or(&[]),
         current,
         unmappable: &unmappable,
+        bracket,
         styles: &styles,
     };
     let cursor_line = t.byte_to_line(view.selection.primary().head).0;
@@ -255,7 +360,13 @@ pub(crate) fn build_frame(
                 &sel,
                 &here,
                 &marks,
-                gutter_spans(line, gw, line_number_style(&styles, line, cursor_line)),
+                gutter_spans(
+                    line,
+                    cursor_line,
+                    doc.display.line_numbers,
+                    gw,
+                    line_number_style(&styles, line, cursor_line),
+                ),
                 None,
             );
             for (&h, &c) in here.iter().zip(&ro.cursor_cols) {
@@ -276,49 +387,26 @@ pub(crate) fn build_frame(
     };
     let pane = PaneFrame {
         view: view_id,
-        rect: CellRect {
-            col: 0,
-            row: 0,
-            cols: super::cells_u16(cols),
-            rows: super::cells_u16(rows),
-        },
+        rect,
         revision: (doc.revision(), ViewRevision(0)),
         gutter_width: gw,
         rows: out_rows,
         cursors,
-        focused: !overlay_open && !bar_open,
+        focused,
+        active,
+        bar: None,
     };
-    Some(Frame {
-        window,
-        size: CellSize {
-            cols: super::cells_u16(cols),
-            rows: super::cells_u16(rows),
-        },
-        panes: vec![pane],
-        focus: if overlay_open {
-            FocusTarget::Overlay(0)
-        } else if bar_open {
-            FocusTarget::SearchBar
-        } else {
-            FocusTarget::Pane(view_id)
-        },
-        primary_cursor: primary
-            .filter(|_| !overlay_open && !bar_open)
-            .map(|pos| CursorPlacement {
-                pos,
-                shape: CursorShape::Bar,
-            }),
-        search: state.search_bar_model(),
-        status: crate::ui_model::chrome::status_model(state, view_id, chord),
-        hints: crate::ui_model::chrome::hint_model(state, chord),
-        hint_bar: state.term.hint_bar_on,
-        overlays: crate::ui_model::chrome::overlay_models(state),
-        which_key: None,
-        messages: message_model(state),
-        texts: crate::ui_model::chrome::chrome_texts(state),
-        title: title(state, doc),
-        roles: state.settings.roles.clone(),
-    })
+    Some((pane, primary))
+}
+
+/// View `view` を矩形 `rect` のペインに出したときの主カーソルのセル (`rect` の左上が原点)。画面の外なら `None`
+/// (方向のペインの移動が使う、03 §9.9 の PANE-5 (c))。費用はペインの可視範囲の大きさに比例する。
+pub(crate) fn primary_cursor_in(
+    state: &EditorState,
+    view: ViewId,
+    rect: CellRect,
+) -> Option<CellPos> {
+    pane_frame(state, view, rect, false, false).and_then(|(_, p)| p)
 }
 
 /// 水平スクロールの調整に使う、primary のカーソルの (表示列, セルの幅)。

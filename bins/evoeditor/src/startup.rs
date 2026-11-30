@@ -35,12 +35,13 @@ pub(crate) struct Started {
 
 /// Host を組み立てる。作業ディレクトリ・ワーカーを用意できなければ、標準エラーに理由を出して終了コードを返す。
 /// `take_stdin` は標準入力 (`evoeditor -`、端末でないとき) を移して返す。失敗し得る段の後に 1 回だけ呼び、ジョブの
-/// ワーカーに渡す。
+/// ワーカーに渡す。`workspace` は `--workspace` の値 (起動の後にジョブで確かめる、03 §12.7.1)。
 pub(crate) fn start(
     encoding: Option<Encoding>,
     cli_locale: Option<&str>,
     config_args: &cli::ConfigArgs,
     cli_log_level: Option<eve_platform::log::Level>,
+    workspace: Option<String>,
     take_stdin: impl FnOnce() -> Option<Arc<PlatformStdin>>,
 ) -> Result<Started, u8> {
     // 作業ディレクトリ・ディレクトリ・Ports
@@ -100,13 +101,24 @@ pub(crate) fn start(
     // (作業ディレクトリ・ワーカーの起動) の後に移す (失敗で読んだ分を捨てない)
     let stdin = take_stdin();
     spawner.set_stdin(stdin.clone().map(|s| s as Arc<dyn eve_core::StdinSource>));
+    // ファイル監視 (FR-117、03 §9.5.1)。登録・解除は io のレーンの Host の作業で行い、知らせは受信口へ `HostMsg::Fs` で
+    // 届く (05 §12.2 の 9)。監視するか (`file.watch.enabled`) は core が設定で決める (張らなければ OS を呼ばない)
+    let spawner = Rc::new(spawner);
+    let tasks: Rc<dyn eve_host::HostTasks> = spawner.clone();
+    let watcher = eve_host::file_watcher(&tasks, tx.clone());
     let ports = Ports {
+        watcher: Some(watcher),
         fs,
         clock,
-        jobs: Rc::new(spawner),
+        jobs: spawner,
         paths,
     };
     let config = loaded.config;
+    let config_origins = loaded.origins;
+    // ユーザー層 (ワークスペース層を重ねる土台、07 §12.5 の WSC-3)
+    let config_user = loaded.user;
+    // 設定ファイルの言語定義 (`languages/*.toml` と一緒に、起動の後の io のジョブで重ねる、07 §9.6 の LANG-2)
+    let config_languages = loaded.languages;
     let mut config_reports = loaded.reports;
     // `config.reload` で言語ファイルが変わったかを見るための、起動時の候補と、選んだ言語のファイル (一覧で得たパス) の
     // 大きさと更新日時 (07 §17.4。中身は上で読んだ)
@@ -150,9 +162,13 @@ pub(crate) fn start(
     let clipboard: Arc<dyn eve_host::ClipboardProvider> =
         Arc::new(eve_platform::clipboard::UnixClipboard::new());
     let color_mode = config.color_mode;
+    let ssh_session = sources.conditions.env.ssh;
     let host_init = HostInit {
         initial_encoding: encoding,
         config: Some(config),
+        config_origins: Some(config_origins),
+        config_user: Some(config_user),
+        config_languages,
         config_reports,
         user_theme,
         config_sources: Some(sources),
@@ -169,7 +185,9 @@ pub(crate) fn start(
         rescue_writer: Some(Arc::new(StateRescue::new(Some(
             state_dir.as_path().to_path_buf(),
         )))),
-        ssh_session: None,
+        // SSH の中か: 条件の値 (起動時に 1 回だけ決めた `env.ssh`、07 §3.4 の COND-2) と同じ判定を使う
+        ssh_session: Some(ssh_session),
+        workspace,
     };
     let host = Host::with_channel(ports, (tx.clone(), rx), host_init);
     // 非対話の終了の手順 (退避 → メインへの通知と終了待ち → 置換中の計数の待ち → 端末の緊急復元 → 退避の結果の行、

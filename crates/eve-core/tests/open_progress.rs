@@ -44,10 +44,11 @@ fn open_results(step_ms: u64, chunk: usize, size: usize) -> Vec<JobOutput> {
         kind: JobKind::Open {
             path: FsPath::from("/w/a.txt"),
             opts: OpenOptions::default(),
+            known_ids: Vec::new(),
         },
     };
     let mut out = Vec::new();
-    run_job(&req, &ports, &CancelToken::new(), &mut |r| out.push(r));
+    assert!(run_job(req, &ports, &CancelToken::new(), &mut |r| out.push(r)).is_done());
     out
 }
 
@@ -55,8 +56,10 @@ fn open_results(step_ms: u64, chunk: usize, size: usize) -> Vec<JobOutput> {
 #[test]
 fn 最初の進捗は読み始めてすぐ送り_終わりは最後に届く() {
     let out = open_results(0, 1024, 10_000);
+    // 先頭は同じファイルの判定の識別 (03 §9.2 手順 2b)。その次に最初の進捗
+    assert!(matches!(out[0].body, JobResult::Identity { .. }));
     assert!(matches!(
-        out[0].body,
+        out[1].body,
         JobResult::Progress {
             bytes: 0,
             total: 10_000,
@@ -101,9 +104,10 @@ fn 進捗は_100_ms_以上あけて送る() {
 fn 進捗はステータスバーに百分率で出る() {
     let mut h = Harness::new().with_file("/w/a.txt", b"hello");
     h.open("/w/a.txt");
-    // 読込中の文書に進捗が届く (起動時は JobId(1) が前回の版の記録 (FR-518)、2 が退避の走査、3 が読込)
+    // 読込中の文書に進捗が届く (起動時は JobId(1) がルートの検出 (03 §12.7.1)、2 が前回の版の記録 (FR-518)、3 が退避の
+    // 走査、4 が読込)
     h.editor.on_job_result(JobOutput {
-        job: JobId(3),
+        job: JobId(4),
         body: JobResult::Progress {
             bytes: 50,
             total: 200,

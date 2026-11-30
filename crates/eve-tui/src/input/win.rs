@@ -10,7 +10,7 @@
 use std::io;
 use std::thread::{self, JoinHandle};
 
-use eve_view::{CellSize, InputEvent};
+use eve_view::CellSize;
 use windows_sys::Win32::Foundation::{
     CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0,
     WAIT_TIMEOUT,
@@ -338,11 +338,12 @@ fn send_mouse(
     } else {
         (i32::from(info.srWindow.Left), i32::from(info.srWindow.Top))
     };
+    let geom = geom.get();
     for mut r in recs.drain(..) {
         r.col -= left;
         r.row -= top;
-        for m in tracker.feed(r, geom) {
-            if !out.event(InputEvent::Mouse(m)) {
+        for m in tracker.feed(r, &geom) {
+            if !out.event(m) {
                 return false;
             }
         }

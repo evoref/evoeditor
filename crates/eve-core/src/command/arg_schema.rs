@@ -58,6 +58,7 @@ const fn arg(name: &'static str, ty: ArgType, required: bool) -> ArgSpec {
 
 const COUNT: &[ArgSpec] = &[arg("count", ArgType::Int, false)];
 const PATH: &[ArgSpec] = &[arg("path", ArgType::Path, false)];
+const CELLS: &[ArgSpec] = &[arg("cells", ArgType::Int, false)];
 
 /// コマンド → 引数の形。ID の順。
 const TABLE: &[(&str, &[ArgSpec])] = &[
@@ -92,7 +93,15 @@ const TABLE: &[(&str, &[ArgSpec])] = &[
         ids::FILE_SET_LINE_ENDING,
         &[arg("eol", ArgType::Enum(LINE_ENDINGS), true)],
     ),
+    // 言語 ID か `auto` (07 §9.6 の LANG-8)。言語の一覧は設定で変わるので、表の列挙ではなく文字列で受け、実行のときに確かめる
+    (ids::LANG_SET, &[arg("language", ArgType::String, false)]),
+    (ids::PANE_GROW, CELLS),
+    (ids::PANE_SHRINK, CELLS),
     (ids::SEARCH_OPEN, &[arg("query", ArgType::String, false)]),
+    (
+        ids::SEARCH_WORKSPACE,
+        &[arg("query", ArgType::String, false)],
+    ),
     (ids::SELECT_EXTEND_DOWN, COUNT),
     (ids::SELECT_EXTEND_LEFT, COUNT),
     (ids::SELECT_EXTEND_RIGHT, COUNT),
@@ -100,6 +109,10 @@ const TABLE: &[(&str, &[ArgSpec])] = &[
     (ids::SELECT_EXTEND_WORD_LEFT, COUNT),
     (ids::SELECT_EXTEND_WORD_RIGHT, COUNT),
     (ids::UI_DIALOG_CHOOSE, &[arg("choice", ArgType::Int, true)]),
+    (
+        ids::WORKSPACE_OPEN_FILE,
+        &[arg("query", ArgType::String, false)],
+    ),
 ];
 
 /// `id` のコマンドの引数の形 (引数が無ければ空)。

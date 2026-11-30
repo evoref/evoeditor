@@ -50,6 +50,57 @@ fn check_config_は警告なら_0_エラーなら_3() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+// verifies: AC-FR-704-2
+#[test]
+fn check_config_は言語定義のファイルと設定ファイルの言語定義も検査する() {
+    let d = dir("check-lang");
+    std::fs::write(
+        d.join("config.toml"),
+        "[[language]]\nname = \"rust\"\nfirst_line = \"(\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(d.join("languages")).unwrap();
+    std::fs::write(
+        d.join("languages").join("a.toml"),
+        "[[language]]\nname = \"go\"\nword_separators = \"\"\nindent = { width = 0 }\n",
+    )
+    .unwrap();
+    let (code, out) = run(&d, &["--check-config"]);
+    assert_eq!(code, 0, "警告と情報だけ: {out}");
+    assert!(out.contains("config.toml:3:"), "正規表現の誤り: {out}");
+    assert!(out.contains("languages/a.toml:3:"), "未対応の情報: {out}");
+    assert!(out.contains("languages/a.toml:4:"), "範囲の外: {out}");
+    // 構文エラーのファイルはエラー (終了コード 3)
+    std::fs::write(d.join("languages").join("b.toml"), "[[language]\n").unwrap();
+    let (code, out) = run(&d, &["--check-config"]);
+    assert_eq!(code, 3, "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn dump_languages_は組込みにユーザーの定義を重ねて出す() {
+    let d = dir("dump-lang");
+    std::fs::create_dir_all(d.join("languages")).unwrap();
+    std::fs::write(
+        d.join("languages").join("a.toml"),
+        "[[language]]\nname = \"go\"\nindent = { width = 8 }\n[[language]]\nname = \"tmpl\"\nfile_types = [\"tmpl\"]\n",
+    )
+    .unwrap();
+    let (code, out) = run(&d, &["--dump-languages"]);
+    assert_eq!(code, 0);
+    assert!(
+        out.contains("name = \"go\"\ndisplay_name = \"Go\"\nfile_types = [\"go\"]\nfile_names = []\nfile_globs = []\nindent = { unit = \"tab\", width = 8 }\n"),
+        "{out}"
+    );
+    assert!(out.contains("name = \"tmpl\""), "{out}");
+    // --no-config なら組込みだけ
+    let (code, out) = run(&d, &["--dump-languages", "--no-config"]);
+    assert_eq!(code, 0);
+    assert!(!out.contains("tmpl"), "{out}");
+    assert_eq!(out.matches("[[language]]").count(), 24);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
 // verifies: FR-701
 #[test]
 fn dump_config_は層を重ねた結果を出す() {
@@ -156,6 +207,77 @@ fn check_config_はテーマファイルも確かめる() {
     std::fs::write(d.join("config.toml"), "[theme]\nname = \"gone\"\n").unwrap();
     let (code, out) = run(&d, &["--check-config"]);
     assert_eq!(code, 3, "{out}");
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// この実行ファイルの OS の条件の名前と、ほかの OS の条件の名前 (07 §3.4。試験を OS に依らない形で書く)。
+fn this_and_other_os() -> (&'static str, &'static str) {
+    if cfg!(windows) {
+        ("os.windows", "os.linux")
+    } else if cfg!(target_os = "macos") {
+        ("os.macos", "os.windows")
+    } else {
+        ("os.linux", "os.windows")
+    }
+}
+
+// verifies: AC-NFR-405-2
+#[test]
+fn check_config_は偽の条件のセクションの誤りを条件を添えて出す() {
+    let (_, other) = this_and_other_os();
+    let d = dir("cond-check");
+    std::fs::write(
+        d.join("config.toml"),
+        format!("[{other}.editor]\ntab_witdh = 2\n[os.win.editor]\ntab_width = 2\n"),
+    )
+    .unwrap();
+    let (code, out) = run(&d, &["--check-config"]);
+    assert_eq!(code, 0, "警告だけ: {out}");
+    // 実行している OS では偽の条件のセクションでも、綴りの誤りを書いた行で知らせ、本文に条件を添える (COND-4)
+    let line = out
+        .lines()
+        .find(|l| l.contains("editor.tab_witdh"))
+        .unwrap_or_else(|| panic!("綴りの誤りの行が無い: {out}"));
+    assert!(line.contains("config.toml:2:"), "{out}");
+    assert!(line.contains(&format!("[{other}]")), "{out}");
+    // 未知の条件の名前は候補つきで知らせる (COND-5 (a))
+    assert!(
+        out.contains("os.win は条件付きセクションの名前ではありません")
+            && out.contains("os.windows ではありませんか?"),
+        "{out}"
+    );
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+// verifies: AC-NFR-405-2
+#[test]
+fn dump_config_は条件付きセクションを今の環境で解決した値を出す() {
+    let (this, other) = this_and_other_os();
+    let d = dir("cond-dump");
+    std::fs::write(
+        d.join("config.toml"),
+        format!(
+            "[editor]\ntab_width = 3\n[{this}.editor]\ntab_width = 2\n[{other}.editor]\ntab_width = 9\nindent_width = 9\n"
+        ),
+    )
+    .unwrap();
+    let (code, out) = run(
+        &d,
+        &[
+            "--dump-config",
+            "--set",
+            &format!("{this}.view.ambiguous_width=2"),
+            "--set",
+            &format!("{other}.view.wrap=soft"),
+        ],
+    );
+    assert_eq!(code, 0, "{out}");
+    // 出力の形は v0.4 と同じ (由来は出さない、COND-7)。値は今の OS の条件で解いたもの
+    assert!(out.contains("tab_width = 2\n"), "{out}");
+    assert!(out.contains("indent_width = 4\n"), "{out}");
+    assert!(out.contains("ambiguous_width = 2\n"), "{out}");
+    assert!(out.contains("wrap = \"off\"\n"), "{out}");
+    assert!(!out.contains("os."), "条件の名前を出さない: {out}");
     let _ = std::fs::remove_dir_all(&d);
 }
 
@@ -295,4 +417,42 @@ fn 端末が無ければ標準入力を読まずに終了コード_5_で終わ�
         .read_to_string(&mut err);
     assert!(!err.contains("Waiting for standard input"), "{err}");
     drop(writer);
+}
+
+// verifies: AC-FR-608-1
+#[test]
+fn check_config_はキーマップの衝突と合わない割当を出す() {
+    let d = dir("keymap");
+    std::fs::write(
+        d.join("keymap.toml"),
+        concat!(
+            "[keys.editor]\n",
+            "\"ctrl+s x\" = \"edit.duplicate_line\"\n",
+            "\"f6\" = \"no.such_command\"\n",
+            "\"f7\" = { command = \"cursor.goto_line\", args = { row = 1 } }\n",
+        ),
+    )
+    .unwrap();
+    let (code, out) = run(&d, &["--check-config"]);
+    assert_eq!(code, 0, "警告だけなら 0 (起動は止まらない): {out}");
+    for want in [
+        "keymap.toml:2:",
+        "Ctrl+S = file.save",
+        "keymap.toml:3:",
+        "no.such_command",
+        "keymap.toml:4:",
+        "row",
+    ] {
+        assert!(out.contains(want), "{want}: {out}");
+    }
+    // 脱出キーに届かなくなる割当はエラー (終了コード 3)
+    std::fs::write(
+        d.join("keymap.toml"),
+        "[keys.global]\n\"ctrl+q x\" = \"edit.delete_line\"\n",
+    )
+    .unwrap();
+    let (code, out) = run(&d, &["--check-config"]);
+    assert_eq!(code, 3, "{out}");
+    assert!(out.contains("keymap.toml:2:"), "{out}");
+    let _ = std::fs::remove_dir_all(&d);
 }

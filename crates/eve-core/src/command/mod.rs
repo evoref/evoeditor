@@ -4,12 +4,15 @@
 //! spec: 02 §6, 07 §11.6 (カタログ), 03 §15 (編集・クリップボード)
 
 pub(crate) mod arg_schema;
+pub(crate) mod auto_pairs;
 pub(crate) mod clipboard;
+pub(crate) mod comment;
 pub(crate) mod context;
 pub(crate) mod edit;
 pub(crate) mod ids;
 pub(crate) mod insert_rule;
 pub(crate) mod line_ops;
+pub(crate) mod transform;
 
 use std::collections::BTreeMap;
 
@@ -75,6 +78,21 @@ impl Args {
             _ => None,
         }
     }
+
+    /// 引数が 1 つも無い。
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// 引数の数。
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// 引数 (名前の順)。
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &ArgValue)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v))
+    }
 }
 
 /// 呼び出しの主体。User (キーマップ・パレット・CLI・マクロ) は常に全権。それ以外は `Permission` で制限する。
@@ -83,6 +101,9 @@ impl Args {
 pub enum InvocationSource {
     /// チョードを含む。
     Keymap,
+    /// 打鍵の経路の文字の入力 (`InputEvent::Text` と、割当の無い文字のキー。`edit.insert_text` だけ)。括弧・引用符の自動閉じ
+    /// はこの経路だけに当てる (03 §15.7 の APR-2 (a)。キーマップの割当で引数を付けて呼んだ `edit.insert_text` は `Keymap`)。
+    Typing,
     /// コマンドパレット。
     Palette,
     /// コマンド行 (CLI) からの呼び出し。
@@ -159,6 +180,8 @@ pub struct CommandCtx<'a> {
     pub state: &'a mut EditorState,
     /// 呼び出しの引数。
     pub args: &'a Args,
+    /// 呼び出しの主体 (打鍵の経路かを見る、03 §15.7 の APR-2 (a))。
+    pub source: InvocationSource,
 }
 
 /// コマンドの処理の本体。
@@ -319,6 +342,20 @@ impl CommandRegistry {
             if spec.kind == CommandKind::File {
                 state.notify_loading_busy();
             }
+            // ペインが 1 つだけなので断ったペインのコマンド (`pane.split` が偽) は、キーで実行したときも理由を示す
+            // (03 §9.9 の PANE-5 (d)。パレットでは淡色にして `ui.palette.reason.single_pane` を出す)
+            if inv.source == InvocationSource::Keymap
+                && spec.when.vars().iter().any(|v| v == "pane.split")
+                && !state
+                    .context_value("pane.split")
+                    .is_some_and(|v| v.truthy())
+            {
+                state.show_message(
+                    eve_view::MessageLevel::Info,
+                    crate::ui_model::keys::INFO_PANE_SINGLE_PANE,
+                    &[],
+                );
+            }
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
         // Error のメッセージは、次の編集・ファイルのコマンド実行で消える (カーソル移動・オーバーレイ内の操作では消えない、04 §8.9)
@@ -334,6 +371,7 @@ impl CommandRegistry {
         let mut ctx = CommandCtx {
             state,
             args: &inv.args,
+            source: inv.source,
         };
         let res = (spec.handler)(&mut ctx);
         if let Some(probe) = end_probe {

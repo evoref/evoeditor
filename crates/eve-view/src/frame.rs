@@ -9,7 +9,7 @@
 
 use crate::caps::CellSize;
 use crate::events::MessageLevel;
-use crate::ids::{Revision, ViewId, ViewRevision, WindowId};
+use crate::ids::{DocumentId, Revision, ViewId, ViewRevision, WindowId};
 use crate::input::KeyStroke;
 use crate::query::FocusTarget;
 
@@ -173,12 +173,13 @@ pub struct RenderRow {
     pub width_risky: bool,
 }
 
-/// 編集面 (View 1 つ分)。
+/// 編集面のペイン 1 つ (View 1 つ分)。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PaneFrame {
     /// この面が表示している View。
     pub view: ViewId,
-    /// 面のセル矩形 (core がレイアウトした位置、02 §8.3)。
+    /// 本文 (ガター + テキスト) のセル矩形。見出しの行を含まない。編集面 (`Frame.size`) の左上が原点
+    /// (core がレイアウトした位置、02 §8.3、03 §9.9 の PANE-10)。
     pub rect: CellRect,
     /// 生成した時点の文書の `Revision` と View の `ViewRevision`。
     pub revision: (Revision, ViewRevision),
@@ -188,8 +189,54 @@ pub struct PaneFrame {
     pub rows: Vec<RenderRow>,
     /// 可視範囲にあるすべてのカーソルのセル位置 (`rect` の左上が原点)。
     pub cursors: Vec<CellPos>,
-    /// 入力の行き先がこの面である (`Frame.focus` が `Pane(view)`)。
+    /// 入力の行き先がこの面である (`Frame.focus` が `Pane(view)`)。オーバーレイ・検索バーを開いている間は偽。
     pub focused: bool,
+    /// Window のフォーカスのペインである (オーバーレイ・検索バーを開いている間も真。`focused` とは別、03 §9.9 の PANE-10 (b))。
+    /// frontend はこのペインの見出しを強調する。
+    pub active: bool,
+    /// ペインの見出し。ペインが 2 つ以上で、縮退表示 (03 §9.9 の PANE-4 (b)) でないときだけ `Some`。
+    pub bar: Option<PaneBarModel>,
+}
+
+/// ペインの見出し (ペインの最下行の 1 行、03 §9.9 の PANE-10 (b))。
+///
+/// `items` はステータスバーの左群と同じ文言・優先度の `StatusItem` で、core が入れる種類は `Path`・`Dirty`・`ReadOnly`
+/// だけ。frontend は種類で描き分けず、ステータスバーの左群と同じ規則で省略して並べる (知らない種類も同じに扱う)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneBarModel {
+    /// 見出しの矩形 (1 行。編集面の左上が原点)。
+    pub rect: CellRect,
+    /// 見出しの項目 (表示順)。
+    pub items: Vec<StatusItem>,
+}
+
+/// タブライン (画面の最上行の 1 行、FR-510、03 §9.9 の PANE-12)。開いている文書の一覧で、frontend が並べ方 (どの範囲を
+/// 出すか・省いた側の印) を決めて画面の最上行に置く。行は core が編集面から引いてある (`Frame.size` はその後の大きさ)。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TabLineModel {
+    /// タブ (開いた順。`buffer.next` と同じ順)。
+    pub tabs: Vec<TabItem>,
+    /// アクティブなタブ (フォーカスのペインの文書) の `tabs` の添字。
+    pub active: Option<usize>,
+}
+
+/// タブラインの 1 つのタブ (03 §9.9 の PANE-12 (c))。
+///
+/// `items` はペインの見出しと同じ `StatusItem` の並び (`Path` = 03 §9.9 の PANE-11 の名前 (`cut` は `Middle`)・`Dirty`・
+/// `ReadOnly`)。frontend は種類で描き分けず、見出しと同じく並べる (知らない種類も同じに扱う)。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TabItem {
+    /// タブの文書 (クリックは `ChromeTarget::Tab { doc }` で返す)。
+    pub doc: DocumentId,
+    /// タブの項目 (表示順)。
+    pub items: Vec<StatusItem>,
+}
+
+/// 左右に並ぶペインの間の区切り (1 列。03 §9.9 の PANE-10 (c))。core がセルを確保する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Divider {
+    /// 区切りの矩形 (1 列。編集面の左上が原点。高さは親の分割の全体で、見出しの行を含む)。
+    pub rect: CellRect,
 }
 
 /// カーソルの形。
@@ -205,7 +252,7 @@ pub enum CursorShape {
     Underline,
 }
 
-/// ハードウェアカーソル・IME 候補窓の位置 (Frame 全体のセル座標)。
+/// ハードウェアカーソル・IME 候補窓の位置 (編集面の左上が原点のセル座標。フォーカスのペインの `rect` の位置を足してある)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CursorPlacement {
     /// 置くセル。
@@ -618,10 +665,15 @@ impl RoleStyles {
 pub struct Frame {
     /// 描く先の Window。
     pub window: WindowId,
-    /// 編集面全体の大きさ (セル。端末の全体からクロームと検索バーの行を除いたもの)。
+    /// 編集面全体の大きさ (セル。端末の全体からクローム・検索バー・タブラインの行を除いたもの)。
     pub size: CellSize,
-    /// 編集面 (レイアウト済み。v0.1 は 1 つ)。
+    /// 編集面のペイン (レイアウト済み。レイアウトの木の葉の順。縮退表示ではフォーカスのペインだけ、03 §9.9 の PANE-10 (a))。
     pub panes: Vec<PaneFrame>,
+    /// ペインの間の区切り (core が確保する)。ペインが 1 つのときと縮退表示では空。
+    pub dividers: Vec<Divider>,
+    /// タブライン (FR-510)。出すときだけ `Some` で、frontend が画面の最上行に置く (03 §9.9 の PANE-12)。`PaneFrame.rect`・
+    /// 見出し・区切り・`primary_cursor` は編集面の座標のままで、frontend が編集面を置いた位置 (タブラインの下) を足して出す。
+    pub tab_line: Option<TabLineModel>,
     /// 入力の行き先。
     pub focus: FocusTarget,
     /// 編集面にフォーカスがあるときだけ `Some`。
