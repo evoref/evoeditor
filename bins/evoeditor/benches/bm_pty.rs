@@ -1242,24 +1242,32 @@ fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> f64 {
 fn watch_notice_latency(dir: &Path, n: usize) -> Vec<Duration> {
     let files = watch_files(dir, "w117", 10);
     let args: Vec<&str> = files.iter().map(|f| f.to_str().expect("パス")).collect();
-    let (mut t, _) = Term::start(&args, "", None);
-    t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
-    // 監視の登録 (io の作業) が済むまで待つ
-    thread::sleep(Duration::from_secs(2));
     let screen = |t: &Term| t.parser.lock().unwrap().screen().contents();
     let mut out = Vec::with_capacity(n);
+    // 印の付いた文書は 2 度目の変更で知らせない (WATCH-7) ので、表示していない 9 個を 1 度ずつ書いたら起動し直す
+    let per = files.len() - 1;
+    let mut term: Option<Term> = None;
     for r in 0..n {
-        let k = 1 + r % (files.len() - 1);
+        if r % per == 0 {
+            drop(term.take());
+            let (t, _) = Term::start(&args, "", None);
+            t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
+            // 監視の登録 (io の作業) が済むまで待つ
+            thread::sleep(Duration::from_secs(2));
+            term = Some(t);
+        }
+        let t = term.as_mut().expect("端末");
+        let k = 1 + r % per;
         // 前の知らせ (情報) を次の打鍵で消す (→ は本文を変えない)
         t.send(b"\x1b[C");
         t.wait("知らせが消える", || {
-            !screen(&t).contains("外部で変更されました")
+            !screen(t).contains("外部で変更されました")
         });
         thread::sleep(Duration::from_millis(200));
         let want = format!("w117{k}.txt が外部で変更されました");
         let start = Instant::now();
         std::fs::write(&files[k], format!("w117 {k} run {r}\n")).expect("書く");
-        t.wait("外部変更の知らせ", || screen(&t).contains(&want));
+        t.wait("外部変更の知らせ", || screen(t).contains(&want));
         out.push(start.elapsed());
     }
     out
