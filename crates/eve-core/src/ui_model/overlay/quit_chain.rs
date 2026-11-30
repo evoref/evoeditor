@@ -335,10 +335,8 @@ impl EditorState {
 
     /// 終了コード `code` で終了する要求。「保存を中止して終了」の最中は、その終了コードを変えない。
     fn request_quit_with(&mut self, code: u8) -> CommandResult {
-        if self.ui.quit_abort.is_none() {
-            self.ui.quit_code = code;
-        }
-        // 名前を付けて保存の照合の間は無視する (03 §9.7 の全状態の遷移表の `CheckTarget` の行。終了の連鎖を始めない)
+        // 名前を付けて保存の照合の間は無視する (03 §9.7 の全状態の遷移表の `CheckTarget` の行。終了の連鎖を始めない)。
+        // 無視した要求では終了コードを変えない (前の `app.quit_with_error` の終了コードを保つ)
         if self.ignore_while_save_as_check() {
             return CommandResult::Done;
         }
@@ -346,6 +344,9 @@ impl EditorState {
         // `WritingRecovery` の行。Issue #665)
         if self.ui.quit_abort.is_none() && self.ignore_quit_while_chain_waits() {
             return CommandResult::Done;
+        }
+        if self.ui.quit_abort.is_none() {
+            self.ui.quit_code = code;
         }
         // 前の終了の連鎖が中止 (確認のキャンセルのほか、連鎖の中の保存の中止) で残っていれば捨てる。破棄の印を次の終了に
         // 持ち越さない (03 §9.8 の「キャンセル」と、その下の「連鎖の中止の後の印」。Issue #665)
@@ -383,12 +384,13 @@ impl EditorState {
         )
     }
 
-    /// 終了が進んでいるか: 後続が終了の保存・照合 (と標準入力の読込) がある、保存中の終了を待っている、または確認・入力が
-    /// 開いている (終了の連鎖の確認・名前の入力・保存の失敗の確認など)。進んでいなければ、残っている終了の連鎖は中止の
-    /// 名残である (03 §9.8)。
+    /// 終了が進んでいるか: 後続が終了の保存・照合 (と標準入力の読込) がある、または保存中の終了を待っている。進んでいなければ、
+    /// 残っている終了の連鎖は中止の名残である (03 §9.8)。開いているオーバーレイは見ない: `app.quit` はどのオーバーレイも
+    /// 素通りする (パレット・ファインダなど終了と関係の無いものも) ので、見ると名残の連鎖を使い続けてしまう。連鎖の確認・
+    /// 入力が開いている間の `app.quit` は、保存中でなければ `begin_quit` で連鎖を作り直すので、捨てても振る舞いは変わらない
+    /// (保存中なら、保存の後に全部を尋ね直す。安全側)。
     fn quit_in_progress(&self) -> bool {
         self.ui.quit_wait.is_some()
-            || self.ui.overlay.is_some()
             || self
                 .ui
                 .continuations

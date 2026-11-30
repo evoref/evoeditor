@@ -152,6 +152,39 @@ fn 連鎖の中の保存を中止したら_破棄の印を次の終了に持ち�
     assert!(dirty(&s, a) && dirty(&s, b), "破棄は内容を変えない");
 }
 
+// spec: 03 §9.8 の「連鎖の中止の後の印」(開いているオーバーレイでは判定しない。Issue #665 のレビューの指摘)
+#[test]
+fn 終了と関係の無いオーバーレイが開いていても_前の連鎖の破棄の印を使わない() {
+    let (mut s, _a, _b) = two_dirty();
+    run(&mut s, "app.quit", Args::new());
+    text(&mut s, "d");
+    text(&mut s, "s");
+    esc(&mut s);
+    assert_eq!(s.overlay(), "");
+
+    s.fs.add_file("/w/c.txt", b"ccc");
+    run(
+        &mut s,
+        "file.open",
+        Args::new().with_str("path", "/w/c.txt"),
+    );
+    s.text("z");
+    s.cmd("file.save");
+    // `app.quit` はパレットを素通りする
+    s.cmd("ui.palette_open");
+    assert_ne!(s.overlay(), "");
+    s.cmd("app.quit");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog");
+    assert!(
+        message(&mut s).starts_with("(1/2) "),
+        "前の連鎖の残りで続けない: {}",
+        message(&mut s)
+    );
+    text(&mut s, "d");
+    assert!(!quit_requested(&s), "前の連鎖で破棄した文書も尋ね直す");
+}
+
 #[test]
 fn 保存した文書は次へ進み_保存の続きは保存した文書に属する() {
     let (mut s, a, b) = two_dirty();
