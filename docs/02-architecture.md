@@ -694,6 +694,8 @@ enum FsErrorDetail {
     NotAFile                         /*デバイス・FIFO・ソケット (FileKind::Other)。kind は InvalidPath*/,
     Network                          /*ネットワーク上のファイルに到達できない。kind は Other*/,
     CrossDevice                      /*v0.2.0 の実装に無い (Unix の EXDEV は Other に写る。AtomicUnsupported に写すのは v0.3 の M12、SAF-23)。EXDEV。kind は Other (一時ファイルは同じディレクトリに作るので通常は起きない)*/,
+    NewFileUnsupported               /*v0.5.1 (Issue #635)。新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。05 §4.1 の「新規ファイル」)。
+                                       kind は Other (PermissionDenied にしない。文書に NoWritePermission を付けない、03 §9.7 (e))。何も書いていない*/,
 }
 ```
 

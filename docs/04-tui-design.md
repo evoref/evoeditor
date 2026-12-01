@@ -1567,7 +1567,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | ヒントバー (`normal`) | `hint.app.quit` / `hint.ui.palette_open` | 終了 / コマンド | 4、8 |
 | ヒントバー (`normal`) | `hint.file.save` / `hint.search.open` / `hint.file.open` (v0.5 の M31 の段 6 から `hint.workspace.open_file`。Ctrl+O をファインダに移した) / `hint.edit.undo` / `hint.cursor.goto_line` | 保存 / 検索 / 開く / 元に戻す / 行へ移動 | 4、4、4、8、8 |
 | ヒントバー (`overlay`) | `hint.ui.confirm` / `hint.ui.cancel` / `hint.ui.list_next` | 決定 / 取消 / 次へ | 4、4、4 |
-| ヒントバー (`overlay`、検索バー) | `hint.search.next` / `hint.search.prev` / `hint.search.toggle_case` / `hint.search.replace_all` | 次へ / 前へ / 大小 / 全置換 | 4、4、4、6 |
+| ヒントバー (`overlay`、検索バー) | `hint.search.next` / `hint.search.prev` / `hint.search.toggle_case` / `hint.search.replace` / `hint.search.replace_all` | 次へ / 前へ / 大小 / 置換 / 全置換 | 4、4、4、4、6 |
 | ステータスバー | `status.untitled` | 無題-{n} | 6 (n が 1 桁) |
 | ステータスバー | `status.loading.long` / `.short` | [読込中 {percent}%] / {percent}% | 12、3 (2 桁) |
 | ステータスバー (v0.4。先行表示の間、§8.7) | `status.partial.long` / `.short` | [先頭のみ {percent}%] / {percent}% | 16、3 (2 桁) |
@@ -1626,6 +1626,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | キー表記 (割当なし) | `ui.key.via_palette` | コマンドパレットから実行 | — |
 | 小さすぎる端末 (`Frame.texts.too_small`) | `ui.too_small` | 端末が小さすぎます ({cols}x{rows} 以上が必要) | — |
 
+- 検索バーのヒントバーの `Enter` の項目は、検索バーのフォーカスに従う (検索欄は「次へ」(`hint.search.next`)、置換欄は「置換」(`hint.search.replace`)、すべて置換のボタンは「全置換」(`hint.search.replace_all`)。`Enter` が実際に実行するコマンドと同じ語になる) (v0.5.1、Issue #663)。
 - 保存・読込・編集の拒否・退避・起動時の診断・終了時の stderr・パニックの文言は §15.2 の目録。
 - 表に無い文言 (コマンドの名前と説明 `cmd.*` 等) は言語ファイルが正本で、09 §11 の検査 (コードの MessageKey とのキー集合の差分ゼロ・ヒント幅・プレースホルダ名) で揃いを保つ。MessageKey の列挙と `locales/ja.toml` を起こすのは M1 で (08 §2.2)、本表と §15.2 のキーをそのまま使う。
 - 幅の評価: §8.7 / §8.8 の省略・圧縮は 80 桁・40 桁で確かめる (09 §3.5 の L4 のスナップショット)。
@@ -1652,12 +1653,13 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `info.save.partial_saved` | 途中まで読んだ標準入力の文書 (`LoadIncomplete`) の名前を付けて保存の成功 (v0.4 の M25、03 §9.2.2 の「`LoadIncomplete` の外し方」。`info.save.done` の代わりに出し、`LoadIncomplete` を外す)。`{size}` は開いた量 | 途中までの内容を {path} に保存しました ({size}) |
 | `info.save.escape_merged` | 開き直すと文字が変わる箇所の確認 (`ui.confirm.save.escape_merge`) で「このまま保存」を選んだ保存の成功 (v0.4 の M23、03 §8.3.1 の「つながったまま保存した後」)。`info.save.done` に代えて出す (文書の本文はエスケープ文字のまま。自動では再読込しない)。`{count}` は承認したつながりの件数。直接上書きで書いたときは `info.save.in_place` の後に出す。要点を先頭に置き、80 桁で見える長さにする | {path} を保存しました。開き直すと {count} 箇所が別の文字になります |
 | `info.save.unchanged` | 手順 0 (無編集。書き込まない) | 変更はありません (ファイルは書き換えていません) |
-| `info.save.in_progress` | 保存の連鎖の途中 (照合・保存ジョブの待ち、確認・名前の入力の表示中) に、同じ文書の保存要求 (`file.save` / `file.save_as` / `file.set_encoding`) を無視した (03 §9.7 の全状態の遷移表の「無視」。単独の保存の `Saving` への `file.save` はキューに積むので出さない)。ステータスバーの保存中の表示 (`status.saving.*`、§8.7) とは別に 1 回示す | 保存中です |
+| `info.save.in_progress` | 保存の連鎖の途中 (照合・保存ジョブの待ち、確認・名前の入力の表示中) に、同じ文書の保存要求 (`file.save` / `file.save_as` / `file.set_encoding`) を無視した (03 §9.7 の全状態の遷移表の「無視」。単独の保存の `Saving` への `file.save` はキューに積むので出さない)。名前を付けて保存の照合 (`CheckTarget`)・表現不能の置換の一覧の作成 (`BuildingReplacement`)・退避先への書込 (`WritingRecovery`) の間の `app.quit` / `app.quit_with_error` と、`CheckTarget` の間の `file.open` / `file.new` を無視したときも出す (同じ遷移表。`{path}` は待っている文書。v0.5.1、Issue #665)。ステータスバーの保存中の表示 (`status.saving.*`、§8.7) とは別に 1 回示す | 保存中です |
 | `info.save.in_place` | 直接上書きで保存した (承認後・一時ファイル規則・`file.save_strategy = "in_place"`。`SaveReport.method == InPlace`)。保存方式の表示はこのメッセージだけで、ステータスバーの項目にはしない。事前バックアップは成功後に消すので (05 §4.4 手順 9) 場所を示さない | {path} を直接上書きで保存しました |
 | `msg.save.failed` | 分類できない失敗 | {path} を保存できませんでした: {reason} / 別名で保存 ({key:file.save_as}) するか、権限を確認してください |
 | `msg.save.permission_denied` | PermissionDenied | {path} に書き込む権限がありません / 別名で保存するか、退避先に保存してください |
 | `msg.save.disk_full` | DiskFull (原子的保存・in-place とも書く前に検出) | ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません / 空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください |
 | `msg.save.read_only_fs` | ReadOnlyFs | {path} は読み取り専用の場所にあります / 別名で保存 ({key:file.save_as}) してください |
+| `msg.save.new_file_unsupported` (v0.5.1、Issue #635) | `Other` (detail = `NewFileUnsupported`。新規ファイルを上書きしない移動で作れない FS、05 §4.1) | {path} を保存できません: このファイルシステムでは新しいファイルを安全に作れません / 別の場所に保存 ({key:file.save_as}) するか、退避先に保存してください |
 | `msg.save.invalid_path` | InvalidPath (循環リンクを含む) | {path} には保存できません: {reason} / 別のファイル名で保存してください |
 | `msg.save.parent_missing` | 保存先のフォルダが無い (`NotFound` + `FsErrorDetail::ParentMissing { dir }`、02 §4.5 / 05 §4.1。存在しないパスを開いた新規ファイル。01 FR-101 AC-2。フォルダは作らず何も書かない) | {dir} が無いため {path} を保存できません / フォルダを作ってから {key:file.save} で再試行するか、別名で保存 ({key:file.save_as}) してください |
 | `msg.save.busy` | Busy (Windows の共有違反。再試行の後) | 他のプログラムが {path} を使用中のため保存できませんでした / そのプログラムを閉じて {key:file.save} で再試行するか、別名で保存してください |

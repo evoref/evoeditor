@@ -977,10 +977,19 @@ fn pipe_writer(path: &Path) {
     let _ = out.flush();
 }
 
-/// `cmd /c` の行にそのまま置けるパスか (空白・引用符・`cmd` の特殊文字を含まない。含むと引数の区切りが変わる)。
+/// `cmd /c` の行に置くパスを `\` 区切りにそろえる。cargo 1.100 は計測の実行ファイルを
+/// `target\release\build\evoeditor/<hash>\out\…` のように `/` 混じりのパスに置き、`cmd` は `/` 以降をスイッチと読む
+/// (`'C:' は、内部コマンドまたは外部コマンド…` で止まる)。
+#[cfg(windows)]
+fn cmd_path(p: &str) -> String {
+    p.replace('/', "\\")
+}
+
+/// `cmd /c` の行にそのまま置けるパスか (空白・引用符・`/`・`cmd` の特殊文字を含まない。含むと引数の区切りやスイッチが変わる)。
+/// `/` は `cmd_path` で `\` にそろえてから確かめる (残っていれば黙って壊れるので拒む)。
 #[cfg(windows)]
 fn cmd_safe(p: &str) -> bool {
-    !p.is_empty() && !p.chars().any(|c| " \t\"&|<>^%()!".contains(c))
+    !p.is_empty() && !p.chars().any(|c| " \t\"&|<>^%()!/".contains(c))
 }
 
 /// 起動 (`main` 入口) → 読み終えた文書の最初の Frame の `write` (区間の記録 `startup.first_loaded`)。
@@ -1086,9 +1095,11 @@ struct StdinRounds {
 #[cfg(windows)]
 fn stdin_rounds(dir: &Path, file: &Path, runs: usize, warmup: usize) -> StdinRounds {
     let me = std::env::current_exe().expect("計測の実行ファイル");
-    let me = me.to_str().expect("計測の実行ファイルのパス");
-    let file_s = file.to_str().expect("入力のパス");
-    for p in [me, file_s, EXE] {
+    let me = cmd_path(me.to_str().expect("計測の実行ファイルのパス"));
+    let file_s = cmd_path(file.to_str().expect("入力のパス"));
+    let exe = cmd_path(EXE);
+    let (me, file_s, exe) = (me.as_str(), file_s.as_str(), exe.as_str());
+    for p in [me, file_s, exe] {
         assert!(
             cmd_safe(p),
             "cmd の行に置けないパスです (空白・引用符・特殊文字を含まない場所で測ってください): {p}"
@@ -1103,7 +1114,7 @@ fn stdin_rounds(dir: &Path, file: &Path, runs: usize, warmup: usize) -> StdinRou
         let trace = dir.join(format!("stdin-{i}.jsonl"));
         let (t, _) = Term::start_exe(
             "cmd.exe",
-            &["/d", "/c", me, "--pipe-writer", file_s, "|", EXE, "-"],
+            &["/d", "/c", me, "--pipe-writer", file_s, "|", exe, "-"],
             "00000000",
             Some(&trace),
             &[],
@@ -1242,24 +1253,32 @@ fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> f64 {
 fn watch_notice_latency(dir: &Path, n: usize) -> Vec<Duration> {
     let files = watch_files(dir, "w117", 10);
     let args: Vec<&str> = files.iter().map(|f| f.to_str().expect("パス")).collect();
-    let (mut t, _) = Term::start(&args, "", None);
-    t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
-    // 監視の登録 (io の作業) が済むまで待つ
-    thread::sleep(Duration::from_secs(2));
     let screen = |t: &Term| t.parser.lock().unwrap().screen().contents();
     let mut out = Vec::with_capacity(n);
+    // 印の付いた文書は 2 度目の変更で知らせない (WATCH-7) ので、表示していない 9 個を 1 度ずつ書いたら起動し直す
+    let per = files.len() - 1;
+    let mut term: Option<Term> = None;
     for r in 0..n {
-        let k = 1 + r % (files.len() - 1);
+        if r % per == 0 {
+            drop(term.take());
+            let (t, _) = Term::start(&args, "", None);
+            t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
+            // 監視の登録 (io の作業) が済むまで待つ
+            thread::sleep(Duration::from_secs(2));
+            term = Some(t);
+        }
+        let t = term.as_mut().expect("端末");
+        let k = 1 + r % per;
         // 前の知らせ (情報) を次の打鍵で消す (→ は本文を変えない)
         t.send(b"\x1b[C");
         t.wait("知らせが消える", || {
-            !screen(&t).contains("外部で変更されました")
+            !screen(t).contains("外部で変更されました")
         });
         thread::sleep(Duration::from_millis(200));
         let want = format!("w117{k}.txt が外部で変更されました");
         let start = Instant::now();
         std::fs::write(&files[k], format!("w117 {k} run {r}\n")).expect("書く");
-        t.wait("外部変更の知らせ", || screen(&t).contains(&want));
+        t.wait("外部変更の知らせ", || screen(t).contains(&want));
         out.push(start.elapsed());
     }
     out

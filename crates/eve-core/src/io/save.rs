@@ -146,7 +146,12 @@ impl EditorState {
             // 後続を付け直したので、`Esc` で後続を取り消した印 (`cancel_origin = User`) は外す (03 §9.7 の
             // `cancel_origin = User` の行の `app.quit` と同じ。取消しが間に合っていれば中止になり、後続は行わない)
             self.ui.save_cancelled_by_user.remove(&job);
-            self.ui.continuations.insert(job, cont);
+            // 後続が終了の保存は、閉じる・開き直しで置き換えずに終了を保つ (終了は文書を閉じることも含む。(f) 1 で
+            // 置き換え・開き直しを終了で置き換えるのと同じ優先。03 §9.7 の「後続が終了の保存に、ほかの後続を付けるとき」、
+            // Issue #665)
+            if self.ui.continuations.get(&job) != Some(&Continuation::Quit) {
+                self.ui.continuations.insert(job, cont);
+            }
             // 後続を付けた保存は単独の保存でなくなるので、積んだ保存要求も捨てる (03 §9.3 手順 4)
             self.io.save_queue.remove(&doc_id);
             return CommandResult::Pending(job);
@@ -737,6 +742,24 @@ impl EditorState {
         }
         self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, shown);
         Some(CommandResult::Done)
+    }
+
+    /// 表現不能の置換の一覧を作る間 (`BuildingReplacement`) と退避先に書く間 (`WritingRecovery`) の `app.quit` を無視して
+    /// `info.save.in_progress` を示し、`true` を返す (03 §9.7 の全状態の遷移表の「無視」。どの文書の待ちでも同じ)。
+    /// 待っていなければ `false` (呼び側が終了へ進む)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn ignore_quit_while_chain_waits(&mut self) -> bool {
+        let Some(doc) = self.io.pending.values().find_map(|p| match p {
+            Pending::ReplaceUnmappable { ask, .. } => Some(ask.doc),
+            Pending::WriteRecovery { doc, .. } => Some(*doc),
+            _ => None,
+        }) else {
+            return false;
+        };
+        let shown = self.save_abort_path(doc).unwrap_or_default();
+        self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
+        true
     }
 
     /// 同じ文書の保存要求 `req` が保存の連鎖の途中に届いた (03 §9.7 の全状態の遷移表の `file.save` の列)。単独の保存

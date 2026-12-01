@@ -11,6 +11,20 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-01
+
+A patch release that fixes bugs in v0.5.0. There are no new features. When you update from v0.5.0, your settings files keep working.
+
+### Fixed
+
+- **Quit confirmation and saving disagreed**: after you stopped a save partway through the quit confirmation, asking to quit again while another document was being saved could quit without asking again about a document you had answered "Discard" for in the earlier confirmation. Asking to quit again now asks about every unsaved document again. Also, if a save was waiting to quit and you chose "Save" in the close confirmation for that document, the quit was dropped and only the document was closed; now the editor quits when the save finishes (press `Esc` to cancel the continuation of the save if you no longer want to quit). Quit while writing to the recovery folder or while building the list of replacements for unrepresentable characters is now ignored with "Saving" (it used to show the unsaved-changes confirmation). (#665)
+- **`Enter` in the search bar hint**: the hint bar showed "Enter Next" even when the focus was on the replace field or the `[A] Replace all` button. It now shows "Replace" or "ReplAll" to match the focus. (#663)
+- **How a failed save is reported on file systems that cannot create new files**: on file systems that cannot safely create a new file, such as WSL DrvFs backed by a FAT / exFAT drive, a failed save of a new file said that you had no permission to write and made the document read-only from then on. It now says that this file system cannot safely create new files, and the document stays editable. You can still save it in another location or to the recovery folder. Saving new files on such file systems is planned for v0.6 (known limitation in the bundled `README.en.md`). (#635)
+
+### Changed
+
+- **The known limitations in the bundled `README.md` / `README.en.md` now include the Smart App Control result**: in our check of v0.5.0, it started on Windows 11 with Smart App Control turned on. The decision can change with Microsoft's reputation data, so the limitation that it may be refused stays
+
 ## [0.5.0] - 2026-11-30
 
 This is the first release of v0.5, the first step toward everyday use. **It adds split panes, a finder to find and open files (`Ctrl+O`), search across the workspace, and multiple cursors.** It also adds a tab line, file watching and automatic reloading of settings files, per-OS/environment and per-language settings, workspace settings (`.eve/config.toml`) and `.editorconfig`, your own chords, bracket matching, toggling line comments, block selection, jump history, search history, and more, and startup is as fast as in v0.3.0 again. The downloads are the Windows zip and the Linux tar.gz on GitHub Releases; installation, updates, and known limitations are in the bundled `README.en.md` (Japanese: `README.md`). When you update from v0.4.0, your settings files keep working. Changes in behavior, such as `Ctrl+O` now opening the finder, are listed under "Changed" below. The product code is unchanged from [0.5.0-rc.1].

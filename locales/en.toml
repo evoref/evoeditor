@@ -524,6 +524,7 @@ save = "Save"
 next = "Next"
 open = "Find"
 prev = "Prev"
+replace = "Replace"
 replace_all = "ReplAll"
 toggle_case = "Case"
 
@@ -1353,6 +1354,10 @@ text = "{path} no longer exists"
 [msg.finder.match_failed]
 hint = "Change the text to filter again"
 text = "Failed to filter the files: {reason}"
+
+[msg.save.new_file_unsupported]
+hint = "Save it in another location ({key:file.save_as}), or save it to the recovery folder"
+text = "Cannot save {path}: this file system cannot safely create new files"
 
 [msg.save.permission_narrowed]
 hint = "Set the permissions again in the OS if needed"
