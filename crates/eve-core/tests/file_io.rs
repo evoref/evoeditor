@@ -965,6 +965,7 @@ fn busy_のときだけ再試行でき_照合を通って保存される() {
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::Busy);
     assert!(dialog_open(&s));
+    assert!(doc(&s).1.read_only.is_empty(), "書けない印を付けない");
     s.answer_key("t");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
@@ -975,6 +976,27 @@ fn busy_のときだけ再試行でき_照合を通って保存される() {
     s.answer_key("t");
     s.run_jobs();
     assert!(dialog_open(&s));
+}
+
+// 保存の前の照合 (内容ハッシュ) で元のファイルを使用中で読めないとき: 何も書かずに Busy で、書けない印を付けず、再試行できる
+// (Issue #705。WSL の DrvFs の共有違反と Windows の共有違反)
+// spec: 03 §9.6、03 §9.7 (e)、05 §4.3
+// verifies: FR-116
+#[test]
+fn 保存の前の照合で使用中なら書けない印を付けずに再試行できる() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"abc");
+    open(&mut s, "/w/a.txt");
+    s.cmd("cursor.doc_end");
+    type_text(&mut s, "d");
+    s.fs.fail_next(eve_testkit::FsOp::OpenRead, eve_core::FsErrorKind::Busy);
+    run(&mut s, "file.save", Args::new());
+    assert!(dialog_open(&s));
+    assert!(doc(&s).1.read_only.is_empty(), "書けない印を付けない");
+    assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abc");
+    s.answer_key("t");
+    s.run_jobs();
+    assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
 }
 
 // 03 §9.7: 開き直しの「保存」の後続は、保存した文書に属する。保存の完了までに別の dirty な文書へ

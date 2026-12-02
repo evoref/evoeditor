@@ -11,8 +11,10 @@ use eve_view::{DocumentId, EditorEvent, MessageLevel};
 use crate::document::Document;
 use crate::editor::state::EditorState;
 use crate::io::error_keys::reason_label;
+use crate::io::fs::TargetTouch;
 use crate::io::fspath::FsPath;
 use crate::io::pending::Pending;
+use crate::io::save_abort::SuspectSave;
 use crate::io::snapshot::SnapshotScope;
 use crate::jobs::{JobError, JobKind, JobResult, SaveStrategy};
 use crate::ui_model::keys;
@@ -25,37 +27,43 @@ pub(crate) struct ClosingDoc {
     pub unsaved: bool,
 }
 
-/// 保存の結果 `r` が、元のファイルが元の内容のまま (または新しい内容) と言えない失敗か (03 §9.7.1 の (a) の表)。
+/// 保存の失敗 `err` が保存先に触れたか (03 §9.7.1 の (a) の表)。触れた・分からないなら、元のファイルが元の内容のまま
+/// (または新しい内容) と言えない。
 ///
 /// spec: 03 §9.7.1
-fn target_suspect(r: &JobResult) -> bool {
-    let JobResult::Failed { err } = r else {
-        return false;
-    };
+pub(crate) fn target_touch(err: &JobError) -> TargetTouch<'_> {
     match err {
-        JobError::Fs(e) => e.target_suspect(),
+        JobError::Fs(e) => e.target_touch(),
         // どの段で止まったかが分からない
-        JobError::Panic | JobError::OutOfMemory { .. } => true,
+        JobError::Panic | JobError::OutOfMemory { .. } => TargetTouch::Unknown,
         // 何も書いていない。新しい種類は、ここで扱いを決める (ワイルドカードを使わない)
-        JobError::Cancelled | JobError::VerifyFailed => false,
+        JobError::Cancelled | JobError::VerifyFailed => TargetTouch::Untouched,
     }
 }
 
 impl EditorState {
     /// 文書 `doc` の保存の結果が届いた (どの経路の保存でも 1 回だけ呼ぶ)。元のファイルを信じられなくなる失敗なら、文書を
     /// 変更ありにする: 保存点を無くし (Undo / Redo で戻らない)、終了の連鎖の「破棄」の答えを取り消す。
+    /// 保存先 `path` とバックアップのパスは、この後の中止の知らせのために文書に覚える (`save_abort.rs`)。
     ///
-    /// spec: 03 §9.7.1
-    pub(crate) fn note_save_result(&mut self, doc: DocumentId, r: &JobResult) {
+    /// spec: 03 §9.7.1, 03 §9.7
+    pub(crate) fn note_save_result(&mut self, doc: DocumentId, path: &FsPath, r: &JobResult) {
         // 直接上書きの書込中の公開物 (変更なしの文書のもの) も見直す
         self.mark_snapshot_update(doc);
-        if !target_suspect(r) {
+        let JobResult::Failed { err } = r else {
             return;
-        }
+        };
+        let backup = match target_touch(err) {
+            TargetTouch::Untouched => return,
+            TargetTouch::Touched { backup } => backup,
+            TargetTouch::Unknown => None,
+        };
         if let Some(d) = self.docs.documents.get_mut(&doc) {
             d.clear_save_point();
+            SuspectSave::note(&mut d.suspect_saves, path, backup);
         } else if let Some(c) = self.io.closing.get_mut(&doc) {
             c.doc.clear_save_point();
+            SuspectSave::note(&mut c.doc.suspect_saves, path, backup);
             c.unsaved = true;
         }
         self.forget_discard_mark(doc);

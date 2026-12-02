@@ -608,6 +608,7 @@ no_room = "ペインを分ける広さがありません。端末を広げるか
 single_pane = "ペインが 1 つだけです"
 
 [info.paste]
+discarded = "ここには貼り付けられないため、貼り付けの内容を捨てました"
 first_line_only = "入力欄には最初の行だけを貼り付けました"
 as_bytes = "不正なバイト {count} 個を、バイトのまま貼り付けました"
 escape_as_text = "不正なバイト {count} 個は、この文書ではバイトとして扱えないため <0xNN> の文字列として貼り付けました"
@@ -662,6 +663,9 @@ to_recovery = "退避先 {target} に保存しました。元のファイル {pa
 unchanged = "変更はありません (ファイルは書き換えていません)"
 
 [info.save.suffix]
+target_suspect = "({path} は元の状態ではない可能性があります)"
+target_suspect_backup = "({path} は元の状態ではない可能性があります。前に失敗した保存が書き込む前の内容: {backup})"
+tmp_may_remain = "保存しようとした内容が、保存先 (リンクならリンク先) と同じフォルダの、名前に .eve-tmp- を含む一時ファイルに残っていることがあります"
 transform_kept = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています。{key:edit.undo} で戻せます"
 transform_remains = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています"
 transform_reverted = "保存時の変換 (行末の空白・末尾の改行) は戻しました"
@@ -1274,6 +1278,14 @@ text = "{path} が見つからないため読み込み直せません"
 hint = "必要なら保存後に設定し直してください"
 text = "{path} の ACL・拡張属性は引き継がれません"
 
+[msg.save.aborted_suspect]
+hint = "別名で保存 ({key:file.save_as}) すると、編集した内容を残せます"
+text = "保存を中止しました ({path} は元の状態ではない可能性があります)"
+
+[msg.save.aborted_suspect_backup]
+hint = "別名で保存 ({key:file.save_as}) すると、編集した内容を残せます"
+text = "保存を中止しました ({path} は元の状態ではない可能性があります。書き込む前の内容: {backup})"
+
 [msg.save.attributes_not_copied]
 hint = "必要なら OS で設定し直してください"
 text = "{path} の権限・属性の一部を引き継げませんでした: {reason}"
@@ -1305,6 +1317,10 @@ text = "{path} はリンクで、リンク先 {target} がありません。保�
 [msg.save.disk_full]
 hint = "空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください"
 text = "ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません"
+
+[msg.save.disk_full_suspect]
+hint = "空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください"
+text = "ディスクの空きが足りないため {path} を保存できませんでした"
 
 [msg.save.encoding_unsupported_iso2022]
 hint = "文字コードを指定して開き直す ({key:file.reopen_with_encoding}) で別の文字コード (UTF-8 等) として開き直してください"
@@ -1397,6 +1413,10 @@ text = "{path} を保存しましたが、一時ファイル {tmp} を消せま�
 [msg.save.verify_failed]
 hint = "元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します"
 text = "{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)。ファイルは変更していません"
+
+[msg.save.verify_failed_suspect]
+hint = "元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します"
+text = "{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)"
 
 [msg.save_as.not_a_file]
 hint = "別のファイル名を入力してください"

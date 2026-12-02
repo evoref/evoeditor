@@ -79,6 +79,18 @@ pub(crate) fn save_error_key(e: &FsError) -> &'static str {
     }
 }
 
+/// 元のファイルが無傷と言えない失敗 (`EditorState::save_suspect_note` があるとき) の文言キー: 「ファイルは変更していません」と
+/// 言い切るキーを、言わないものに替える。言い切る `msg.save.*` を足したら、ここにも足す。
+///
+/// spec: 03 §9.7, 04 §15.2
+pub(crate) fn without_intact_claim(key: &'static str) -> &'static str {
+    match key {
+        keys::MSG_SAVE_DISK_FULL => keys::MSG_SAVE_DISK_FULL_SUSPECT,
+        keys::MSG_SAVE_VERIFY_FAILED => keys::MSG_SAVE_VERIFY_FAILED_SUSPECT,
+        other => other,
+    }
+}
+
 /// 「中止して終了」の最中に失敗した保存の、標準エラー出力の行のキー (`stderr.quit_abort.*`)。
 pub(crate) fn quit_abort_stderr_key(kind: &FsErrorKind) -> &'static str {
     match kind {

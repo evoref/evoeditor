@@ -610,6 +610,7 @@ no_room = "There is no room to split the pane. Enlarge the terminal or close ano
 single_pane = "There is only one pane"
 
 [info.paste]
+discarded = "Cannot paste here; the pasted text was discarded"
 first_line_only = "Only the first line was pasted into the input field"
 as_bytes = "Pasted {count} invalid bytes as bytes"
 escape_as_text = "{count} invalid bytes were pasted as <0xNN> text, because this document cannot hold them as bytes"
@@ -664,6 +665,9 @@ to_recovery = "Saved to {target}. The original file {path} was not saved"
 unchanged = "No changes (the file was not rewritten)"
 
 [info.save.suffix]
+target_suspect = "({path} may not be in its original state)"
+target_suspect_backup = "({path} may not be in its original state. Content before the earlier failed save wrote to it: {backup})"
+tmp_may_remain = "The content being saved may remain in a temporary file with .eve-tmp- in its name, in the same folder as the file (for a link, its target)"
 transform_kept = "The on-save cleanup (trailing whitespace, final newline) is still in the text; press {key:edit.undo} to undo it"
 transform_remains = "The on-save cleanup (trailing whitespace, final newline) is still in the text"
 transform_reverted = "The on-save cleanup (trailing whitespace, final newline) was undone"
@@ -1276,6 +1280,14 @@ text = "Cannot reload because {path} was not found"
 hint = "Set them again after saving if needed"
 text = "The ACL and extended attributes of {path} are not preserved"
 
+[msg.save.aborted_suspect]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
+text = "Save cancelled ({path} may not be in its original state)"
+
+[msg.save.aborted_suspect_backup]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
+text = "Save cancelled ({path} may not be in its original state. Content before writing: {backup})"
+
 [msg.save.attributes_not_copied]
 hint = "Set them again in the OS if needed"
 text = "Some permissions and attributes of {path} could not be carried over: {reason}"
@@ -1307,6 +1319,10 @@ text = "{path} is a link, and its target {target} does not exist. It was not sav
 [msg.save.disk_full]
 hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
 text = "Could not save {path} because there is not enough free disk space. The file was not changed"
+
+[msg.save.disk_full_suspect]
+hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
+text = "Could not save {path} because there is not enough free disk space"
 
 [msg.save.encoding_unsupported_iso2022]
 hint = "Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})"
@@ -1399,6 +1415,10 @@ text = "Saved {path}, but the temporary file {tmp} could not be deleted (it is t
 [msg.save.verify_failed]
 hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
 text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug). The file was not changed"
+
+[msg.save.verify_failed_suspect]
+hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
+text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug)"
 
 [msg.save_as.not_a_file]
 hint = "Enter a different file name"

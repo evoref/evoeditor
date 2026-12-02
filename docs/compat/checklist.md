@@ -121,6 +121,7 @@ v0.2 の Linux の受入は、開発 PC の **WSL2 (Ubuntu)** を **Windows Term
 | L6 | B1〜B4 を WSL の中で行う (Microsoft IME と Google 日本語入力) | B1〜B4 と同じ |
 | L7 | tmux (README の推奨設定あり) の中で A1・A2・C1・C2・F1 を行い、未保存のまま `tmux kill-session` する | 動作は tmux の外と同じ。kill-session で L2 と同じく退避される |
 | L8 | tmux の推奨設定なし (`tmux -f /dev/null`) で `Esc` と `Ctrl+Shift` を含むキーを押す | 動く (`Esc` の反応が遅いのは tmux の `escape-time` のため。README の既知の制約のとおり) |
+| L9 | (v0.5.2。開発の環境で行う。05 §4.3 の「使用中と権限の不足の見分け」) リポジトリで `EVE_TEST_DRVFS_DIR=<後ろが NTFS の DrvFs の上のフォルダ> cargo test -p eve-platform --test drvfs_in_use -- --test-threads=1` を実行する (`powershell.exe` と `python3` が要る。CI では動かない) | すべて通る (環境変数が無いと、何も確かめずに通る) |
 
 ## N. 標準入力 (v0.4 の M25。記録は `stdin.md`)
 
