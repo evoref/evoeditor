@@ -545,7 +545,7 @@ title = "利点とトレードオフ"
 id = "02 §7"
 file = "docs/02-architecture.md"
 line = 1105
-end = 1219
+end = 1220
 title = "入力抽象 (Key / Mouse / Text / IME)"
 
 [[section]]
@@ -559,336 +559,336 @@ title = "InputEvent (eve-view)"
 id = "02 §7.2"
 file = "docs/02-architecture.md"
 line = 1162
-end = 1200
+end = 1201
 title = "キーマップ解決は core で行う"
 
 [[section]]
 id = "02 §7.3"
 file = "docs/02-architecture.md"
-line = 1201
-end = 1219
+line = 1202
+end = 1220
 title = "マウス"
 
 [[section]]
 id = "02 §8"
 file = "docs/02-architecture.md"
-line = 1220
-end = 1569
+line = 1221
+end = 1570
 title = "状態と描画の分離 (ViewModel)"
 
 [[section]]
 id = "02 §8.1"
 file = "docs/02-architecture.md"
-line = 1222
-end = 1233
+line = 1223
+end = 1234
 title = "方針 ([ADR-0008](10-decisions.md#adr-0008-viewmodel-による描画分離))"
 
 [[section]]
 id = "02 §8.2"
 file = "docs/02-architecture.md"
-line = 1234
-end = 1535
+line = 1235
+end = 1536
 title = "Frame の構造 (擬似コード)"
 
 [[section]]
 id = "02 §8.2.1"
 file = "docs/02-architecture.md"
-line = 1351
-end = 1535
+line = 1352
+end = 1536
 title = "v0.6 で足す型 (M37 の eve-view の設計)"
 
 [[section]]
 id = "02 §8.3"
 file = "docs/02-architecture.md"
-line = 1536
-end = 1540
+line = 1537
+end = 1541
 title = "レイアウト責任"
 
 [[section]]
 id = "02 §8.4"
 file = "docs/02-architecture.md"
-line = 1541
-end = 1569
+line = 1542
+end = 1570
 title = "境界型の契約と凍結段階"
 
 [[section]]
 id = "02 §9"
 file = "docs/02-architecture.md"
-line = 1570
-end = 2220
+line = 1571
+end = 2221
 title = "イベントループとスレッドモデル"
 
 [[section]]
 id = "02 §9.1"
 file = "docs/02-architecture.md"
-line = 1572
-end = 1608
+line = 1573
+end = 1609
 title = "スレッド一覧 ([ADR-0006](10-decisions.md#adr-0006-スレッドモデルと-async-境界))"
 
 [[section]]
 id = "02 §9.2"
 file = "docs/02-architecture.md"
-line = 1609
-end = 1848
+line = 1610
+end = 1849
 title = "メインループ (擬似コード)"
 
 [[section]]
 id = "02 §9.3"
 file = "docs/02-architecture.md"
-line = 1849
-end = 2170
+line = 1850
+end = 2171
 title = "ジョブとキャンセル"
 
 [[section]]
 id = "02 §9.4"
 file = "docs/02-architecture.md"
-line = 2171
-end = 2177
+line = 2172
+end = 2178
 title = "async 境界"
 
 [[section]]
 id = "02 §9.5"
 file = "docs/02-architecture.md"
-line = 2178
-end = 2194
+line = 2179
+end = 2195
 title = "起動シーケンス (NFR-101 対応)"
 
 [[section]]
 id = "02 §9.6"
 file = "docs/02-architecture.md"
-line = 2195
-end = 2220
+line = 2196
+end = 2221
 title = "終了・シグナル"
 
 [[section]]
 id = "02 §10"
 file = "docs/02-architecture.md"
-line = 2221
-end = 2430
+line = 2222
+end = 2431
 title = "拡張点 (Extension Points) とプラグイン方針"
 
 [[section]]
 id = "02 §10.1"
 file = "docs/02-architecture.md"
-line = 2223
-end = 2331
+line = 2224
+end = 2332
 title = "MVP 時点で用意する拡張点 (内部 API)"
 
 [[section]]
 id = "02 §10.2"
 file = "docs/02-architecture.md"
-line = 2332
-end = 2390
+line = 2333
+end = 2391
 title = "AI 連携のアーキテクチャ上の位置づけ ([ADR-0013](10-decisions.md#adr-0013-ai-連携の基本方針))"
 
 [[section]]
 id = "02 §10.2.1"
 file = "docs/02-architecture.md"
-line = 2360
-end = 2390
+line = 2361
+end = 2391
 title = "Proposal モデル (正本)"
 
 [[section]]
 id = "02 §10.3"
 file = "docs/02-architecture.md"
-line = 2391
-end = 2396
+line = 2392
+end = 2397
 title = "外部プラグイン機構 ([ADR-0014](10-decisions.md#adr-0014-拡張プラグイン機構の方針))"
 
 [[section]]
 id = "02 §10.4"
 file = "docs/02-architecture.md"
-line = 2397
-end = 2414
+line = 2398
+end = 2415
 title = "権限モデル (AI・プラグイン共通、骨子)"
 
 [[section]]
 id = "02 §10.5"
 file = "docs/02-architecture.md"
-line = 2415
-end = 2430
+line = 2416
+end = 2431
 title = "駆動 API (Stage D)"
 
 [[section]]
 id = "02 §11"
 file = "docs/02-architecture.md"
-line = 2431
-end = 2540
+line = 2432
+end = 2541
 title = "エラー処理・パニック・ログ"
 
 [[section]]
 id = "02 §11.1"
 file = "docs/02-architecture.md"
-line = 2433
-end = 2443
+line = 2434
+end = 2444
 title = "エラー処理方針 ([ADR-0012](10-decisions.md#adr-0012-エラー処理とログ))"
 
 [[section]]
 id = "02 §11.2"
 file = "docs/02-architecture.md"
-line = 2444
-end = 2530
+line = 2445
+end = 2531
 title = "パニック時の扱い (NFR-302)"
 
 [[section]]
 id = "02 §11.2.1"
 file = "docs/02-architecture.md"
-line = 2452
-end = 2525
+line = 2453
+end = 2526
 title = "緊急退避の方式 (正本、ADR-0023)"
 
 [[section]]
 id = "02 §11.2.2"
 file = "docs/02-architecture.md"
-line = 2526
-end = 2530
+line = 2527
+end = 2531
 title = "メモリ不足とスタックオーバーフロー"
 
 [[section]]
 id = "02 §11.3"
 file = "docs/02-architecture.md"
-line = 2531
-end = 2540
+line = 2532
+end = 2541
 title = "ログ"
 
 [[section]]
 id = "02 §12"
 file = "docs/02-architecture.md"
-line = 2541
-end = 2587
+line = 2542
+end = 2588
 title = "後続文書との責務境界"
 
 [[section]]
 id = "02 §12.1"
 file = "docs/02-architecture.md"
-line = 2543
-end = 2556
+line = 2544
+end = 2557
 title = "文書と crate の対応"
 
 [[section]]
 id = "02 §12.2"
 file = "docs/02-architecture.md"
-line = 2557
-end = 2583
+line = 2558
+end = 2584
 title = "境界をまたぐ型の所有者"
 
 [[section]]
 id = "02 §12.3"
 file = "docs/02-architecture.md"
-line = 2584
-end = 2587
+line = 2585
+end = 2588
 title = "正本マップ (本書が正本の概念)"
 
 [[section]]
 id = "02 §13"
 file = "docs/02-architecture.md"
-line = 2588
-end = 2691
+line = 2589
+end = 2692
 title = "主要クレート選定"
 
 [[section]]
 id = "02 §13.0"
 file = "docs/02-architecture.md"
-line = 2592
-end = 2595
+line = 2593
+end = 2596
 title = "依存追加の評価基準"
 
 [[section]]
 id = "02 §13.1"
 file = "docs/02-architecture.md"
-line = 2596
-end = 2602
+line = 2597
+end = 2603
 title = "テキストバッファ"
 
 [[section]]
 id = "02 §13.2"
 file = "docs/02-architecture.md"
-line = 2603
-end = 2611
+line = 2604
+end = 2612
 title = "端末 / TUI"
 
 [[section]]
 id = "02 §13.3"
 file = "docs/02-architecture.md"
-line = 2612
-end = 2619
+line = 2613
+end = 2620
 title = "Unicode"
 
 [[section]]
 id = "02 §13.4"
 file = "docs/02-architecture.md"
-line = 2620
-end = 2648
+line = 2621
+end = 2649
 title = "文字コード"
 
 [[section]]
 id = "02 §13.5"
 file = "docs/02-architecture.md"
-line = 2649
-end = 2658
+line = 2650
+end = 2659
 title = "検索"
 
 [[section]]
 id = "02 §13.6"
 file = "docs/02-architecture.md"
-line = 2659
-end = 2667
+line = 2660
+end = 2668
 title = "並行処理"
 
 [[section]]
 id = "02 §13.7"
 file = "docs/02-architecture.md"
-line = 2668
-end = 2691
+line = 2669
+end = 2692
 title = "その他"
 
 [[section]]
 id = "02 §14"
 file = "docs/02-architecture.md"
-line = 2692
-end = 2727
+line = 2693
+end = 2728
 title = "性能設計の要点"
 
 [[section]]
 id = "02 §14.1"
 file = "docs/02-architecture.md"
-line = 2707
-end = 2727
+line = 2708
+end = 2728
 title = "メモリと安定性の規則"
 
 [[section]]
 id = "02 §15"
 file = "docs/02-architecture.md"
-line = 2728
-end = 2744
+line = 2729
+end = 2745
 title = "セキュリティ境界"
 
 [[section]]
 id = "02 §16"
 file = "docs/02-architecture.md"
-line = 2745
-end = 2764
+line = 2746
+end = 2765
 title = "frontend 境界チェックリスト"
 
 [[section]]
 id = "02 §17"
 file = "docs/02-architecture.md"
-line = 2765
-end = 2829
+line = 2766
+end = 2830
 title = "AI 連携に適した開発構成"
 
 [[section]]
 id = "02 §17.1"
 file = "docs/02-architecture.md"
-line = 2769
-end = 2814
+line = 2770
+end = 2815
 title = "リポジトリ構成 (案)"
 
 [[section]]
 id = "02 §17.2"
 file = "docs/02-architecture.md"
-line = 2815
-end = 2829
+line = 2816
+end = 2830
 title = "構造上の規約"
 
 [[section]]
@@ -7460,217 +7460,217 @@ section = "02 §4.3"
 [[id]]
 id = "PNL-1"
 file = "docs/02-architecture.md"
-line = 1421
+line = 1422
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-2"
 file = "docs/02-architecture.md"
-line = 1422
+line = 1423
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-3"
 file = "docs/02-architecture.md"
-line = 1423
+line = 1424
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-4"
 file = "docs/02-architecture.md"
-line = 1424
+line = 1425
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-5"
 file = "docs/02-architecture.md"
-line = 1425
+line = 1426
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-6"
 file = "docs/02-architecture.md"
-line = 1426
+line = 1427
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-7"
 file = "docs/02-architecture.md"
-line = 1427
+line = 1428
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-8"
 file = "docs/02-architecture.md"
-line = 1428
+line = 1429
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-9"
 file = "docs/02-architecture.md"
-line = 1429
+line = 1430
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-10"
 file = "docs/02-architecture.md"
-line = 1430
+line = 1431
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-11"
 file = "docs/02-architecture.md"
-line = 1431
+line = 1432
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-12"
 file = "docs/02-architecture.md"
-line = 1432
+line = 1433
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-13"
 file = "docs/02-architecture.md"
-line = 1433
+line = 1434
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-1"
 file = "docs/02-architecture.md"
-line = 1476
+line = 1477
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-2"
 file = "docs/02-architecture.md"
-line = 1477
+line = 1478
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-3"
 file = "docs/02-architecture.md"
-line = 1478
+line = 1479
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-4"
 file = "docs/02-architecture.md"
-line = 1479
+line = 1480
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-5"
 file = "docs/02-architecture.md"
-line = 1480
+line = 1481
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-6"
 file = "docs/02-architecture.md"
-line = 1481
+line = 1482
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-7"
 file = "docs/02-architecture.md"
-line = 1482
+line = 1483
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-8"
 file = "docs/02-architecture.md"
-line = 1483
+line = 1484
 section = "02 §8.2.1"
 
 [[id]]
 id = "M41"
 file = "docs/02-architecture.md"
-line = 1503
+line = 1504
 section = "02 §8.2.1"
 
 [[id]]
 id = "M42"
 file = "docs/02-architecture.md"
-line = 1504
+line = 1505
 section = "02 §8.2.1"
 
 [[id]]
 id = "M43"
 file = "docs/02-architecture.md"
-line = 1505
+line = 1506
 section = "02 §8.2.1"
 
 [[id]]
 id = "MR1"
 file = "docs/02-architecture.md"
-line = 2713
+line = 2714
 section = "02 §14.1"
 
 [[id]]
 id = "MR2"
 file = "docs/02-architecture.md"
-line = 2714
+line = 2715
 section = "02 §14.1"
 
 [[id]]
 id = "MR3"
 file = "docs/02-architecture.md"
-line = 2715
+line = 2716
 section = "02 §14.1"
 
 [[id]]
 id = "MR4"
 file = "docs/02-architecture.md"
-line = 2716
+line = 2717
 section = "02 §14.1"
 
 [[id]]
 id = "MR5"
 file = "docs/02-architecture.md"
-line = 2717
+line = 2718
 section = "02 §14.1"
 
 [[id]]
 id = "MR6"
 file = "docs/02-architecture.md"
-line = 2718
+line = 2719
 section = "02 §14.1"
 
 [[id]]
 id = "MR7"
 file = "docs/02-architecture.md"
-line = 2719
+line = 2720
 section = "02 §14.1"
 
 [[id]]
 id = "MR8"
 file = "docs/02-architecture.md"
-line = 2720
+line = 2721
 section = "02 §14.1"
 
 [[id]]
 id = "MR9"
 file = "docs/02-architecture.md"
-line = 2721
+line = 2722
 section = "02 §14.1"
 
 [[id]]
 id = "MR10"
 file = "docs/02-architecture.md"
-line = 2722
+line = 2723
 section = "02 §14.1"
 
 [[id]]
 id = "MR11"
 file = "docs/02-architecture.md"
-line = 2723
+line = 2724
 section = "02 §14.1"
 
 [[id]]
 id = "MR12"
 file = "docs/02-architecture.md"
-line = 2724
+line = 2725
 section = "02 §14.1"
 
 [[id]]

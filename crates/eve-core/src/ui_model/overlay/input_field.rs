@@ -12,6 +12,7 @@ use crate::command::ids;
 use crate::command::{Args, CommandInvocation, CommandResult, RejectReason};
 
 use crate::editor::state::EditorState;
+use crate::editor::text_target::InputFocus;
 
 use super::Overlay;
 
@@ -25,7 +26,7 @@ pub(crate) fn field_selection(all_selected: bool, len: usize) -> Option<Range<us
 }
 
 /// 編集中の 1 行の入力欄 (テキスト・カーソル・欄内全選択)。
-struct FieldMut<'a> {
+pub(crate) struct FieldMut<'a> {
     text: &'a mut String,
     cursor: &'a mut usize,
     all_selected: &'a mut bool,
@@ -51,13 +52,8 @@ fn is_field_command(id: &str) -> bool {
 }
 
 impl EditorState {
-    /// 貼り付けを受けられる入力欄があるか。
-    pub(crate) fn input_mut_available(&mut self) -> bool {
-        self.input_mut().is_some()
-    }
-
-    /// 入力欄 (プロンプトとパレットで共通の編集)。
-    fn input_mut(&mut self) -> Option<FieldMut<'_>> {
+    /// フォーカスのある入力欄 (プロンプト・一覧・検索バーで共通の編集)。入力欄の無い面と編集面では `None`。
+    pub(crate) fn input_mut(&mut self) -> Option<FieldMut<'_>> {
         match &mut self.ui.overlay {
             Some(Overlay::Prompt(p)) => Some(FieldMut {
                 text: &mut p.text,
@@ -98,15 +94,16 @@ impl EditorState {
                     eve_view::BarFocus::Button => None,
                 }
             }
-            _ => None,
+            Some(Overlay::Confirm(_) | Overlay::Help(_)) => None,
         }
     }
 
     /// プロンプトの入力欄を編集するコマンドを横取りする (オーバーレイの間は文書を編集しない)。
     /// オーバーレイが出ていて、オーバーレイ用でも編集用でもないコマンドは拒否する (モーダル)。
     pub(crate) fn overlay_intercept(&mut self, inv: &CommandInvocation) -> Option<CommandResult> {
-        if self.ui.overlay.is_none() && self.find.search_bar.is_none() {
-            return None;
+        match self.input_focus() {
+            InputFocus::Overlay | InputFocus::SearchBar => {}
+            InputFocus::Pane => return None,
         }
         let id = inv.id.as_str();
         if id.starts_with("ui.") || id == ids::APP_QUIT {
@@ -245,17 +242,13 @@ impl EditorState {
         Some(CommandResult::Done)
     }
 
-    /// 貼り付けを入力欄へ (改行は取り除く)。
-    pub(crate) fn prompt_paste(&mut self, s: &str) -> bool {
-        if self.input_mut().is_none() {
-            return false;
-        }
+    /// 貼り付けを入力欄へ (改行は取り除く)。行き先が入力欄 (`TextTarget::Field`) のときに呼ぶ。
+    pub(crate) fn prompt_paste(&mut self, s: &str) {
         let inv = CommandInvocation::new(
             ids::EDIT_INSERT_TEXT,
             crate::command::InvocationSource::Keymap,
         )
         .with_args(Args::new().with_str("text", s));
         self.overlay_intercept(&inv);
-        true
     }
 }

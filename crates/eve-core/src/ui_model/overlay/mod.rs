@@ -25,6 +25,7 @@ use eve_view::{EditorEvent, OverlayKind};
 use crate::command::{CommandResult, RejectReason};
 
 use crate::editor::state::EditorState;
+use crate::editor::text_target::InputFocus;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Overlay {
@@ -139,9 +140,10 @@ impl EditorState {
 
     /// キー入力のコンテキスト名: オーバーレイ、無ければ検索バー (`search`)、無ければ空 (編集面)。
     pub(crate) fn input_context(&self) -> &'static str {
-        match self.overlay_name() {
-            "" if self.find.search_bar.is_some() => "search",
-            n => n,
+        match self.input_focus() {
+            InputFocus::Overlay => self.overlay_name(),
+            InputFocus::SearchBar => "search",
+            InputFocus::Pane => "",
         }
     }
 

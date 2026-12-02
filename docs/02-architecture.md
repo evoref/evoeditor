@@ -1196,6 +1196,7 @@ InputEvent::Text ─▶ チョード保留中、または captures_text を宣�
 | K8 区別困難キー | Ctrl+H/Backspace、Ctrl+I/Tab 等は eve-tui が正規化してから渡す。core は Capabilities.enhanced_keys を見て、区別できないキーにしか割り当てられていない Must 操作がないことを検査できる (FR-606、09 の到達性検査) | 端末の癖を core に持ち込まない |
 
 - **実装範囲 (v0.1)**: 意味論は上表のとおり変えないが、v0.1 で実装するのは組込みキーマップと `Ctrl+K` プレフィックス (K2 と Esc 取消) まで (ユーザー定義のチョードと K3 のチョード優先は v0.5 の M29 で入れた。`chord_timeout_ms` を宣言する層 (Vim 層、Could) はまだ無い)。層の宣言 (`captures_text` / `chord_timeout_ms`)・重複の診断・ユーザー層はユーザーキーマップと同時に入れる (単一キー v0.2、チョード v0.5)。利用者の設定がないうちは衝突が起きないため。v0.1 は設定の `[keys]` (`keys.preset` を含む)・`[keys.*]` (ユーザー層) と `keymap.toml` を読まず、書いてあれば「このバージョンでは未対応」の情報診断を出す (`keys.preset` も v0.2。07 §5.7 / §7.1、ADR-0039)。
+- **文字の行き先の実装 (v0.6 の M38)**: `Text`・割当の無い文字の `Key`・`Paste`・`ClipboardContent` の行き先 (本文・入力欄・確認のアクセラレータ・捨てる) は、eve-core の `editor/text_target.rs` の `text_target` が、経路と入力のフォーカスから 1 か所で決める (チョードの保留の照合はその前)。フォーカスの判定 (`input_focus`。オーバーレイ > 検索バー > ペイン) は、`Frame.focus`・`Query::Windows`・キーマップのコンテキストと共有する。経路と状態の組ごとの今の行き先は、eve-core の試験 `tests/text_target.rs` の表で固定する。パネル (M41、§8.2.1 の PNL-8 / PNL-9) と Vim 風のモード (M43) は、ここに行き先を足す。
 - **既定キーマップの格納**: 既定キーマップは Rust の定数表 (ビルド時生成) とし、起動時に TOML を解析しない (NFR-101)。TOML は `--dump-keymap` の出力形式に留める。
 
 ### 7.3 マウス

@@ -180,9 +180,12 @@ const REPLACE_FIELD: Row = [
     "置換欄=x msg.clipboard.fallback",
 ];
 
+/// `start` の状態から、届く前の状態にする操作。
+type Enter = fn(&mut Harness);
+
 /// 届く前の状態と、期待する行。`start` の状態 (`/w/a.txt` の先頭に `x` を足して dirty・カーソルは `x` の後) から、それぞれの
 /// 操作で作る。
-const STATES: [(&str, fn(&mut Harness), Row); 19] = [
+const STATES: [(&str, Enter, Row); 19] = [
     ("編集面", |_| {}, BODY),
     (
         "編集面 (複数カーソル)",
@@ -393,7 +396,7 @@ fn look(h: &mut Harness) -> Vec<String> {
 }
 
 /// 状態 `enter` に、経路 `route` で文字が届いたときに変わったもの (変わらなければ `-`) と、出たメッセージ。
-fn outcome(enter: fn(&mut Harness), route: Route) -> String {
+fn outcome(enter: Enter, route: Route) -> String {
     let mut h = start();
     // 貼り付けの応答は、状態に入る前に要求しておく (確認・ヘルプの間は要求できない)
     h.cmd("edit.paste");
