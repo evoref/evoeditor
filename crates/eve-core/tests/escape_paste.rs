@@ -767,6 +767,34 @@ fn 検索欄には内部レジスタ由来の表記を文字列のまま入れ�
     assert_eq!(paste_notices(&h), vec!["info.paste.search_notation"]);
 }
 
+// spec: 04 §6.6 (知らせが重なるときの順)
+#[test]
+fn 検索欄への複数行の貼り付けは_照合の知らせの後に捨てたことを知らせる() {
+    let mut h = env();
+    h.fs.add_file("/w/sjis.txt", b"a\xA0b\nc\n");
+    open_as(&mut h, "/w/sjis.txt", Encoding::ShiftJis);
+    h.keys("ctrl+a ctrl+c ctrl+home ctrl+f");
+    for terminal in [true, false] {
+        h.keys("ctrl+a");
+        h.clear_log();
+        if terminal {
+            h.paste("a<0xA0>b\nc\n");
+        } else {
+            paste_from_system(&mut h, Some("a<0xA0>b\nc\n"));
+        }
+        assert_eq!(search_field(&mut h), ("a<0xA0>b".to_owned(), 8));
+        assert_eq!(
+            paste_notices(&h),
+            ["info.paste.search_notation", "info.paste.first_line_only"]
+        );
+        assert_eq!(
+            message(&mut h),
+            "入力欄には最初の行だけを貼り付けました",
+            "捨てたことがメッセージ行に残る"
+        );
+    }
+}
+
 // verifies: NFR-304
 #[test]
 fn 検索欄への別の文字列や私用文字は知らせずそのまま入れる() {

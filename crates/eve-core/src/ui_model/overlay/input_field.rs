@@ -242,8 +242,10 @@ impl EditorState {
         Some(CommandResult::Done)
     }
 
-    /// 貼り付けを入力欄へ (改行は取り除く)。行き先が入力欄 (`TextTarget::Field`) のときに呼ぶ。
-    pub(crate) fn prompt_paste(&mut self, s: &str) {
+    /// 貼り付けの 1 行を入力欄へ入れる。行き先が入力欄 (`TextTarget::Field`) のときに呼ぶ。
+    ///
+    /// spec: 04 §6.6
+    pub(crate) fn field_insert(&mut self, s: &str) {
         let inv = CommandInvocation::new(
             ids::EDIT_INSERT_TEXT,
             crate::command::InvocationSource::Keymap,

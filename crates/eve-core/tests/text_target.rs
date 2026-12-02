@@ -3,7 +3,7 @@
 //! 文字が届く 4 つの経路 (`Text`・割当の無い文字の `Key`・`Paste`・`ClipboardContent`) と、入力の状態の組ごとに、
 //! 届いた文字がどこへ入るかを 1 つの表で固定する。行き先を決めるのは `editor/text_target.rs` の `text_target`。
 //!
-//! 表は **今の振る舞い** で、仕様と食い違う所・仕様に規則の無い所も含む (行の説明の「今の振る舞い」)。直すときは表も直す。
+//! 行き先を変えるときは、仕様 (貼り付けは 04 §6.6) を先に直し、この表を改める。
 
 use eve_testkit::Harness;
 use eve_view::{BarFocus, Effect, InputFieldModel, OverlayModel, StatusKind};
@@ -60,15 +60,15 @@ const BODY_MULTI: Row = [
     "本文=xxa/bx/ msg.clipboard.fallback",
 ];
 
-/// 本文へは入らない。`Paste` だけは理由を知らせない (今の振る舞い)。
+/// 本文へは入らない。どの経路も理由を知らせる (04 §6.6)。
 const BODY_READ_ONLY: Row = [
     "msg.edit.read_only",
     "msg.edit.read_only",
     "msg.edit.read_only",
     "-",
     "-",
-    "-",
-    "-",
+    "msg.edit.read_only",
+    "msg.edit.read_only",
     "msg.edit.read_only",
     "msg.edit.read_only",
 ];
@@ -80,8 +80,8 @@ const BODY_LOADING: Row = [
     "msg.edit.read_only_loading",
     "-",
     "-",
-    "-",
-    "-",
+    "msg.edit.read_only_loading",
+    "msg.edit.read_only_loading",
     "msg.edit.read_only_loading",
     "msg.edit.read_only_loading",
 ];
@@ -99,18 +99,17 @@ const CHORD: Row = [
     "本文=xxa/b/ msg.clipboard.fallback",
 ];
 
-/// 1 文字だけがアクセラレータ (`s` = 保存) になり、`Paste` は捨てる (02 §7.2 の K1)。
-/// `ClipboardContent` は確認の下の本文へ入る (今の振る舞い。仕様に規則が無い)。
+/// 1 文字だけがアクセラレータ (`s` = 保存) になり (02 §7.2 の K1)、貼り付けは本文へも入れずに捨てて知らせる (04 §6.6)。
 const DIALOG: Row = [
     "面=",
     "-",
     "面=",
     "面=",
     "-",
-    "-",
-    "-",
-    "本文=xs/ta/b/",
-    "本文=xxa/b/ msg.clipboard.fallback",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
 ];
 
 /// 待ちの間はアクセラレータも捨てる (04 §8.3.1 の CFW-3)。
@@ -120,14 +119,13 @@ const DIALOG_WAITING: Row = [
     "-",
     "-",
     "-",
-    "-",
-    "-",
-    "本文=xs/ta/b/",
-    "本文=xxa/b/ msg.clipboard.fallback",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
 ];
 
-/// 入力欄へ入る (改行は入らない)。`Paste` の 2 行は、最初の行だけでなく続けて入る
-/// (今の振る舞い。04 §6.6 は最初の行だけ)。
+/// 入力欄へ入る。貼り付けは最初の行だけで、捨てた行があれば知らせる (04 §6.6)。
 const FIELD: Row = [
     "欄=s",
     "欄=st",
@@ -135,23 +133,23 @@ const FIELD: Row = [
     "-",
     "-",
     "欄=s",
-    "欄=st",
-    "欄=s",
+    "欄=s info.paste.first_line_only",
+    "欄=s info.paste.first_line_only",
     "欄=x msg.clipboard.fallback",
 ];
 
-/// オーバーレイか検索バーにフォーカスがあるが、入力欄が無い。`Text` と `Key` は捨てる。`Paste` と
-/// `ClipboardContent` は下の本文へ入る (今の振る舞い)。
+/// オーバーレイか検索バーにフォーカスがあるが、入力欄が無い。`Text` と `Key` は捨て、貼り付けは本文へ入れずに捨てて知らせる
+/// (04 §6.6 の「行き先の無いペースト」)。
 const NO_FIELD: Row = [
     "-",
     "-",
     "-",
     "-",
     "-",
-    "本文=xsa/b/",
-    "本文=xs/ta/b/",
-    "本文=xs/ta/b/",
-    "本文=xxa/b/ msg.clipboard.fallback",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
+    "info.paste.discarded",
 ];
 
 /// `FIELD` と同じで、検索欄へ入る。
@@ -162,8 +160,8 @@ const SEARCH_FIELD: Row = [
     "-",
     "-",
     "検索欄=s",
-    "検索欄=st",
-    "検索欄=s",
+    "検索欄=s info.paste.first_line_only",
+    "検索欄=s info.paste.first_line_only",
     "検索欄=x msg.clipboard.fallback",
 ];
 
@@ -175,8 +173,8 @@ const REPLACE_FIELD: Row = [
     "-",
     "-",
     "置換欄=s",
-    "置換欄=st",
-    "置換欄=s",
+    "置換欄=s info.paste.first_line_only",
+    "置換欄=s info.paste.first_line_only",
     "置換欄=x msg.clipboard.fallback",
 ];
 
