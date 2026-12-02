@@ -19,10 +19,43 @@ use crate::util::{cargo_target_dir, read_text, run_capture, workspace_root};
 /// `Some` の crate では、並べた型の項目だけをゲートに掛け、ほかは報告にとどめる。
 const SCOPE: [(&str, Option<&[&str]>); 5] = [
     ("eve-view", None),
-    ("eve-config", None),
+    (
+        "eve-config",
+        // 合成した設定と、その公開キーの値の型
+        Some(&[
+            "Config",
+            "Resolved",
+            "BackspaceUnit",
+            "ColorMode",
+            "DefaultEncoding",
+            "DefaultLineEnding",
+            "ExternalChangePolicy",
+            "IndentUnit",
+            "LineNumberMode",
+            "Locale",
+            "Osc52Policy",
+            "SearchCase",
+            "ShowWhitespace",
+            "TabLineMode",
+            "ThemeBackground",
+            "WrapIndent",
+            "WrapMode",
+        ]),
+    ),
     ("eve-core", Some(&["Editor"])),
     ("eve-host", Some(&["Frontend", "Host", "HostMsg"])),
-    ("eve-testkit", None),
+    (
+        "eve-testkit",
+        Some(&[
+            "HeadlessFrontend",
+            "CellOccupancy",
+            "Harness",
+            "HarnessBuilder",
+            "MemFs",
+            "ManualClock",
+            "ManualJobSpawner",
+        ]),
+    ),
 ];
 
 /// `pub` の増加をレビュー項目にする crate (docs/02 §4.3 R8)。
@@ -512,5 +545,48 @@ mod tests {
             .map(|(name, _)| name)
             .collect();
         assert_eq!(listed, SCOPE.iter().map(|(k, _)| *k).collect());
+    }
+
+    /// 型の改名や設定のキーの追加で `SCOPE` が古くなると、違反が黙って「範囲の外」になる。
+    #[test]
+    fn 範囲の型は実在し_設定のキーの型を含む() {
+        // まだ無い型 (ヘッドレスの参照レンダラと一緒に入れる、docs/09 §3.4)
+        const NOT_YET: [&str; 1] = ["CellOccupancy"];
+        for (krate, types) in SCOPE {
+            let src: String = crate::util::rust_files(&workspace_root().join("crates").join(krate))
+                .iter()
+                .map(|f| read_text(f).expect("crate のソースは UTF-8 で読める"))
+                .collect();
+            // マクロで定義する型もあるので、名前が語として現れることだけを見る
+            let words: BTreeSet<&str> = src
+                .split(|c: char| !c.is_alphanumeric() && c != '_')
+                .collect();
+            for t in types.unwrap_or_default() {
+                assert!(
+                    words.contains(t) || NOT_YET.contains(t),
+                    "{krate} に {t} が無い"
+                );
+            }
+        }
+
+        let config = read_text(&workspace_root().join("crates/eve-config/src/config.rs"))
+            .expect("config.rs はリポジトリにある");
+        let keys = config
+            .lines()
+            .skip_while(|l| !l.starts_with("config_keys! {"))
+            .take_while(|l| *l != "}")
+            .filter(|l| !l.trim_start().starts_with("//"))
+            .filter_map(|l| l.split_once(": ")?.1.split_once(" = "))
+            .flat_map(|(ty, _)| ty.split(|c: char| !c.is_alphanumeric()))
+            .filter(|w| w.starts_with(|c: char| c.is_ascii_uppercase()))
+            .filter(|w| !["Option", "Vec", "String"].contains(w))
+            .collect::<BTreeSet<_>>();
+        assert!(keys.contains("WrapMode"), "{keys:?}");
+        let listed = SCOPE[1].1.unwrap_or_default();
+        let missing: Vec<&&str> = keys.iter().filter(|k| !listed.contains(k)).collect();
+        assert!(
+            missing.is_empty(),
+            "SCOPE の eve-config に無い: {missing:?}"
+        );
     }
 }

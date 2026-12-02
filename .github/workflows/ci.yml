@@ -382,9 +382,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      PUBLIC_API_VERSION: "0.52.0"
-      PUBLIC_API_SHA256: "8bd3795967f0db84184bf5a9923b959eb1b37d7d2ce4683aed7347d0afac1eaa"
-      PUBLIC_API_NIGHTLY: "nightly-2026-11-20"
+      TOOL_VERSION: "0.52.0"
+      TOOL_SHA256: "8bd3795967f0db84184bf5a9923b959eb1b37d7d2ce4683aed7347d0afac1eaa"
+      TOOL_NIGHTLY: "nightly-2026-11-20"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -393,21 +393,21 @@ jobs:
       - name: Rust (stable と、日付で固定した nightly)
         run: |
           rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-          rustup toolchain install "$PUBLIC_API_NIGHTLY" --profile minimal --no-self-update
+          rustup toolchain install "$TOOL_NIGHTLY" --profile minimal --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: public-api
       - name: cargo-public-api を入れる (SHA-256 を検証)
         run: |
           set -euo pipefail
-          name="cargo-public-api-${PUBLIC_API_VERSION}"
+          name="cargo-public-api-${TOOL_VERSION}"
           dir=$(mktemp -d)
           curl -sSfL -o "$dir/a.tar.gz" "https://github.com/cargo-bins/cargo-quickinstall/releases/download/${name}/${name}-x86_64-unknown-linux-musl.tar.gz"
-          echo "${PUBLIC_API_SHA256}  $dir/a.tar.gz" | sha256sum -c -
+          echo "${TOOL_SHA256}  $dir/a.tar.gz" | sha256sum -c -
           tar -xzf "$dir/a.tar.gz" -C "$dir" cargo-public-api
           echo "$dir" >> "$GITHUB_PATH"
       - name: cargo xtask api-diff
-        run: cargo xtask api-diff --base "$(git rev-parse HEAD^1)" --toolchain "$PUBLIC_API_NIGHTLY" --out target/api-diff.md
+        run: cargo xtask api-diff --base "$(git rev-parse HEAD^1)" --toolchain "$TOOL_NIGHTLY" --out target/api-diff.md
       - name: 要約
         if: always()
         run: |
