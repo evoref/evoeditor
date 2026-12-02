@@ -144,6 +144,36 @@ impl ConfirmAction {
         }
     }
 
+    /// 選択肢 `id` が安全側か: 本文・ファイル・終了に影響せず、続けて打った文字を受ける入力も開かない。非同期に開いた確認の
+    /// 待ちの間、意図せず押した `Enter` を受けてよいかを決める。種類を足したら、ここで決める (迷うなら `false`)。
+    ///
+    /// spec: 04 §8.3.1 (CFW-4)
+    pub(super) fn harmless_choice(&self, id: &str) -> bool {
+        match self {
+            ConfirmAction::Notice => true,
+            ConfirmAction::ExternalModified { .. } => id == "ignore",
+            ConfirmAction::ExternalDeleted(_) => id == "keep",
+            ConfirmAction::Open(_) => matches!(id, "readonly" | "abort"),
+            ConfirmAction::QuitSaving => id == "wait",
+            ConfirmAction::StdinStop(_) => id == "continue",
+            ConfirmAction::Unsaved(_)
+            | ConfirmAction::StdinLoading { .. }
+            | ConfirmAction::Fallback(_)
+            | ConfirmAction::Lossy(_)
+            | ConfirmAction::ClearReadOnly(_)
+            | ConfirmAction::DanglingLink(_)
+            | ConfirmAction::SaveFailed(_)
+            | ConfirmAction::Reload(_)
+            | ConfirmAction::Unmappable(_)
+            | ConfirmAction::SwapRecovery { .. }
+            | ConfirmAction::Leftover(_)
+            | ConfirmAction::EscapeMerge(_)
+            | ConfirmAction::ReleaseInvalidBytes(_)
+            | ConfirmAction::UnmappableReplace { .. }
+            | ConfirmAction::SaveAsOverwrite(_) => false,
+        }
+    }
+
     /// 保存の連鎖の確認が持つ、保存が成功したときの後続の欄 (持たない確認は `None`。未保存の確認と読込中の標準入力の確認は
     /// 後続そのものを尋ねるので、欄ではない)。
     fn save_cont_mut(&mut self) -> Option<&mut Option<Continuation>> {

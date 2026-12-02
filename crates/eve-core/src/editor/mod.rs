@@ -253,6 +253,8 @@ impl Editor {
     pub fn execute(&mut self, inv: CommandInvocation) -> CommandResult {
         // コマンド (ペインのフォーカスの移動・オーバーレイや検索バーの開閉を含む) は多重クリックを数え直す (03 §5.8.2 の CLK-1)
         self.state.reset_click_count();
+        // この中で開く確認は、利用者の操作に直接応えたもの (04 §8.3.1 の CFW-1)
+        let outer = std::mem::replace(&mut self.state.ui.in_user_action, true);
         let mut res = self.registry.execute(&mut self.state, &inv);
         // パレットで選ばれたコマンドは、パレットを閉じた後に実行する
         while let Some((id, args)) = self.state.take_deferred_command() {
@@ -263,8 +265,11 @@ impl Editor {
         }
         // カーソルが対の間を離れた、自動で足した閉じ字を忘れる (03 §15.7 の APR-3)
         self.state.prune_auto_pairs();
+        // ここから先 (保留していた終了・照合・保存の続き) で開く確認は、この操作に直接応えたものではない (CFW-1)
+        self.state.ui.in_user_action = false;
         // オーバーレイを閉じたら、保留した表示の切り替えを行う (03 §9.2.1 の「表示の切り替え」)
         self.state.flush_open_switches();
+        self.state.ui.in_user_action = outer;
         // 文書を開く・閉じるとタブラインの出し入れが変わる (03 §9.9 の PANE-12 (b))
         self.state.sync_tab_line();
         res
@@ -378,15 +383,24 @@ impl Editor {
 
     /// 入力を処理する (02 §5.4)。キーはキーマップを通してコマンドを実行し、`Text` は文字として挿入する。
     /// `Paste` の本文は改行を正規化して挿入し、制御文字もコマンドとして解釈しない。
+    ///
+    /// spec: 02 §5.4, 04 §8.3.1
     pub fn handle_input(&mut self, window: WindowId, ev: InputEvent) {
         if self.state.window(window).is_none() {
             return;
         }
+        let keystroke = matches!(&ev, InputEvent::Key(k) if k.kind != KeyKind::Release)
+            || matches!(ev, InputEvent::Text(_) | InputEvent::Paste(_));
+        // 確認を開く前に打った分は数えない (開いた時刻からの待ちが覆う。04 §8.3.1 の CFW-2)
+        if keystroke {
+            self.state.note_confirm_keystroke();
+        }
+        // この中で開く確認は、利用者の操作に直接応えたもの (CFW-1)。`Focus`・`Resize`・クリップボードの応答などは操作に数えない
+        self.state.ui.in_user_action =
+            keystroke || matches!(ev, InputEvent::Mouse(_) | InputEvent::ChromeMouse(_));
         // 表示中の文書を監視で読み直している最中の打鍵: 読込を取り消して印にし、打った文字を読込で捨てない (03 §9.5.1 の
         // WATCH-6)
-        if matches!(&ev, InputEvent::Key(k) if k.kind != KeyKind::Release)
-            || matches!(ev, InputEvent::Text(_) | InputEvent::Paste(_))
-        {
+        if keystroke {
             self.state.watch_cancel_reload_on_input();
         }
         // 待っている貼り付けの応答も同じ (貼り付けの内容を読込で捨てない)
@@ -417,6 +431,7 @@ impl Editor {
                         // 1 回の `Esc` は 1 つだけを行う (04 §7.5): オーバーレイ・検索バーが無いときに警告・エラーを
                         // 消した `Esc` は、読込の取消しなど後ろの層 (`ui.cancel`) を行わない
                         if esc_dismissed && self.state.find.search_bar.is_none() {
+                            self.state.ui.in_user_action = false;
                             self.state.flush_open_switches();
                             return;
                         }
@@ -468,6 +483,7 @@ impl Editor {
         }
         // カーソルが対の間を離れた (クリック・ドラッグなど)、自動で足した閉じ字を忘れる (03 §15.7 の APR-3)
         self.state.prune_auto_pairs();
+        self.state.ui.in_user_action = false;
         // オーバーレイを閉じたら、保留した表示の切り替えを行う (03 §9.2.1 の「表示の切り替え」)
         self.state.flush_open_switches();
         self.state.sync_tab_line();
@@ -504,6 +520,8 @@ impl Editor {
             .keymap
             .resolve(contexts, stroke, &|n| state.context_value(n));
         match res {
+            // 非同期に開いた確認の待ちの間の、確定・選択肢の実行のキー (04 §8.3.1 の CFW-4)
+            Resolution::Run(inv) if self.state.confirm_key_held(&inv.id) => {}
             Resolution::Run(inv) => {
                 self.execute(inv);
             }

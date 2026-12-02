@@ -626,10 +626,10 @@ fn 置換して保存は_編集していない範囲の補助漢字と半角カ�
     h.text("😀");
     save(&mut h);
     assert_eq!(h.overlay(), "dialog", "E3 の選択肢");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "置換の一覧");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.doc_text(), "補助の行: 丂\n編集\n?");
     assert_eq!(
@@ -642,9 +642,9 @@ fn 置換して保存は_編集していない範囲の補助漢字と半角カ�
     h.keys("ctrl+end");
     h.text("😀");
     save(&mut h);
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.doc_text(), "ｱｲｳ\nabc\n?");
     assert_eq!(

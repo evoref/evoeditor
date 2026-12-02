@@ -99,7 +99,7 @@ fn settle(h: &mut Harness) -> bool {
         saved |= saved_message(h);
         h.clear_log();
         match dialog_title(h) {
-            Some(t) if SAVE_CONFIRMS.contains(&t.as_str()) => h.text("s"),
+            Some(t) if SAVE_CONFIRMS.contains(&t.as_str()) => h.answer_key("s"),
             _ if !h.overlay().is_empty() => h.keys("esc"),
             _ => break,
         }

@@ -497,6 +497,33 @@ impl Harness {
         self.cmd_with("ui.dialog_choose", Args::new().with_int("choice", n))
     }
 
+    /// 出ている確認ダイアログに、待ち (`CONFIRM_KEY_WAIT_MS`、docs/04 §8.3.1) が明けてからアクセラレータ `key` を打つ。ジョブの
+    /// 結果などで非同期に開いた確認に、利用者が確認を見てから答える場面に使う (待ちそのものの試験には使わない)。
+    ///
+    /// # Panics
+    ///
+    /// 確認ダイアログが出ていないとき (待つ間に別のものに替わったときを含む)。
+    pub fn answer_key(&mut self, key: &str) {
+        self.settle_confirm();
+        self.text(key);
+    }
+
+    /// 出ている確認ダイアログの待ち (`CONFIRM_KEY_WAIT_MS`、docs/04 §8.3.1) が明けるまで時計を進める。
+    ///
+    /// # Panics
+    ///
+    /// 確認ダイアログが出ていないとき (待つ間に別のものに替わったときを含む)。
+    pub fn settle_confirm(&mut self) {
+        let before = self.editor.state().confirm_name();
+        assert!(before.is_some(), "確認ダイアログが出ていない");
+        self.advance_ms(eve_core::CONFIRM_KEY_WAIT_MS.0);
+        assert_eq!(
+            self.editor.state().confirm_name(),
+            before,
+            "待つ間に確認が替わった"
+        );
+    }
+
     /// `ManualClock` を進めて `Editor` に時刻を渡す (Undo の結合・保留のキーの期限など)。
     pub fn advance_ms(&mut self, ms: u64) {
         self.clock.advance(Millis(ms));

@@ -170,6 +170,13 @@ enabled = {swap}
         panic!("待っても {what} にならない。画面:\n{}", self.screen());
     }
 
+    /// 見えている確認ダイアログに、アクセラレータで答える。読込・復旧の提案など非同期に開いた確認は、開いてから 300 ms の間
+    /// 受けない (docs/04 §8.3.1) ので、見えてから置いて送る。
+    fn answer(&self, key: &[u8]) {
+        thread::sleep(Duration::from_millis(500));
+        self.send(key);
+    }
+
     /// プロセスの終了を待つ。終了コードを返す。
     fn wait_exit(&mut self) -> u32 {
         let t = Instant::now();
@@ -897,7 +904,7 @@ fn shift_jis_のファイルを開いて文字コードを表示する() {
     s.wait_for("不正バイトの確認", |t| {
         t.contains("不正なバイトが多いファイル")
     });
-    s.send(b"r");
+    s.answer(b"r");
     s.wait_for("UTF-8 と読み取り専用", |t| {
         t.contains("UTF-8") && t.contains("RO")
     });
@@ -2258,7 +2265,7 @@ fn 強制終了してもスワップから復旧できる_無題() {
     s2.wait_for("復旧の提案", |t| {
         t.contains("未保存の内容が見つかりました")
     });
-    s2.send(b"a"); // [A] 復旧内容を適用
+    s2.answer(b"a"); // [A] 復旧内容を適用
     s2.wait_for("復旧した内容", |t| {
         t.contains("kill me") && t.contains("復旧内容を適用しました")
     });
@@ -2303,7 +2310,7 @@ fn 強制終了してもスワップから復旧できる_ファイル() {
     s2.wait_for("復旧の提案", |t| {
         t.contains("未保存の内容が見つかりました")
     });
-    s2.send(b"a");
+    s2.answer(b"a");
     s2.wait_for("復旧した内容", |t| t.contains("EDIToriginal"));
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
@@ -2374,7 +2381,7 @@ fn 保存の途中の強制終了の後の起動で一時ファイルの提案�
     s2.wait_for("提案", |t| {
         t.contains("保存の途中の一時ファイルが残っています")
     });
-    s2.send(b"o");
+    s2.answer(b"o");
     s2.wait_for("一時ファイルの内容", |t| {
         t.contains("EDIToriginal")
     });
@@ -2393,7 +2400,7 @@ fn 保存の途中の強制終了の後の起動で一時ファイルの提案�
     s3.wait_for("提案", |t| {
         t.contains("保存の途中の一時ファイルが残っています")
     });
-    s3.send(b"d");
+    s3.answer(b"d");
     s3.wait_for("削除した", |t| t.contains("後始末として削除しました"));
     s3.send(CTRL_Q);
     assert_eq!(s3.wait_exit(), 0);

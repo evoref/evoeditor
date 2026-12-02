@@ -19,7 +19,7 @@ fn ダングリングリンクの保存は確認のうえリンク先に作る()
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "リンク先に作るかを尋ねる");
     assert!(h.fs_read("/w/real.txt").is_none(), "確認の前は何も書かない");
-    h.keys("c");
+    h.answer_key("c");
     h.run_jobs();
     assert_eq!(h.overlay(), "");
     assert_eq!(h.fs_read("/w/real.txt").unwrap(), b"x");
@@ -60,7 +60,7 @@ fn リンク先の親が無ければ作らずに失敗を示す() {
     h.text("x");
     h.keys("ctrl+s");
     h.run_jobs();
-    h.keys("c");
+    h.answer_key("c");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "保存の失敗の選択");
     assert!(h.fs_read("/nodir/real.txt").is_none());

@@ -6,6 +6,7 @@
 
 mod app_cmds;
 mod input_field;
+mod key_wait;
 mod prompt;
 mod quit_chain;
 
@@ -13,6 +14,8 @@ pub(crate) use app_cmds::register;
 #[cfg(feature = "test-hooks")]
 pub(crate) use app_cmds::test_hook_panic_command;
 pub(crate) use input_field::field_selection;
+pub use key_wait::CONFIRM_KEY_WAIT_MS;
+pub(crate) use key_wait::KeyWait;
 pub(crate) use prompt::{PromptKind, PromptState};
 pub(crate) use quit_chain::{ChoiceDef, ConfirmAction, ConfirmState, Continuation, QuitChain};
 
@@ -51,6 +54,7 @@ impl EditorState {
         };
         let (before, after) = (kind(&self.ui.overlay), kind(&new));
         let mut old = std::mem::replace(&mut self.ui.overlay, new);
+        self.start_confirm_key_wait();
         self.overlay_closed(&mut old);
         // 開くときの確認・文字コードの入力がほかのものに置き換わった: 答えを待つ読込中の文書が宙に浮くので、開くのを中止する
         // (閉じただけ (`None`) のときは、閉じた側が続き・中止を決める。03 §9.7 の「置き換えると宙に浮く確認・入力」)
@@ -78,6 +82,7 @@ impl EditorState {
 
     pub(crate) fn take_overlay(&mut self) -> Option<Overlay> {
         let mut old = self.ui.overlay.take();
+        self.ui.key_wait = None;
         self.overlay_closed(&mut old);
         if old.is_some()
             && let Some(window) = self.focused_window()
@@ -308,6 +313,7 @@ impl EditorState {
         } else {
             (c.focused + n - 1) % n
         };
+        self.note_confirm_focus_moved();
         self.mark_dirty_render();
         CommandResult::Done
     }
@@ -324,8 +330,14 @@ impl EditorState {
         self.choose(choice)
     }
 
-    /// 確認ダイアログのアクセラレータ (`Text` / 修飾なしのキー。大小は区別しない)。一致しなければ捨てる。
+    /// 確認ダイアログのアクセラレータ (`Text` / 修飾なしのキー。大小は区別しない)。一致しなければ捨てる。非同期に開いた確認の
+    /// 待ちの間も捨てる (`key_wait`)。
+    ///
+    /// spec: 04 §8.3, 04 §8.3.1
     pub fn dialog_accelerator(&mut self, c: char) {
+        if self.confirm_key_waiting() {
+            return;
+        }
         // 全角英字は半角に畳み、大小は区別しない (02 §7.2 K1)
         let c = match c {
             '\u{FF21}'..='\u{FF3A}' => char::from_u32(c as u32 - 0xFF21 + 'A' as u32).unwrap_or(c),

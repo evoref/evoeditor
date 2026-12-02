@@ -39,7 +39,7 @@ fn accept_read_only(h: &mut Harness) {
         if h.overlay() != "dialog" {
             break;
         }
-        h.text("r");
+        h.answer_key("r");
         h.run_jobs();
     }
 }
@@ -243,7 +243,7 @@ fn 不正バイトの比率の確認で読み取り専用で開いた文書も�
     h.open("/w/bad.txt");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "不正バイトの比率の確認");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(reasons(&h), [ReadOnlyReason::InvalidBytes]);
     release(&mut h);
@@ -1066,7 +1066,7 @@ fn 再読込の比率の確認で読み取り専用を選ぶと解除を持ち�
     h.cmd("file.reload");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "比率の確認");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(reasons(&h), [ReadOnlyReason::InvalidBytes]);
     assert!(!doc(&h).invalid_bytes_released, "記録を消す");
