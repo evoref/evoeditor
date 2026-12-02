@@ -114,6 +114,8 @@ pub(crate) enum Pending {
     },
     /// 起動時の退避ディレクトリの走査。
     RecoveryScan,
+    /// 起動時の置換途中の痕跡の走査。
+    LeftoverScan,
     /// 前回起動した版の記録 (FR-518)。
     LastVersion,
     /// ワークスペースのルートの検出 (03 §12.7.1)。
@@ -213,6 +215,7 @@ impl Pending {
             | Pending::SwapRemove { .. }
             | Pending::Open { .. }
             | Pending::RecoveryScan
+            | Pending::LeftoverScan
             | Pending::Leftover(_)
             | Pending::LastVersion => true,
             Pending::ConfigReload { .. }
@@ -304,6 +307,7 @@ impl EditorState {
                 | Pending::WorkspaceConfig { .. }
                 | Pending::LanguagesPrecompile { .. }
                 | Pending::RecoveryScan
+                | Pending::LeftoverScan
                 | Pending::LastVersion
                 | Pending::WorkspaceRoot
                 | Pending::WorkspaceScan { .. }
@@ -491,6 +495,11 @@ impl EditorState {
                 retried,
             } => self.finish_replace_unmappable(ask, revision, retried, r),
             Pending::RecoveryScan => self.finish_recovery_scan(r),
+            Pending::LeftoverScan => {
+                if let JobResult::LeftoversFound { leftovers } = r {
+                    self.io.leftovers = leftovers;
+                }
+            }
             Pending::LastVersion => self.finish_last_version(r),
             Pending::WorkspaceRoot => self.finish_workspace_root(r),
             Pending::WorkspaceScan { .. } | Pending::WorkspaceSearch { .. } => {}

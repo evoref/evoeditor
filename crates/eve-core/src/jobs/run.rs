@@ -16,7 +16,7 @@ use super::{
 /// 03 §12.7.7)。結果は `emit` に渡す (終端は最後の 1 つ)。
 ///
 /// 依頼は値で受け取り、ジョブの入力 (区切って譲るジョブの状態・解放する一覧) はこの呼出しの中 (= ワーカーのスレッド) で
-/// 手放す。区切って譲るジョブ (`WorkspaceScan` / `WorkspaceSearch` / `ReadEditorConfig`) は、1 区切りを終えると終端の結果を送らずに `JobStep::Continue` で続きを
+/// 手放す。区切って譲るジョブ (`WorkspaceScan` / `WorkspaceSearch` / `ReadEditorConfig` / `LeftoverScan`) は、1 区切りを終えると終端の結果を送らずに `JobStep::Continue` で続きを
 /// 返す (02 §9.3。積み直すのは呼び出し側)。ほかは `JobStep::Done`。
 pub fn run_job(
     req: JobRequest,
@@ -117,6 +117,10 @@ pub fn run_job(
                 req.id, path, safe_dirs, walk, ports, emit,
             );
         }
+        // 置換途中の痕跡の走査は T 1 つごとに区切って譲る (応答しない共有で `io` を長く占めない、05 §4.6)
+        JobKind::LeftoverScan { walk } => {
+            return crate::io::leftover::run_leftover_step(req.id, walk, ports, emit);
+        }
         kind => JobRequest { kind, ..req },
     };
     let body = match &req.kind {
@@ -126,7 +130,6 @@ pub fn run_job(
         JobKind::RecoveryScan => JobResult::RecoveryFound {
             dirs: ports.fs.list_recovery_dirs().unwrap_or_default(),
             swaps: ports.fs.list_swaps().unwrap_or_default(),
-            leftovers: crate::io::leftover::scan(&*ports.fs),
         },
         JobKind::WorkspaceRoot {
             explicit,
@@ -576,7 +579,8 @@ pub fn run_job(
         | JobKind::FinderMatch { .. }
         | JobKind::WorkspaceSearch { .. }
         | JobKind::ReleaseCandidates { .. }
-        | JobKind::ReadEditorConfig { .. } => {
+        | JobKind::ReadEditorConfig { .. }
+        | JobKind::LeftoverScan { .. } => {
             unreachable!("区切って譲るジョブと解放のジョブは上で処理した")
         }
     };

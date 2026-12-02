@@ -286,7 +286,7 @@ title = "保守性・品質・開発基盤 (NFR-7xx)"
 id = "01 §4"
 file = "docs/01-requirements.md"
 line = 392
-end = 595
+end = 598
 title = "MVP (v0.1) の範囲と段階リリース"
 
 [[section]]
@@ -328,49 +328,49 @@ title = "データ損失防止機構の段階化"
 id = "01 §4.6"
 file = "docs/01-requirements.md"
 line = 498
-end = 595
+end = 598
 title = "既知の制約 (リリースノートとヘルプに明記する)"
 
 [[section]]
 id = "01 §5"
 file = "docs/01-requirements.md"
-line = 596
-end = 782
+line = 599
+end = 785
 title = "受入基準 (Must 要件)"
 
 [[section]]
 id = "01 §5.1"
 file = "docs/01-requirements.md"
-line = 600
-end = 621
+line = 603
+end = 624
 title = "v0.1: ファイル・文書管理"
 
 [[section]]
 id = "01 §5.2"
 file = "docs/01-requirements.md"
-line = 622
-end = 641
+line = 625
+end = 644
 title = "v0.1: 編集・移動・検索"
 
 [[section]]
 id = "01 §5.3"
 file = "docs/01-requirements.md"
-line = 642
-end = 666
+line = 645
+end = 669
 title = "v0.1: 表示・入力・設定"
 
 [[section]]
 id = "01 §5.4"
 file = "docs/01-requirements.md"
-line = 667
-end = 709
+line = 670
+end = 712
 title = "v0.1: 非機能"
 
 [[section]]
 id = "01 §5.5"
 file = "docs/01-requirements.md"
-line = 710
-end = 782
+line = 713
+end = 785
 title = "v0.2 以降 (概要。各版の着手前に詳細化)"
 
 [[section]]
@@ -412,7 +412,7 @@ title = "アーキテクチャ上の主要判断 (要約)"
 id = "02 §4"
 file = "docs/02-architecture.md"
 line = 154
-end = 797
+end = 798
 title = "crate 構成 (Cargo workspace)"
 
 [[section]]
@@ -447,448 +447,448 @@ title = "Ports (core が定義し、外側が実装する trait)"
 id = "02 §4.5"
 file = "docs/02-architecture.md"
 line = 455
-end = 738
+end = 739
 title = "FileSystem Port (正本)"
 
 [[section]]
 id = "02 §4.6"
 file = "docs/02-architecture.md"
-line = 739
-end = 777
+line = 740
+end = 778
 title = "eve-core のモジュール所有境界"
 
 [[section]]
 id = "02 §4.7"
 file = "docs/02-architecture.md"
-line = 778
-end = 797
+line = 779
+end = 798
 title = "v0.1 の対象 OS と移植性の維持"
 
 [[section]]
 id = "02 §5"
 file = "docs/02-architecture.md"
-line = 798
-end = 977
+line = 799
+end = 978
 title = "状態モデル"
 
 [[section]]
 id = "02 §5.1"
 file = "docs/02-architecture.md"
-line = 800
-end = 877
+line = 801
+end = 878
 title = "所有構造"
 
 [[section]]
 id = "02 §5.2"
 file = "docs/02-architecture.md"
-line = 878
-end = 894
+line = 879
+end = 895
 title = "変更の唯一の経路"
 
 [[section]]
 id = "02 §5.3"
 file = "docs/02-architecture.md"
-line = 895
-end = 905
+line = 896
+end = 906
 title = "Revision とスナップショット"
 
 [[section]]
 id = "02 §5.4"
 file = "docs/02-architecture.md"
-line = 906
-end = 977
+line = 907
+end = 978
 title = "Editor の公開 API (正本)"
 
 [[section]]
 id = "02 §6"
 file = "docs/02-architecture.md"
-line = 978
-end = 1103
+line = 979
+end = 1104
 title = "コマンド / アクション駆動設計"
 
 [[section]]
 id = "02 §6.1"
 file = "docs/02-architecture.md"
-line = 980
-end = 1019
+line = 981
+end = 1020
 title = "基本方針 ([ADR-0007](10-decisions.md#adr-0007-コマンド駆動設計))"
 
 [[section]]
 id = "02 §6.2"
 file = "docs/02-architecture.md"
-line = 1020
-end = 1028
+line = 1021
+end = 1029
 title = "命名規約 (案)"
 
 [[section]]
 id = "02 §6.3"
 file = "docs/02-architecture.md"
-line = 1029
-end = 1090
+line = 1030
+end = 1091
 title = "コマンド・Transaction・Effect の関係"
 
 [[section]]
 id = "02 §6.4"
 file = "docs/02-architecture.md"
-line = 1091
-end = 1094
+line = 1092
+end = 1095
 title = "when コンテキスト"
 
 [[section]]
 id = "02 §6.5"
 file = "docs/02-architecture.md"
-line = 1095
-end = 1103
+line = 1096
+end = 1104
 title = "利点とトレードオフ"
 
 [[section]]
 id = "02 §7"
 file = "docs/02-architecture.md"
-line = 1104
-end = 1218
+line = 1105
+end = 1219
 title = "入力抽象 (Key / Mouse / Text / IME)"
 
 [[section]]
 id = "02 §7.1"
 file = "docs/02-architecture.md"
-line = 1106
-end = 1160
+line = 1107
+end = 1161
 title = "InputEvent (eve-view)"
 
 [[section]]
 id = "02 §7.2"
 file = "docs/02-architecture.md"
-line = 1161
-end = 1199
+line = 1162
+end = 1200
 title = "キーマップ解決は core で行う"
 
 [[section]]
 id = "02 §7.3"
 file = "docs/02-architecture.md"
-line = 1200
-end = 1218
+line = 1201
+end = 1219
 title = "マウス"
 
 [[section]]
 id = "02 §8"
 file = "docs/02-architecture.md"
-line = 1219
-end = 1568
+line = 1220
+end = 1569
 title = "状態と描画の分離 (ViewModel)"
 
 [[section]]
 id = "02 §8.1"
 file = "docs/02-architecture.md"
-line = 1221
-end = 1232
+line = 1222
+end = 1233
 title = "方針 ([ADR-0008](10-decisions.md#adr-0008-viewmodel-による描画分離))"
 
 [[section]]
 id = "02 §8.2"
 file = "docs/02-architecture.md"
-line = 1233
-end = 1534
+line = 1234
+end = 1535
 title = "Frame の構造 (擬似コード)"
 
 [[section]]
 id = "02 §8.2.1"
 file = "docs/02-architecture.md"
-line = 1350
-end = 1534
+line = 1351
+end = 1535
 title = "v0.6 で足す型 (M37 の eve-view の設計)"
 
 [[section]]
 id = "02 §8.3"
 file = "docs/02-architecture.md"
-line = 1535
-end = 1539
+line = 1536
+end = 1540
 title = "レイアウト責任"
 
 [[section]]
 id = "02 §8.4"
 file = "docs/02-architecture.md"
-line = 1540
-end = 1568
+line = 1541
+end = 1569
 title = "境界型の契約と凍結段階"
 
 [[section]]
 id = "02 §9"
 file = "docs/02-architecture.md"
-line = 1569
-end = 2214
+line = 1570
+end = 2220
 title = "イベントループとスレッドモデル"
 
 [[section]]
 id = "02 §9.1"
 file = "docs/02-architecture.md"
-line = 1571
-end = 1607
+line = 1572
+end = 1608
 title = "スレッド一覧 ([ADR-0006](10-decisions.md#adr-0006-スレッドモデルと-async-境界))"
 
 [[section]]
 id = "02 §9.2"
 file = "docs/02-architecture.md"
-line = 1608
-end = 1847
+line = 1609
+end = 1848
 title = "メインループ (擬似コード)"
 
 [[section]]
 id = "02 §9.3"
 file = "docs/02-architecture.md"
-line = 1848
-end = 2164
+line = 1849
+end = 2170
 title = "ジョブとキャンセル"
 
 [[section]]
 id = "02 §9.4"
 file = "docs/02-architecture.md"
-line = 2165
-end = 2171
+line = 2171
+end = 2177
 title = "async 境界"
 
 [[section]]
 id = "02 §9.5"
 file = "docs/02-architecture.md"
-line = 2172
-end = 2188
+line = 2178
+end = 2194
 title = "起動シーケンス (NFR-101 対応)"
 
 [[section]]
 id = "02 §9.6"
 file = "docs/02-architecture.md"
-line = 2189
-end = 2214
+line = 2195
+end = 2220
 title = "終了・シグナル"
 
 [[section]]
 id = "02 §10"
 file = "docs/02-architecture.md"
-line = 2215
-end = 2424
+line = 2221
+end = 2430
 title = "拡張点 (Extension Points) とプラグイン方針"
 
 [[section]]
 id = "02 §10.1"
 file = "docs/02-architecture.md"
-line = 2217
-end = 2325
+line = 2223
+end = 2331
 title = "MVP 時点で用意する拡張点 (内部 API)"
 
 [[section]]
 id = "02 §10.2"
 file = "docs/02-architecture.md"
-line = 2326
-end = 2384
+line = 2332
+end = 2390
 title = "AI 連携のアーキテクチャ上の位置づけ ([ADR-0013](10-decisions.md#adr-0013-ai-連携の基本方針))"
 
 [[section]]
 id = "02 §10.2.1"
 file = "docs/02-architecture.md"
-line = 2354
-end = 2384
+line = 2360
+end = 2390
 title = "Proposal モデル (正本)"
 
 [[section]]
 id = "02 §10.3"
 file = "docs/02-architecture.md"
-line = 2385
-end = 2390
+line = 2391
+end = 2396
 title = "外部プラグイン機構 ([ADR-0014](10-decisions.md#adr-0014-拡張プラグイン機構の方針))"
 
 [[section]]
 id = "02 §10.4"
 file = "docs/02-architecture.md"
-line = 2391
-end = 2408
+line = 2397
+end = 2414
 title = "権限モデル (AI・プラグイン共通、骨子)"
 
 [[section]]
 id = "02 §10.5"
 file = "docs/02-architecture.md"
-line = 2409
-end = 2424
+line = 2415
+end = 2430
 title = "駆動 API (Stage D)"
 
 [[section]]
 id = "02 §11"
 file = "docs/02-architecture.md"
-line = 2425
-end = 2534
+line = 2431
+end = 2540
 title = "エラー処理・パニック・ログ"
 
 [[section]]
 id = "02 §11.1"
 file = "docs/02-architecture.md"
-line = 2427
-end = 2437
+line = 2433
+end = 2443
 title = "エラー処理方針 ([ADR-0012](10-decisions.md#adr-0012-エラー処理とログ))"
 
 [[section]]
 id = "02 §11.2"
 file = "docs/02-architecture.md"
-line = 2438
-end = 2524
+line = 2444
+end = 2530
 title = "パニック時の扱い (NFR-302)"
 
 [[section]]
 id = "02 §11.2.1"
 file = "docs/02-architecture.md"
-line = 2446
-end = 2519
+line = 2452
+end = 2525
 title = "緊急退避の方式 (正本、ADR-0023)"
 
 [[section]]
 id = "02 §11.2.2"
 file = "docs/02-architecture.md"
-line = 2520
-end = 2524
+line = 2526
+end = 2530
 title = "メモリ不足とスタックオーバーフロー"
 
 [[section]]
 id = "02 §11.3"
 file = "docs/02-architecture.md"
-line = 2525
-end = 2534
+line = 2531
+end = 2540
 title = "ログ"
 
 [[section]]
 id = "02 §12"
 file = "docs/02-architecture.md"
-line = 2535
-end = 2581
+line = 2541
+end = 2587
 title = "後続文書との責務境界"
 
 [[section]]
 id = "02 §12.1"
 file = "docs/02-architecture.md"
-line = 2537
-end = 2550
+line = 2543
+end = 2556
 title = "文書と crate の対応"
 
 [[section]]
 id = "02 §12.2"
 file = "docs/02-architecture.md"
-line = 2551
-end = 2577
+line = 2557
+end = 2583
 title = "境界をまたぐ型の所有者"
 
 [[section]]
 id = "02 §12.3"
 file = "docs/02-architecture.md"
-line = 2578
-end = 2581
+line = 2584
+end = 2587
 title = "正本マップ (本書が正本の概念)"
 
 [[section]]
 id = "02 §13"
 file = "docs/02-architecture.md"
-line = 2582
-end = 2685
+line = 2588
+end = 2691
 title = "主要クレート選定"
 
 [[section]]
 id = "02 §13.0"
 file = "docs/02-architecture.md"
-line = 2586
-end = 2589
+line = 2592
+end = 2595
 title = "依存追加の評価基準"
 
 [[section]]
 id = "02 §13.1"
 file = "docs/02-architecture.md"
-line = 2590
-end = 2596
+line = 2596
+end = 2602
 title = "テキストバッファ"
 
 [[section]]
 id = "02 §13.2"
 file = "docs/02-architecture.md"
-line = 2597
-end = 2605
+line = 2603
+end = 2611
 title = "端末 / TUI"
 
 [[section]]
 id = "02 §13.3"
 file = "docs/02-architecture.md"
-line = 2606
-end = 2613
+line = 2612
+end = 2619
 title = "Unicode"
 
 [[section]]
 id = "02 §13.4"
 file = "docs/02-architecture.md"
-line = 2614
-end = 2642
+line = 2620
+end = 2648
 title = "文字コード"
 
 [[section]]
 id = "02 §13.5"
 file = "docs/02-architecture.md"
-line = 2643
-end = 2652
+line = 2649
+end = 2658
 title = "検索"
 
 [[section]]
 id = "02 §13.6"
 file = "docs/02-architecture.md"
-line = 2653
-end = 2661
+line = 2659
+end = 2667
 title = "並行処理"
 
 [[section]]
 id = "02 §13.7"
 file = "docs/02-architecture.md"
-line = 2662
-end = 2685
+line = 2668
+end = 2691
 title = "その他"
 
 [[section]]
 id = "02 §14"
 file = "docs/02-architecture.md"
-line = 2686
-end = 2721
+line = 2692
+end = 2727
 title = "性能設計の要点"
 
 [[section]]
 id = "02 §14.1"
 file = "docs/02-architecture.md"
-line = 2701
-end = 2721
+line = 2707
+end = 2727
 title = "メモリと安定性の規則"
 
 [[section]]
 id = "02 §15"
 file = "docs/02-architecture.md"
-line = 2722
-end = 2738
+line = 2728
+end = 2744
 title = "セキュリティ境界"
 
 [[section]]
 id = "02 §16"
 file = "docs/02-architecture.md"
-line = 2739
-end = 2758
+line = 2745
+end = 2764
 title = "frontend 境界チェックリスト"
 
 [[section]]
 id = "02 §17"
 file = "docs/02-architecture.md"
-line = 2759
-end = 2823
+line = 2765
+end = 2829
 title = "AI 連携に適した開発構成"
 
 [[section]]
 id = "02 §17.1"
 file = "docs/02-architecture.md"
-line = 2763
-end = 2808
+line = 2769
+end = 2814
 title = "リポジトリ構成 (案)"
 
 [[section]]
 id = "02 §17.2"
 file = "docs/02-architecture.md"
-line = 2809
-end = 2823
+line = 2815
+end = 2829
 title = "構造上の規約"
 
 [[section]]
@@ -1413,7 +1413,7 @@ title = "対応しない文字コード"
 id = "03 §9"
 file = "docs/03-core-design.md"
 line = 1337
-end = 2157
+end = 2160
 title = "ファイル I/O の論理手順"
 
 [[section]]
@@ -1490,658 +1490,658 @@ title = "読み取り専用・バイナリ (FR-115 / 116)"
 id = "03 §9.7"
 file = "docs/03-core-design.md"
 line = 1795
-end = 2001
+end = 2004
 title = "保存の連鎖と後続処理 (Continuation)"
 
 [[section]]
 id = "03 §9.7.1"
 file = "docs/03-core-design.md"
 line = 1953
-end = 2001
+end = 2004
 title = "内容の写しを失わない規則と、応答しない状態ディレクトリ (v0.6 の M36、Issue #708・#709・#710)"
 
 [[section]]
 id = "03 §9.8"
 file = "docs/03-core-design.md"
-line = 2002
-end = 2070
+line = 2005
+end = 2073
 title = "複数文書の操作 (v0.2 の M9a、FR-103 / FR-104 / FR-107)"
 
 [[section]]
 id = "03 §9.9"
 file = "docs/03-core-design.md"
-line = 2071
-end = 2157
+line = 2074
+end = 2160
 title = "複数ペインと分割 (v0.5 の M30、FR-509 / FR-510)"
 
 [[section]]
 id = "03 §10"
 file = "docs/03-core-design.md"
-line = 2158
-end = 2226
+line = 2161
+end = 2229
 title = "クラッシュ復旧・スワップ・バックアップ"
 
 [[section]]
 id = "03 §10.1"
 file = "docs/03-core-design.md"
-line = 2170
-end = 2192
+line = 2173
+end = 2195
 title = "緊急退避 (v0.1, NFR-302)"
 
 [[section]]
 id = "03 §10.2"
 file = "docs/03-core-design.md"
-line = 2193
-end = 2207
+line = 2196
+end = 2210
 title = "スワップ (v0.2, FR-118 / NFR-307)"
 
 [[section]]
 id = "03 §10.3"
 file = "docs/03-core-design.md"
-line = 2208
-end = 2217
+line = 2211
+end = 2220
 title = "復旧の提案と適用 (v0.2。v0.1 は退避先の表示のみ)"
 
 [[section]]
 id = "03 §10.4"
 file = "docs/03-core-design.md"
-line = 2218
-end = 2226
+line = 2221
+end = 2229
 title = "バックアップ (v0.6 以降, FR-119 Could)"
 
 [[section]]
 id = "03 §11"
 file = "docs/03-core-design.md"
-line = 2227
-end = 2335
+line = 2230
+end = 2338
 title = "巨大ファイル戦略"
 
 [[section]]
 id = "03 §11.1"
 file = "docs/03-core-design.md"
-line = 2229
-end = 2234
+line = 2232
+end = 2237
 title = "基本方針"
 
 [[section]]
 id = "03 §11.2"
 file = "docs/03-core-design.md"
-line = 2235
-end = 2249
+line = 2238
+end = 2252
 title = "サイズ閾値と挙動"
 
 [[section]]
 id = "03 §11.3"
 file = "docs/03-core-design.md"
-line = 2250
-end = 2255
+line = 2253
+end = 2258
 title = "段階的ロードと早期表示 (NFR-104)"
 
 [[section]]
 id = "03 §11.4"
 file = "docs/03-core-design.md"
-line = 2256
-end = 2261
+line = 2259
+end = 2264
 title = "行インデックス"
 
 [[section]]
 id = "03 §11.5"
 file = "docs/03-core-design.md"
-line = 2262
-end = 2314
+line = 2265
+end = 2317
 title = "長大行 (NFR-106)"
 
 [[section]]
 id = "03 §11.5.1"
 file = "docs/03-core-design.md"
-line = 2274
-end = 2314
+line = 2277
+end = 2317
 title = "char 近似モードを使う側の突合と実装の分け方 (M9d、2026-10-31。案)"
 
 [[section]]
 id = "03 §11.6"
 file = "docs/03-core-design.md"
-line = 2315
-end = 2318
+line = 2318
+end = 2321
 title = "mmap の可否"
 
 [[section]]
 id = "03 §11.7"
 file = "docs/03-core-design.md"
-line = 2319
-end = 2335
+line = 2322
+end = 2338
 title = "メモリ見積り (NFR-202)"
 
 [[section]]
 id = "03 §12"
 file = "docs/03-core-design.md"
-line = 2336
-end = 2746
+line = 2339
+end = 2749
 title = "検索・置換の基盤"
 
 [[section]]
 id = "03 §12.1"
 file = "docs/03-core-design.md"
-line = 2338
-end = 2359
+line = 2341
+end = 2362
 title = "検索の種類とモード"
 
 [[section]]
 id = "03 §12.2"
 file = "docs/03-core-design.md"
-line = 2360
-end = 2381
+line = 2363
+end = 2384
 title = "実行モデル (FR-404 / NFR-108 / 109)"
 
 [[section]]
 id = "03 §12.3"
 file = "docs/03-core-design.md"
-line = 2382
-end = 2479
+line = 2385
+end = 2482
 title = "正規表現"
 
 [[section]]
 id = "03 §12.3.1"
 file = "docs/03-core-design.md"
-line = 2395
-end = 2479
+line = 2398
+end = 2482
 title = "複数行の正規表現 (v0.4、M24)"
 
 [[section]]
 id = "03 §12.4"
 file = "docs/03-core-design.md"
-line = 2480
-end = 2506
+line = 2483
+end = 2509
 title = "単語単位・大文字小文字"
 
 [[section]]
 id = "03 §12.4.1"
 file = "docs/03-core-design.md"
-line = 2490
-end = 2506
+line = 2493
+end = 2509
 title = "CP932 互換文字の同一視 (v0.4、M24、OQ-41)"
 
 [[section]]
 id = "03 §12.5"
 file = "docs/03-core-design.md"
-line = 2507
-end = 2538
+line = 2510
+end = 2541
 title = "置換 (FR-403、v0.2)"
 
 [[section]]
 id = "03 §12.6"
 file = "docs/03-core-design.md"
-line = 2539
-end = 2546
+line = 2542
+end = 2549
 title = "クリップボードへのコピーと大きな文字列化"
 
 [[section]]
 id = "03 §12.7"
 file = "docs/03-core-design.md"
-line = 2547
-end = 2716
+line = 2550
+end = 2719
 title = "ワークスペース: 走査・除外・ファインダ・横断検索 (v0.5 の M31。FR-125 / FR-405)"
 
 [[section]]
 id = "03 §12.7.1"
 file = "docs/03-core-design.md"
-line = 2553
-end = 2561
+line = 2556
+end = 2564
 title = "ルートの検出 (規則の正本は 07 §12.1)"
 
 [[section]]
 id = "03 §12.7.2"
 file = "docs/03-core-design.md"
-line = 2562
-end = 2581
+line = 2565
+end = 2584
 title = "走査 (`WorkspaceWalk`)"
 
 [[section]]
 id = "03 §12.7.3"
 file = "docs/03-core-design.md"
-line = 2582
-end = 2606
+line = 2585
+end = 2609
 title = "除外の照合 (gitignore。eve-core の純粋関数、06 X10)"
 
 [[section]]
 id = "03 §12.7.4"
 file = "docs/03-core-design.md"
-line = 2607
-end = 2619
+line = 2610
+end = 2622
 title = "ファインダ (FR-125)"
 
 [[section]]
 id = "03 §12.7.5"
 file = "docs/03-core-design.md"
-line = 2620
-end = 2639
+line = 2623
+end = 2642
 title = "横断検索 (FR-405)"
 
 [[section]]
 id = "03 §12.7.6"
 file = "docs/03-core-design.md"
-line = 2640
-end = 2650
+line = 2643
+end = 2653
 title = "同じファイルの判定 (SAF-28)"
 
 [[section]]
 id = "03 §12.7.7"
 file = "docs/03-core-design.md"
-line = 2651
-end = 2664
+line = 2654
+end = 2667
 title = "ジョブとワーカーのまとめ"
 
 [[section]]
 id = "03 §12.7.8"
 file = "docs/03-core-design.md"
-line = 2665
-end = 2673
+line = 2668
+end = 2676
 title = "試験と計測 (09)"
 
 [[section]]
 id = "03 §12.7.9"
 file = "docs/03-core-design.md"
-line = 2674
-end = 2688
+line = 2677
+end = 2691
 title = "実装の順と各段の完了の条件 (08 §2.6 の M31)"
 
 [[section]]
 id = "03 §12.7.10"
 file = "docs/03-core-design.md"
-line = 2689
-end = 2716
+line = 2692
+end = 2719
 title = "決めた点 (M31 の仕様の PR、2026-11-21。退けた案と理由)"
 
 [[section]]
 id = "03 §12.8"
 file = "docs/03-core-design.md"
-line = 2717
-end = 2746
+line = 2720
+end = 2749
 title = "検索履歴 (FR-407、v0.5 の M34)"
 
 [[section]]
 id = "03 §12.8.1"
 file = "docs/03-core-design.md"
-line = 2730
-end = 2746
+line = 2733
+end = 2749
 title = "段 9 (`feat/eve-core-search-history`) で決めた細目 (実装の PR、2026-11-25)"
 
 [[section]]
 id = "03 §13"
 file = "docs/03-core-design.md"
-line = 2747
-end = 3003
+line = 2750
+end = 3006
 title = "Unicode 処理"
 
 [[section]]
 id = "03 §13.1"
 file = "docs/03-core-design.md"
-line = 2749
-end = 2758
+line = 2752
+end = 2761
 title = "書記素クラスタ (FR-201 / 301)"
 
 [[section]]
 id = "03 §13.2"
 file = "docs/03-core-design.md"
-line = 2759
-end = 2912
+line = 2762
+end = 2915
 title = "表示幅 (FR-501 / NFR-605)"
 
 [[section]]
 id = "03 §13.2.1"
 file = "docs/03-core-design.md"
-line = 2818
-end = 2912
+line = 2821
+end = 2915
 title = "空白と改行の可視化の値と規則 (v0.6 の M38)"
 
 [[section]]
 id = "03 §13.3"
 file = "docs/03-core-design.md"
-line = 2913
-end = 2987
+line = 2916
+end = 2990
 title = "単語境界 (日本語補助規則)"
 
 [[section]]
 id = "03 §13.4"
 file = "docs/03-core-design.md"
-line = 2988
-end = 2991
+line = 2991
+end = 2994
 title = "大文字・小文字変換 (FR-214)"
 
 [[section]]
 id = "03 §13.5"
 file = "docs/03-core-design.md"
-line = 2992
-end = 3003
+line = 2995
+end = 3006
 title = "正規化と BiDi"
 
 [[section]]
 id = "03 §14"
 file = "docs/03-core-design.md"
-line = 3004
-end = 3209
+line = 3007
+end = 3212
 title = "表示幅・折り返し・レイアウト"
 
 [[section]]
 id = "03 §14.1"
 file = "docs/03-core-design.md"
-line = 3008
-end = 3018
+line = 3011
+end = 3021
 title = "入力と出力"
 
 [[section]]
 id = "03 §14.2"
 file = "docs/03-core-design.md"
-line = 3019
-end = 3037
+line = 3022
+end = 3040
 title = "1 行のレイアウト"
 
 [[section]]
 id = "03 §14.3"
 file = "docs/03-core-design.md"
-line = 3038
-end = 3105
+line = 3041
+end = 3108
 title = "折り返し (FR-506、ソフトラップは v0.2)"
 
 [[section]]
 id = "03 §14.3.1"
 file = "docs/03-core-design.md"
-line = 3054
-end = 3105
+line = 3057
+end = 3108
 title = "折り返しを使う側の突合と実装の分け方 (M9b、2026-10-30。案)"
 
 [[section]]
 id = "03 §14.4"
 file = "docs/03-core-design.md"
-line = 3106
-end = 3146
+line = 3109
+end = 3149
 title = "長大行の列の索引"
 
 [[section]]
 id = "03 §14.5"
 file = "docs/03-core-design.md"
-line = 3147
-end = 3158
+line = 3150
+end = 3161
 title = "Decoration の合成"
 
 [[section]]
 id = "03 §14.6"
 file = "docs/03-core-design.md"
-line = 3159
-end = 3194
+line = 3162
+end = 3197
 title = "意味的 UI モデルの生成 (core 側の要件。型の正本は 02 §8.2)"
 
 [[section]]
 id = "03 §14.7"
 file = "docs/03-core-design.md"
-line = 3195
-end = 3209
+line = 3198
+end = 3212
 title = "行番号 (FR-502、v0.5 の M34 で相対を足す)"
 
 [[section]]
 id = "03 §15"
 file = "docs/03-core-design.md"
-line = 3210
-end = 3438
+line = 3213
+end = 3441
 title = "タブとインデント"
 
 [[section]]
 id = "03 §15.1"
 file = "docs/03-core-design.md"
-line = 3212
-end = 3221
+line = 3215
+end = 3224
 title = "設定と検出"
 
 [[section]]
 id = "03 §15.2"
 file = "docs/03-core-design.md"
-line = 3222
-end = 3227
+line = 3225
+end = 3230
 title = "タブ文字の扱い"
 
 [[section]]
 id = "03 §15.3"
 file = "docs/03-core-design.md"
-line = 3228
-end = 3239
+line = 3231
+end = 3242
 title = "インデント操作 (FR-202 / 208)"
 
 [[section]]
 id = "03 §15.4"
 file = "docs/03-core-design.md"
-line = 3240
-end = 3275
+line = 3243
+end = 3278
 title = "行の複製・削除・上下移動 (FR-207、v0.2 の M9b)"
 
 [[section]]
 id = "03 §15.5"
 file = "docs/03-core-design.md"
-line = 3276
-end = 3279
+line = 3279
+end = 3282
 title = "混在ファイル"
 
 [[section]]
 id = "03 §15.6"
 file = "docs/03-core-design.md"
-line = 3280
-end = 3295
+line = 3283
+end = 3298
 title = "行コメントの切替 (FR-209、v0.5 の M33)"
 
 [[section]]
 id = "03 §15.7"
 file = "docs/03-core-design.md"
-line = 3296
-end = 3321
+line = 3299
+end = 3324
 title = "括弧・引用符の自動閉じ (FR-210、v0.5 の M34)"
 
 [[section]]
 id = "03 §15.7.1"
 file = "docs/03-core-design.md"
-line = 3311
-end = 3321
+line = 3314
+end = 3324
 title = "段 4 (`feat/eve-core-auto-pairs`) で決めた細目 (実装の PR、2026-11-25)"
 
 [[section]]
 id = "03 §15.8"
 file = "docs/03-core-design.md"
-line = 3322
-end = 3335
+line = 3325
+end = 3338
 title = "テキスト変換 (FR-214、v0.5 の M34)"
 
 [[section]]
 id = "03 §15.9"
 file = "docs/03-core-design.md"
-line = 3336
-end = 3438
+line = 3339
+end = 3441
 title = "M34 (Could の枠) の試験・実装の段・決めた点 (v0.5)"
 
 [[section]]
 id = "03 §15.9.1"
 file = "docs/03-core-design.md"
-line = 3342
-end = 3354
+line = 3345
+end = 3357
 title = "試験と計測 (09)"
 
 [[section]]
 id = "03 §15.9.2"
 file = "docs/03-core-design.md"
-line = 3355
-end = 3377
+line = 3358
+end = 3380
 title = "実装の段と各段の完了の条件 (08 §2.6 の M34)"
 
 [[section]]
 id = "03 §15.9.3"
 file = "docs/03-core-design.md"
-line = 3378
-end = 3438
+line = 3381
+end = 3441
 title = "決めた点 (M34 の仕様の PR、2026-11-24。退けた案と理由)"
 
 [[section]]
 id = "03 §16"
 file = "docs/03-core-design.md"
-line = 3439
-end = 3491
+line = 3442
+end = 3494
 title = "シンタックスハイライト基盤"
 
 [[section]]
 id = "03 §16.1"
 file = "docs/03-core-design.md"
-line = 3441
-end = 3445
+line = 3444
+end = 3448
 title = "版と本書の範囲"
 
 [[section]]
 id = "03 §16.2"
 file = "docs/03-core-design.md"
-line = 3446
-end = 3455
+line = 3449
+end = 3458
 title = "言語判定"
 
 [[section]]
 id = "03 §16.3"
 file = "docs/03-core-design.md"
-line = 3456
-end = 3479
+line = 3459
+end = 3482
 title = "SyntaxProvider trait"
 
 [[section]]
 id = "03 §16.4"
 file = "docs/03-core-design.md"
-line = 3480
-end = 3484
+line = 3483
+end = 3487
 title = "ハイライトの Decoration 化"
 
 [[section]]
 id = "03 §16.5"
 file = "docs/03-core-design.md"
-line = 3485
-end = 3491
+line = 3488
+end = 3494
 title = "括弧対応 (FR-308) の二段構え"
 
 [[section]]
 id = "03 §17"
 file = "docs/03-core-design.md"
-line = 3492
-end = 3537
+line = 3495
+end = 3540
 title = "Revision とジョブ結果の採否規則"
 
 [[section]]
 id = "03 §17.1"
 file = "docs/03-core-design.md"
-line = 3496
-end = 3504
+line = 3499
+end = 3507
 title = "Revision"
 
 [[section]]
 id = "03 §17.2"
 file = "docs/03-core-design.md"
-line = 3505
-end = 3526
+line = 3508
+end = 3529
 title = "ジョブ種別ごとの採否"
 
 [[section]]
 id = "03 §17.3"
 file = "docs/03-core-design.md"
-line = 3527
-end = 3537
+line = 3530
+end = 3540
 title = "ジョブの投入規律"
 
 [[section]]
 id = "03 §18"
 file = "docs/03-core-design.md"
-line = 3538
-end = 3577
+line = 3541
+end = 3580
 title = "AI 差分適用 (Proposal) との接合"
 
 [[section]]
 id = "03 §18.1"
 file = "docs/03-core-design.md"
-line = 3542
-end = 3559
+line = 3545
+end = 3562
 title = "core が提供する演算 (06 X3 / X5 / X9 への回答)"
 
 [[section]]
 id = "03 §18.2"
 file = "docs/03-core-design.md"
-line = 3560
-end = 3565
+line = 3563
+end = 3568
 title = "差分表示の素材"
 
 [[section]]
 id = "03 §18.3"
 file = "docs/03-core-design.md"
-line = 3566
-end = 3577
+line = 3569
+end = 3580
 title = "相性の確認 (設計視点)"
 
 [[section]]
 id = "03 §19"
 file = "docs/03-core-design.md"
-line = 3578
-end = 3656
+line = 3581
+end = 3659
 title = "型スケッチのまとめ"
 
 [[section]]
 id = "03 §20"
 file = "docs/03-core-design.md"
-line = 3657
-end = 3691
+line = 3660
+end = 3694
 title = "不変条件一覧"
 
 [[section]]
 id = "03 §21"
 file = "docs/03-core-design.md"
-line = 3692
-end = 3715
+line = 3695
+end = 3718
 title = "性能目標との対応"
 
 [[section]]
 id = "03 §22"
 file = "docs/03-core-design.md"
-line = 3716
-end = 3793
+line = 3719
+end = 3796
 title = "テスト観点"
 
 [[section]]
 id = "03 §22.1"
 file = "docs/03-core-design.md"
-line = 3720
-end = 3748
+line = 3723
+end = 3751
 title = "プロパティテスト (proptest)"
 
 [[section]]
 id = "03 §22.2"
 file = "docs/03-core-design.md"
-line = 3749
-end = 3753
+line = 3752
+end = 3756
 title = "fuzz (cargo-fuzz, NFR-305)"
 
 [[section]]
 id = "03 §22.3"
 file = "docs/03-core-design.md"
-line = 3754
-end = 3782
+line = 3757
+end = 3785
 title = "ヘッドレス統合テスト (eve-testkit)"
 
 [[section]]
 id = "03 §22.4"
 file = "docs/03-core-design.md"
-line = 3783
-end = 3787
+line = 3786
+end = 3790
 title = "ベンチマーク (criterion、09 で CI 化)"
 
 [[section]]
 id = "03 §22.5"
 file = "docs/03-core-design.md"
-line = 3788
-end = 3793
+line = 3791
+end = 3796
 title = "スナップショットテスト"
 
 [[section]]
 id = "03 §23"
 file = "docs/03-core-design.md"
-line = 3794
-end = 3835
+line = 3797
+end = 3838
 title = "未決事項"
 
 [[section]]
@@ -2925,574 +2925,574 @@ title = "ホームディレクトリの決定"
 id = "05 §4"
 file = "docs/05-platform.md"
 line = 275
-end = 584
+end = 601
 title = "ファイル I/O と原子的保存"
 
 [[section]]
 id = "05 §4.1"
 file = "docs/05-platform.md"
 line = 279
-end = 422
+end = 425
 title = "共通手順 (ADR-0016 の具体化)"
 
 [[section]]
 id = "05 §4.2"
 file = "docs/05-platform.md"
-line = 423
-end = 443
+line = 426
+end = 446
 title = "Windows の手順"
 
 [[section]]
 id = "05 §4.3"
 file = "docs/05-platform.md"
-line = 444
-end = 478
+line = 447
+end = 481
 title = "Unix (macOS / Linux) の手順"
 
 [[section]]
 id = "05 §4.4"
 file = "docs/05-platform.md"
-line = 479
-end = 519
+line = 482
+end = 522
 title = "原子的置換を諦めて `write_in_place` にフォールバックする条件"
 
 [[section]]
 id = "05 §4.5"
 file = "docs/05-platform.md"
-line = 520
-end = 529
+line = 523
+end = 532
 title = "読込側の注意"
 
 [[section]]
 id = "05 §4.6"
 file = "docs/05-platform.md"
-line = 530
-end = 584
+line = 533
+end = 601
 title = "孤児ファイルの検出と復旧"
 
 [[section]]
 id = "05 §5"
 file = "docs/05-platform.md"
-line = 585
-end = 671
+line = 602
+end = 688
 title = "権限・属性・ロック・外部変更検知"
 
 [[section]]
 id = "05 §5.1"
 file = "docs/05-platform.md"
-line = 587
-end = 603
+line = 604
+end = 620
 title = "保存で保持する属性 (FR-106) の一覧"
 
 [[section]]
 id = "05 §5.2"
 file = "docs/05-platform.md"
-line = 604
-end = 609
+line = 621
+end = 626
 title = "読み取り専用の判定 (FR-116)"
 
 [[section]]
 id = "05 §5.3"
 file = "docs/05-platform.md"
-line = 610
-end = 614
+line = 627
+end = 631
 title = "ファイルロック"
 
 [[section]]
 id = "05 §5.4"
 file = "docs/05-platform.md"
-line = 615
-end = 631
+line = 632
+end = 648
 title = "ファイル同一性 (`FileId`)"
 
 [[section]]
 id = "05 §5.5"
 file = "docs/05-platform.md"
-line = 632
-end = 647
+line = 649
+end = 664
 title = "外部変更検知 (FR-117) の比較キー"
 
 [[section]]
 id = "05 §5.6"
 file = "docs/05-platform.md"
-line = 648
-end = 660
+line = 665
+end = 677
 title = "一時ファイル・スワップ・ログの権限 (NFR-505)"
 
 [[section]]
 id = "05 §5.7"
 file = "docs/05-platform.md"
-line = 661
-end = 671
+line = 678
+end = 688
 title = "ワークスペース設定の所有者の検査 (v0.5 の M33。FR-705)"
 
 [[section]]
 id = "05 §6"
 file = "docs/05-platform.md"
-line = 672
-end = 699
+line = 689
+end = 716
 title = "改行コード・文字コードの OS 既定"
 
 [[section]]
 id = "05 §6.1"
 file = "docs/05-platform.md"
-line = 685
-end = 699
+line = 702
+end = 716
 title = "UI の言語の OS ロケール検出 (英語 UI を同梱する版)"
 
 [[section]]
 id = "05 §7"
 file = "docs/05-platform.md"
-line = 700
-end = 772
+line = 717
+end = 789
 title = "ディレクトリ (設定 / 状態 / データ / キャッシュ / ログ)"
 
 [[section]]
 id = "05 §7.1"
 file = "docs/05-platform.md"
-line = 702
-end = 722
+line = 719
+end = 739
 title = "決定: XDG 準拠 (macOS 含む) + Windows は Known Folders"
 
 [[section]]
 id = "05 §7.2"
 file = "docs/05-platform.md"
-line = 723
-end = 726
+line = 740
+end = 743
 title = "ライブラリ比較"
 
 [[section]]
 id = "05 §7.3"
 file = "docs/05-platform.md"
-line = 727
-end = 737
+line = 744
+end = 754
 title = "ログ (02 §11.3 の確定事項)"
 
 [[section]]
 id = "05 §7.4"
 file = "docs/05-platform.md"
-line = 738
-end = 741
+line = 755
+end = 758
 title = "ポータブルモード (Could。1.0 の後)"
 
 [[section]]
 id = "05 §7.5"
 file = "docs/05-platform.md"
-line = 742
-end = 772
+line = 759
+end = 789
 title = "スワップ・緊急退避ファイルの配置と命名"
 
 [[section]]
 id = "05 §8"
 file = "docs/05-platform.md"
-line = 773
-end = 850
+line = 790
+end = 867
 title = "クリップボード"
 
 [[section]]
 id = "05 §8.1"
 file = "docs/05-platform.md"
-line = 781
-end = 812
+line = 798
+end = 829
 title = "経路と優先順位"
 
 [[section]]
 id = "05 §8.2"
 file = "docs/05-platform.md"
-line = 813
-end = 831
+line = 830
+end = 848
 title = "OS 別の実装詳細"
 
 [[section]]
 id = "05 §8.3"
 file = "docs/05-platform.md"
-line = 832
-end = 841
+line = 849
+end = 858
 title = "`command` provider (設定で明示、既知コマンドの検出、または WSL 既定)"
 
 [[section]]
 id = "05 §8.4"
 file = "docs/05-platform.md"
-line = 842
-end = 850
+line = 859
+end = 867
 title = "サイズ上限"
 
 [[section]]
 id = "05 §9"
 file = "docs/05-platform.md"
-line = 851
-end = 928
+line = 868
+end = 945
 title = "端末の OS 固有事項と互換性マトリクス"
 
 [[section]]
 id = "05 §9.1"
 file = "docs/05-platform.md"
-line = 855
-end = 874
+line = 872
+end = 891
 title = "Windows コンソールの初期化と復元 (eve-tui)"
 
 [[section]]
 id = "05 §9.2"
 file = "docs/05-platform.md"
-line = 875
-end = 889
+line = 892
+end = 906
 title = "Unix 端末の初期化と復元"
 
 [[section]]
 id = "05 §9.3"
 file = "docs/05-platform.md"
-line = 890
-end = 899
+line = 907
+end = 916
 title = "tmux / screen / mosh"
 
 [[section]]
 id = "05 §9.4"
 file = "docs/05-platform.md"
-line = 900
-end = 928
+line = 917
+end = 945
 title = "互換性マトリクス (リリース前に手動確認。記入は 09 §3.8)"
 
 [[section]]
 id = "05 §10"
 file = "docs/05-platform.md"
-line = 929
-end = 945
+line = 946
+end = 962
 title = "IME の OS 別注意"
 
 [[section]]
 id = "05 §11"
 file = "docs/05-platform.md"
-line = 946
-end = 1086
+line = 963
+end = 1103
 title = "シグナル・コンソールイベント・終了"
 
 [[section]]
 id = "05 §11.1"
 file = "docs/05-platform.md"
-line = 948
-end = 972
+line = 965
+end = 989
 title = "Unix シグナル"
 
 [[section]]
 id = "05 §11.2"
 file = "docs/05-platform.md"
-line = 973
-end = 1020
+line = 990
+end = 1037
 title = "Windows コンソールイベント"
 
 [[section]]
 id = "05 §11.3"
 file = "docs/05-platform.md"
-line = 1021
-end = 1034
+line = 1038
+end = 1051
 title = "サスペンド (Unix、`Effect::Suspend`、v0.2)"
 
 [[section]]
 id = "05 §11.4"
 file = "docs/05-platform.md"
-line = 1035
-end = 1059
+line = 1052
+end = 1076
 title = "緊急スナップショット (NFR-302 の実装前提)"
 
 [[section]]
 id = "05 §11.5"
 file = "docs/05-platform.md"
-line = 1060
-end = 1086
+line = 1077
+end = 1103
 title = "終了シーケンスと終了コード"
 
 [[section]]
 id = "05 §12"
 file = "docs/05-platform.md"
-line = 1087
-end = 1117
+line = 1104
+end = 1134
 title = "ファイル監視"
 
 [[section]]
 id = "05 §12.1"
 file = "docs/05-platform.md"
-line = 1089
-end = 1096
+line = 1106
+end = 1113
 title = "OS 別バックエンド (notify クレート経由)"
 
 [[section]]
 id = "05 §12.2"
 file = "docs/05-platform.md"
-line = 1097
-end = 1117
+line = 1114
+end = 1134
 title = "方針"
 
 [[section]]
 id = "05 §13"
 file = "docs/05-platform.md"
-line = 1118
-end = 1188
+line = 1135
+end = 1205
 title = "シェル・外部プロセス起動"
 
 [[section]]
 id = "05 §13.1"
 file = "docs/05-platform.md"
-line = 1122
-end = 1127
+line = 1139
+end = 1144
 title = "原則"
 
 [[section]]
 id = "05 §13.2"
 file = "docs/05-platform.md"
-line = 1128
-end = 1138
+line = 1145
+end = 1155
 title = "シェルの既定"
 
 [[section]]
 id = "05 §13.3"
 file = "docs/05-platform.md"
-line = 1139
-end = 1147
+line = 1156
+end = 1164
 title = "Windows の引数とバッチファイル"
 
 [[section]]
 id = "05 §13.4"
 file = "docs/05-platform.md"
-line = 1148
-end = 1156
+line = 1165
+end = 1173
 title = "プロセス木の終了 (キャンセル・タイムアウト)"
 
 [[section]]
 id = "05 §13.5"
 file = "docs/05-platform.md"
-line = 1157
-end = 1161
+line = 1174
+end = 1178
 title = "環境変数と出力の文字コード"
 
 [[section]]
 id = "05 §13.6"
 file = "docs/05-platform.md"
-line = 1162
-end = 1165
+line = 1179
+end = 1182
 title = "`Effect::OpenUrl`"
 
 [[section]]
 id = "05 §13.7"
 file = "docs/05-platform.md"
-line = 1166
-end = 1188
+line = 1183
+end = 1205
 title = "ローカル LLM サーバ (`llama-server` 等) の OS 別事項 (v1.L)"
 
 [[section]]
 id = "05 §14"
 file = "docs/05-platform.md"
-line = 1189
-end = 1212
+line = 1206
+end = 1229
 title = "資格情報ストア (v1.L)"
 
 [[section]]
 id = "05 §14.1"
 file = "docs/05-platform.md"
-line = 1201
-end = 1212
+line = 1218
+end = 1229
 title = "v1.L 着手時に本書で確定する項目 (見出しのみ予約)"
 
 [[section]]
 id = "05 §15"
 file = "docs/05-platform.md"
-line = 1213
-end = 1247
+line = 1230
+end = 1264
 title = "WSL / SSH / コンテナ環境"
 
 [[section]]
 id = "05 §15.1"
 file = "docs/05-platform.md"
-line = 1217
-end = 1228
+line = 1234
+end = 1245
 title = "WSL (1 / 2)"
 
 [[section]]
 id = "05 §15.2"
 file = "docs/05-platform.md"
-line = 1229
-end = 1236
+line = 1246
+end = 1253
 title = "SSH 越し (NG5 の「リモート先で起動」の運用)"
 
 [[section]]
 id = "05 §15.3"
 file = "docs/05-platform.md"
-line = 1237
-end = 1247
+line = 1254
+end = 1264
 title = "コンテナ (Docker / devcontainer / Kubernetes exec)"
 
 [[section]]
 id = "05 §16"
 file = "docs/05-platform.md"
-line = 1248
-end = 1316
+line = 1265
+end = 1333
 title = "ビルド・ツールチェイン・MSRV"
 
 [[section]]
 id = "05 §16.1"
 file = "docs/05-platform.md"
-line = 1250
-end = 1259
+line = 1267
+end = 1276
 title = "MSRV と edition (OQ-14 の具体化)"
 
 [[section]]
 id = "05 §16.2"
 file = "docs/05-platform.md"
-line = 1260
-end = 1270
+line = 1277
+end = 1287
 title = "ターゲット別のビルド要件"
 
 [[section]]
 id = "05 §16.3"
 file = "docs/05-platform.md"
-line = 1271
-end = 1294
+line = 1288
+end = 1311
 title = "ビルドプロファイル"
 
 [[section]]
 id = "05 §16.4"
 file = "docs/05-platform.md"
-line = 1295
-end = 1316
+line = 1312
+end = 1333
 title = "Windows 実行ファイルのメタデータ"
 
 [[section]]
 id = "05 §17"
 file = "docs/05-platform.md"
-line = 1317
-end = 1346
+line = 1334
+end = 1363
 title = "依存のライセンス・ビルド時間・サイズ"
 
 [[section]]
 id = "05 §17.1"
 file = "docs/05-platform.md"
-line = 1319
-end = 1327
+line = 1336
+end = 1344
 title = "ライセンス運用 (ADR-0018 の具体化。検査は 09)"
 
 [[section]]
 id = "05 §17.2"
 file = "docs/05-platform.md"
-line = 1328
-end = 1340
+line = 1345
+end = 1357
 title = "依存数・ビルド時間の予算 (Should。計測は 09)"
 
 [[section]]
 id = "05 §17.3"
 file = "docs/05-platform.md"
-line = 1341
-end = 1346
+line = 1358
+end = 1363
 title = "アロケータ"
 
 [[section]]
 id = "05 §18"
 file = "docs/05-platform.md"
-line = 1347
-end = 1516
+line = 1364
+end = 1533
 title = "配布 (パッケージ・署名・公証)"
 
 [[section]]
 id = "05 §18.1"
 file = "docs/05-platform.md"
-line = 1349
-end = 1359
+line = 1366
+end = 1376
 title = "段階 (OQ-20)"
 
 [[section]]
 id = "05 §18.2"
 file = "docs/05-platform.md"
-line = 1360
-end = 1420
+line = 1377
+end = 1437
 title = "アーカイブ構成"
 
 [[section]]
 id = "05 §18.3"
 file = "docs/05-platform.md"
-line = 1421
-end = 1429
+line = 1438
+end = 1446
 title = "Windows コード署名"
 
 [[section]]
 id = "05 §18.4"
 file = "docs/05-platform.md"
-line = 1430
-end = 1440
+line = 1447
+end = 1457
 title = "macOS 署名と公証"
 
 [[section]]
 id = "05 §18.5"
 file = "docs/05-platform.md"
-line = 1441
-end = 1452
+line = 1458
+end = 1469
 title = "Linux パッケージ"
 
 [[section]]
 id = "05 §18.6"
 file = "docs/05-platform.md"
-line = 1453
-end = 1456
+line = 1470
+end = 1473
 title = "デバッグ情報とクラッシュログの対応付け"
 
 [[section]]
 id = "05 §18.7"
 file = "docs/05-platform.md"
-line = 1457
-end = 1460
+line = 1474
+end = 1477
 title = "再現可能ビルド (Should, v0.6)"
 
 [[section]]
 id = "05 §18.8"
 file = "docs/05-platform.md"
-line = 1461
-end = 1464
+line = 1478
+end = 1481
 title = "アンインストール (提案、OQ-164)"
 
 [[section]]
 id = "05 §18.9"
 file = "docs/05-platform.md"
-line = 1465
-end = 1468
+line = 1482
+end = 1485
 title = "minisign 署名の検証 (提案、OQ-164)"
 
 [[section]]
 id = "05 §18.10"
 file = "docs/05-platform.md"
-line = 1469
-end = 1484
+line = 1486
+end = 1501
 title = "更新の方針 (ADR-0040)"
 
 [[section]]
 id = "05 §18.11"
 file = "docs/05-platform.md"
-line = 1485
-end = 1497
+line = 1502
+end = 1514
 title = "更新とダウングレード"
 
 [[section]]
 id = "05 §18.12"
 file = "docs/05-platform.md"
-line = 1498
-end = 1506
+line = 1515
+end = 1523
 title = "直前の版に戻す (ロールバック)"
 
 [[section]]
 id = "05 §18.13"
 file = "docs/05-platform.md"
-line = 1507
-end = 1510
+line = 1524
+end = 1527
 title = "リリースチャネル"
 
 [[section]]
 id = "05 §18.14"
 file = "docs/05-platform.md"
-line = 1511
-end = 1516
+line = 1528
+end = 1533
 title = "脆弱性の通知 (OQ-164)"
 
 [[section]]
 id = "05 §19"
 file = "docs/05-platform.md"
-line = 1517
-end = 1545
+line = 1534
+end = 1562
 title = "未決事項"
 
 [[section]]
@@ -7481,217 +7481,217 @@ section = "02 §4.3"
 [[id]]
 id = "PNL-1"
 file = "docs/02-architecture.md"
-line = 1420
+line = 1421
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-2"
 file = "docs/02-architecture.md"
-line = 1421
+line = 1422
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-3"
 file = "docs/02-architecture.md"
-line = 1422
+line = 1423
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-4"
 file = "docs/02-architecture.md"
-line = 1423
+line = 1424
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-5"
 file = "docs/02-architecture.md"
-line = 1424
+line = 1425
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-6"
 file = "docs/02-architecture.md"
-line = 1425
+line = 1426
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-7"
 file = "docs/02-architecture.md"
-line = 1426
+line = 1427
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-8"
 file = "docs/02-architecture.md"
-line = 1427
+line = 1428
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-9"
 file = "docs/02-architecture.md"
-line = 1428
+line = 1429
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-10"
 file = "docs/02-architecture.md"
-line = 1429
+line = 1430
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-11"
 file = "docs/02-architecture.md"
-line = 1430
+line = 1431
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-12"
 file = "docs/02-architecture.md"
-line = 1431
+line = 1432
 section = "02 §8.2.1"
 
 [[id]]
 id = "PNL-13"
 file = "docs/02-architecture.md"
-line = 1432
+line = 1433
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-1"
 file = "docs/02-architecture.md"
-line = 1475
+line = 1476
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-2"
 file = "docs/02-architecture.md"
-line = 1476
+line = 1477
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-3"
 file = "docs/02-architecture.md"
-line = 1477
+line = 1478
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-4"
 file = "docs/02-architecture.md"
-line = 1478
+line = 1479
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-5"
 file = "docs/02-architecture.md"
-line = 1479
+line = 1480
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-6"
 file = "docs/02-architecture.md"
-line = 1480
+line = 1481
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-7"
 file = "docs/02-architecture.md"
-line = 1481
+line = 1482
 section = "02 §8.2.1"
 
 [[id]]
 id = "CFD-8"
 file = "docs/02-architecture.md"
-line = 1482
+line = 1483
 section = "02 §8.2.1"
 
 [[id]]
 id = "M41"
 file = "docs/02-architecture.md"
-line = 1502
+line = 1503
 section = "02 §8.2.1"
 
 [[id]]
 id = "M42"
 file = "docs/02-architecture.md"
-line = 1503
+line = 1504
 section = "02 §8.2.1"
 
 [[id]]
 id = "M43"
 file = "docs/02-architecture.md"
-line = 1504
+line = 1505
 section = "02 §8.2.1"
 
 [[id]]
 id = "MR1"
 file = "docs/02-architecture.md"
-line = 2707
+line = 2713
 section = "02 §14.1"
 
 [[id]]
 id = "MR2"
 file = "docs/02-architecture.md"
-line = 2708
+line = 2714
 section = "02 §14.1"
 
 [[id]]
 id = "MR3"
 file = "docs/02-architecture.md"
-line = 2709
+line = 2715
 section = "02 §14.1"
 
 [[id]]
 id = "MR4"
 file = "docs/02-architecture.md"
-line = 2710
+line = 2716
 section = "02 §14.1"
 
 [[id]]
 id = "MR5"
 file = "docs/02-architecture.md"
-line = 2711
+line = 2717
 section = "02 §14.1"
 
 [[id]]
 id = "MR6"
 file = "docs/02-architecture.md"
-line = 2712
+line = 2718
 section = "02 §14.1"
 
 [[id]]
 id = "MR7"
 file = "docs/02-architecture.md"
-line = 2713
+line = 2719
 section = "02 §14.1"
 
 [[id]]
 id = "MR8"
 file = "docs/02-architecture.md"
-line = 2714
+line = 2720
 section = "02 §14.1"
 
 [[id]]
 id = "MR9"
 file = "docs/02-architecture.md"
-line = 2715
+line = 2721
 section = "02 §14.1"
 
 [[id]]
 id = "MR10"
 file = "docs/02-architecture.md"
-line = 2716
+line = 2722
 section = "02 §14.1"
 
 [[id]]
 id = "MR11"
 file = "docs/02-architecture.md"
-line = 2717
+line = 2723
 section = "02 §14.1"
 
 [[id]]
 id = "MR12"
 file = "docs/02-architecture.md"
-line = 2718
+line = 2724
 section = "02 §14.1"
 
 [[id]]
@@ -8423,703 +8423,703 @@ section = "03 §9.5.1"
 [[id]]
 id = "PANE-1"
 file = "docs/03-core-design.md"
-line = 2087
+line = 2090
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-2"
 file = "docs/03-core-design.md"
-line = 2088
+line = 2091
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-3"
 file = "docs/03-core-design.md"
-line = 2089
+line = 2092
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-4"
 file = "docs/03-core-design.md"
-line = 2090
+line = 2093
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-5"
 file = "docs/03-core-design.md"
-line = 2091
+line = 2094
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-6"
 file = "docs/03-core-design.md"
-line = 2092
+line = 2095
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-7"
 file = "docs/03-core-design.md"
-line = 2093
+line = 2096
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-8"
 file = "docs/03-core-design.md"
-line = 2094
+line = 2097
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-9"
 file = "docs/03-core-design.md"
-line = 2095
+line = 2098
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-10"
 file = "docs/03-core-design.md"
-line = 2096
+line = 2099
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-11"
 file = "docs/03-core-design.md"
-line = 2097
+line = 2100
 section = "03 §9.9"
 
 [[id]]
 id = "PANE-12"
 file = "docs/03-core-design.md"
-line = 2098
+line = 2101
 section = "03 §9.9"
 
 [[id]]
 id = "SHI-1"
 file = "docs/03-core-design.md"
-line = 2723
+line = 2726
 section = "03 §12.8"
 
 [[id]]
 id = "SHI-2"
 file = "docs/03-core-design.md"
-line = 2724
+line = 2727
 section = "03 §12.8"
 
 [[id]]
 id = "SHI-3"
 file = "docs/03-core-design.md"
-line = 2725
+line = 2728
 section = "03 §12.8"
 
 [[id]]
 id = "SHI-4"
 file = "docs/03-core-design.md"
-line = 2726
+line = 2729
 section = "03 §12.8"
 
 [[id]]
 id = "SHI-5"
 file = "docs/03-core-design.md"
-line = 2727
+line = 2730
 section = "03 §12.8"
 
 [[id]]
 id = "SHI-6"
 file = "docs/03-core-design.md"
-line = 2728
+line = 2731
 section = "03 §12.8"
 
 [[id]]
 id = "WHS-1"
 file = "docs/03-core-design.md"
-line = 2835
+line = 2838
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-2"
 file = "docs/03-core-design.md"
-line = 2836
+line = 2839
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-3"
 file = "docs/03-core-design.md"
-line = 2837
+line = 2840
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-4"
 file = "docs/03-core-design.md"
-line = 2838
+line = 2841
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-5"
 file = "docs/03-core-design.md"
-line = 2839
+line = 2842
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-6"
 file = "docs/03-core-design.md"
-line = 2840
+line = 2843
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-7"
 file = "docs/03-core-design.md"
-line = 2841
+line = 2844
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-8"
 file = "docs/03-core-design.md"
-line = 2842
+line = 2845
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-9"
 file = "docs/03-core-design.md"
-line = 2843
+line = 2846
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-10"
 file = "docs/03-core-design.md"
-line = 2844
+line = 2847
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-11"
 file = "docs/03-core-design.md"
-line = 2845
+line = 2848
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-12"
 file = "docs/03-core-design.md"
-line = 2846
+line = 2849
 section = "03 §13.2.1"
 
 [[id]]
 id = "WHS-13"
 file = "docs/03-core-design.md"
-line = 2847
+line = 2850
 section = "03 §13.2.1"
 
 [[id]]
 id = "W-1"
 file = "docs/03-core-design.md"
-line = 2873
+line = 2876
 section = "03 §13.2.1"
 
 [[id]]
 id = "W-2"
 file = "docs/03-core-design.md"
-line = 2874
+line = 2877
 section = "03 §13.2.1"
 
 [[id]]
 id = "LNO-1"
 file = "docs/03-core-design.md"
-line = 3201
+line = 3204
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-2"
 file = "docs/03-core-design.md"
-line = 3202
+line = 3205
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-3"
 file = "docs/03-core-design.md"
-line = 3203
+line = 3206
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-4"
 file = "docs/03-core-design.md"
-line = 3204
+line = 3207
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-5"
 file = "docs/03-core-design.md"
-line = 3205
+line = 3208
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-6"
 file = "docs/03-core-design.md"
-line = 3206
+line = 3209
 section = "03 §14.7"
 
 [[id]]
 id = "CMT-1"
 file = "docs/03-core-design.md"
-line = 3286
+line = 3289
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-2"
 file = "docs/03-core-design.md"
-line = 3287
+line = 3290
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-3"
 file = "docs/03-core-design.md"
-line = 3288
+line = 3291
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-4"
 file = "docs/03-core-design.md"
-line = 3289
+line = 3292
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-5"
 file = "docs/03-core-design.md"
-line = 3290
+line = 3293
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-6"
 file = "docs/03-core-design.md"
-line = 3291
+line = 3294
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-7"
 file = "docs/03-core-design.md"
-line = 3292
+line = 3295
 section = "03 §15.6"
 
 [[id]]
 id = "APR-1"
 file = "docs/03-core-design.md"
-line = 3302
+line = 3305
 section = "03 §15.7"
 
 [[id]]
 id = "APR-2"
 file = "docs/03-core-design.md"
-line = 3303
+line = 3306
 section = "03 §15.7"
 
 [[id]]
 id = "APR-3"
 file = "docs/03-core-design.md"
-line = 3304
+line = 3307
 section = "03 §15.7"
 
 [[id]]
 id = "APR-4"
 file = "docs/03-core-design.md"
-line = 3305
+line = 3308
 section = "03 §15.7"
 
 [[id]]
 id = "APR-5"
 file = "docs/03-core-design.md"
-line = 3306
+line = 3309
 section = "03 §15.7"
 
 [[id]]
 id = "APR-6"
 file = "docs/03-core-design.md"
-line = 3307
+line = 3310
 section = "03 §15.7"
 
 [[id]]
 id = "APR-7"
 file = "docs/03-core-design.md"
-line = 3308
+line = 3311
 section = "03 §15.7"
 
 [[id]]
 id = "APR-8"
 file = "docs/03-core-design.md"
-line = 3309
+line = 3312
 section = "03 §15.7"
 
 [[id]]
 id = "TXT-1"
 file = "docs/03-core-design.md"
-line = 3328
+line = 3331
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-2"
 file = "docs/03-core-design.md"
-line = 3329
+line = 3332
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-3"
 file = "docs/03-core-design.md"
-line = 3330
+line = 3333
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-4"
 file = "docs/03-core-design.md"
-line = 3331
+line = 3334
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-5"
 file = "docs/03-core-design.md"
-line = 3332
+line = 3335
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-6"
 file = "docs/03-core-design.md"
-line = 3333
+line = 3336
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-7"
 file = "docs/03-core-design.md"
-line = 3334
+line = 3337
 section = "03 §15.8"
 
 [[id]]
 id = "INV-S1"
 file = "docs/03-core-design.md"
-line = 3664
+line = 3667
 section = "03 §20"
 
 [[id]]
 id = "INV-S2"
 file = "docs/03-core-design.md"
-line = 3665
+line = 3668
 section = "03 §20"
 
 [[id]]
 id = "INV-S3"
 file = "docs/03-core-design.md"
-line = 3666
+line = 3669
 section = "03 §20"
 
 [[id]]
 id = "INV-C1"
 file = "docs/03-core-design.md"
-line = 3667
+line = 3670
 section = "03 §20"
 
 [[id]]
 id = "INV-C2"
 file = "docs/03-core-design.md"
-line = 3668
+line = 3671
 section = "03 §20"
 
 [[id]]
 id = "INV-D1"
 file = "docs/03-core-design.md"
-line = 3669
+line = 3672
 section = "03 §20"
 
 [[id]]
 id = "INV-D2"
 file = "docs/03-core-design.md"
-line = 3670
+line = 3673
 section = "03 §20"
 
 [[id]]
 id = "INV-D3"
 file = "docs/03-core-design.md"
-line = 3671
+line = 3674
 section = "03 §20"
 
 [[id]]
 id = "INV-D4"
 file = "docs/03-core-design.md"
-line = 3672
+line = 3675
 section = "03 §20"
 
 [[id]]
 id = "INV-D5"
 file = "docs/03-core-design.md"
-line = 3673
+line = 3676
 section = "03 §20"
 
 [[id]]
 id = "INV-D6"
 file = "docs/03-core-design.md"
-line = 3674
+line = 3677
 section = "03 §20"
 
 [[id]]
 id = "INV-D7"
 file = "docs/03-core-design.md"
-line = 3675
+line = 3678
 section = "03 §20"
 
 [[id]]
 id = "INV-H1"
 file = "docs/03-core-design.md"
-line = 3676
+line = 3679
 section = "03 §20"
 
 [[id]]
 id = "INV-H2"
 file = "docs/03-core-design.md"
-line = 3677
+line = 3680
 section = "03 §20"
 
 [[id]]
 id = "INV-H3"
 file = "docs/03-core-design.md"
-line = 3678
+line = 3681
 section = "03 §20"
 
 [[id]]
 id = "INV-H4"
 file = "docs/03-core-design.md"
-line = 3679
+line = 3682
 section = "03 §20"
 
 [[id]]
 id = "INV-L1"
 file = "docs/03-core-design.md"
-line = 3680
+line = 3683
 section = "03 §20"
 
 [[id]]
 id = "INV-J1"
 file = "docs/03-core-design.md"
-line = 3681
+line = 3684
 section = "03 §20"
 
 [[id]]
 id = "INV-F1"
 file = "docs/03-core-design.md"
-line = 3682
+line = 3685
 section = "03 §20"
 
 [[id]]
 id = "INV-F2"
 file = "docs/03-core-design.md"
-line = 3683
+line = 3686
 section = "03 §20"
 
 [[id]]
 id = "INV-F3"
 file = "docs/03-core-design.md"
-line = 3684
+line = 3687
 section = "03 §20"
 
 [[id]]
 id = "INV-IO1"
 file = "docs/03-core-design.md"
-line = 3685
+line = 3688
 section = "03 §20"
 
 [[id]]
 id = "INV-IO2"
 file = "docs/03-core-design.md"
-line = 3686
+line = 3689
 section = "03 §20"
 
 [[id]]
 id = "INV-IO3"
 file = "docs/03-core-design.md"
-line = 3687
+line = 3690
 section = "03 §20"
 
 [[id]]
 id = "INV-IO4"
 file = "docs/03-core-design.md"
-line = 3688
+line = 3691
 section = "03 §20"
 
 [[id]]
 id = "OQ-32"
 file = "docs/03-core-design.md"
-line = 3800
+line = 3803
 section = "03 §23"
 
 [[id]]
 id = "OQ-45"
 file = "docs/03-core-design.md"
-line = 3801
+line = 3804
 section = "03 §23"
 
 [[id]]
 id = "OQ-46"
 file = "docs/03-core-design.md"
-line = 3802
+line = 3805
 section = "03 §23"
 
 [[id]]
 id = "OQ-47"
 file = "docs/03-core-design.md"
-line = 3803
+line = 3806
 section = "03 §23"
 
 [[id]]
 id = "OQ-48"
 file = "docs/03-core-design.md"
-line = 3804
+line = 3807
 section = "03 §23"
 
 [[id]]
 id = "OQ-49"
 file = "docs/03-core-design.md"
-line = 3805
+line = 3808
 section = "03 §23"
 
 [[id]]
 id = "OQ-50"
 file = "docs/03-core-design.md"
-line = 3806
+line = 3809
 section = "03 §23"
 
 [[id]]
 id = "OQ-51"
 file = "docs/03-core-design.md"
-line = 3807
+line = 3810
 section = "03 §23"
 
 [[id]]
 id = "OQ-52"
 file = "docs/03-core-design.md"
-line = 3808
+line = 3811
 section = "03 §23"
 
 [[id]]
 id = "OQ-05"
 file = "docs/03-core-design.md"
-line = 3809
+line = 3812
 section = "03 §23"
 
 [[id]]
 id = "OQ-53"
 file = "docs/03-core-design.md"
-line = 3810
+line = 3813
 section = "03 §23"
 
 [[id]]
 id = "OQ-54"
 file = "docs/03-core-design.md"
-line = 3811
+line = 3814
 section = "03 §23"
 
 [[id]]
 id = "OQ-39"
 file = "docs/03-core-design.md"
-line = 3812
+line = 3815
 section = "03 §23"
 
 [[id]]
 id = "OQ-55"
 file = "docs/03-core-design.md"
-line = 3813
+line = 3816
 section = "03 §23"
 
 [[id]]
 id = "OQ-56"
 file = "docs/03-core-design.md"
-line = 3814
+line = 3817
 section = "03 §23"
 
 [[id]]
 id = "OQ-57"
 file = "docs/03-core-design.md"
-line = 3815
+line = 3818
 section = "03 §23"
 
 [[id]]
 id = "OQ-58"
 file = "docs/03-core-design.md"
-line = 3816
+line = 3819
 section = "03 §23"
 
 [[id]]
 id = "OQ-59"
 file = "docs/03-core-design.md"
-line = 3817
+line = 3820
 section = "03 §23"
 
 [[id]]
 id = "OQ-60"
 file = "docs/03-core-design.md"
-line = 3818
+line = 3821
 section = "03 §23"
 
 [[id]]
 id = "OQ-41"
 file = "docs/03-core-design.md"
-line = 3819
+line = 3822
 section = "03 §23"
 
 [[id]]
 id = "OQ-218"
 file = "docs/03-core-design.md"
-line = 3820
+line = 3823
 section = "03 §23"
 
 [[id]]
 id = "OQ-42"
 file = "docs/03-core-design.md"
-line = 3821
+line = 3824
 section = "03 §23"
 
 [[id]]
 id = "OQ-139"
 file = "docs/03-core-design.md"
-line = 3822
+line = 3825
 section = "03 §23"
 
 [[id]]
 id = "OQ-217"
 file = "docs/03-core-design.md"
-line = 3823
+line = 3826
 section = "03 §23"
 
 [[id]]
 id = "OQ-31"
 file = "docs/03-core-design.md"
-line = 3826
+line = 3829
 section = "03 §23"
 
 [[id]]
 id = "OQ-116"
 file = "docs/03-core-design.md"
-line = 3827
+line = 3830
 section = "03 §23"
 
 [[id]]
 id = "OQ-114"
 file = "docs/03-core-design.md"
-line = 3828
+line = 3831
 section = "03 §23"
 
 [[id]]
 id = "OQ-03"
 file = "docs/03-core-design.md"
-line = 3829
+line = 3832
 section = "03 §23"
 
 [[id]]
 id = "OQ-138"
 file = "docs/03-core-design.md"
-line = 3830
+line = 3833
 section = "03 §23"
 
 [[id]]
 id = "OQ-162"
 file = "docs/03-core-design.md"
-line = 3831
+line = 3834
 section = "03 §23"
 
 [[id]]
 id = "OQ-110"
 file = "docs/03-core-design.md"
-line = 3835
+line = 3838
 section = "03 §23"
 
 [[id]]
@@ -9413,139 +9413,139 @@ section = "04 §18"
 [[id]]
 id = "OQ-15"
 file = "docs/05-platform.md"
-line = 1523
+line = 1540
 section = "05 §19"
 
 [[id]]
 id = "OQ-70"
 file = "docs/05-platform.md"
-line = 1524
+line = 1541
 section = "05 §19"
 
 [[id]]
 id = "ADR-0021"
 file = "docs/05-platform.md"
-line = 1525
+line = 1542
 section = "05 §19"
 
 [[id]]
 id = "OQ-04"
 file = "docs/05-platform.md"
-line = 1526
+line = 1543
 section = "05 §19"
 
 [[id]]
 id = "OQ-71"
 file = "docs/05-platform.md"
-line = 1527
+line = 1544
 section = "05 §19"
 
 [[id]]
 id = "OQ-72"
 file = "docs/05-platform.md"
-line = 1528
+line = 1545
 section = "05 §19"
 
 [[id]]
 id = "OQ-73"
 file = "docs/05-platform.md"
-line = 1529
+line = 1546
 section = "05 §19"
 
 [[id]]
 id = "OQ-74"
 file = "docs/05-platform.md"
-line = 1530
+line = 1547
 section = "05 §19"
 
 [[id]]
 id = "OQ-75"
 file = "docs/05-platform.md"
-line = 1531
+line = 1548
 section = "05 §19"
 
 [[id]]
 id = "OQ-76"
 file = "docs/05-platform.md"
-line = 1532
+line = 1549
 section = "05 §19"
 
 [[id]]
 id = "OQ-77"
 file = "docs/05-platform.md"
-line = 1533
+line = 1550
 section = "05 §19"
 
 [[id]]
 id = "OQ-78"
 file = "docs/05-platform.md"
-line = 1534
+line = 1551
 section = "05 §19"
 
 [[id]]
 id = "OQ-79"
 file = "docs/05-platform.md"
-line = 1535
+line = 1552
 section = "05 §19"
 
 [[id]]
 id = "OQ-80"
 file = "docs/05-platform.md"
-line = 1536
+line = 1553
 section = "05 §19"
 
 [[id]]
 id = "OQ-34"
 file = "docs/05-platform.md"
-line = 1537
+line = 1554
 section = "05 §19"
 
 [[id]]
 id = "S-11"
 file = "docs/05-platform.md"
-line = 1538
+line = 1555
 section = "05 §19"
 
 [[id]]
 id = "S-09"
 file = "docs/05-platform.md"
-line = 1539
+line = 1556
 section = "05 §19"
 
 [[id]]
 id = "OQ-111"
 file = "docs/05-platform.md"
-line = 1540
+line = 1557
 section = "05 §19"
 
 [[id]]
 id = "OQ-112"
 file = "docs/05-platform.md"
-line = 1541
+line = 1558
 section = "05 §19"
 
 [[id]]
 id = "OQ-140"
 file = "docs/05-platform.md"
-line = 1542
+line = 1559
 section = "05 §19"
 
 [[id]]
 id = "OQ-163"
 file = "docs/05-platform.md"
-line = 1543
+line = 1560
 section = "05 §19"
 
 [[id]]
 id = "OQ-164"
 file = "docs/05-platform.md"
-line = 1544
+line = 1561
 section = "05 §19"
 
 [[id]]
 id = "OQ-166"
 file = "docs/05-platform.md"
-line = 1545
+line = 1562
 section = "05 §19"
 
 [[id]]

@@ -211,6 +211,16 @@ impl EditorState {
         })
     }
 
+    /// 終わっていない `LeftoverScan` (起動時に 1 回だけ積む)。
+    fn leftover_scans(&self) -> Vec<JobId> {
+        self.io
+            .pending
+            .iter()
+            .filter(|(_, p)| matches!(p, Pending::LeftoverScan))
+            .map(|(j, _)| *j)
+            .collect()
+    }
+
     /// 待っているジョブ `jobs` を示す `{path}`: パスのある最初の文書 (無ければ無題の文書の名前)。閉じた文書は、退避の書込なら
     /// 元のファイル、保存なら退避用に残した公開物の名前。
     fn quit_waiting_path(&self, jobs: &[(JobId, DocumentId)]) -> String {
@@ -321,6 +331,11 @@ impl EditorState {
         for j in &stdin {
             self.ui.continuations.remove(j);
             self.jobs.cancel(*j);
+        }
+        // 痕跡の走査は利用者のボリュームも調べる: 次の区切りで終わらせ、残りの T のために終了を待たせない (03 §9.7.1 の (c))。
+        // フラグは残るので、次の起動でまた調べる
+        for j in self.leftover_scans() {
+            self.jobs.cancel(j);
         }
         self.ui.quit_abort = Some(QuitAbort {
             stderr: Vec::new(),

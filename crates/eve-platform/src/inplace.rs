@@ -30,7 +30,7 @@ use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 #[cfg(windows)]
 use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
-use crate::inflight::{FlagGuard, create_dir_all_private};
+use crate::inflight::{FlagGuard, create_dir_all_private, may_remain};
 use crate::rescue::timestamp_basic;
 #[cfg(windows)]
 use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
@@ -460,7 +460,7 @@ pub(crate) fn write_in_place(
         f.finish_success();
     }
     if let Some(b) = backup_final.as_ref()
-        && b.exists()
+        && may_remain(b)
         && !delete(b)
     {
         warnings.push(SaveWarning::BackupNotRemoved {
@@ -491,6 +491,9 @@ pub(crate) fn write_in_place(
 
 /// `list_orphan_backups`: `state_dir/backup/` の直下の `*.bak` / `*.bak.tmp` (名前は `<hash>-<UTC timestamp>-<pid>.bak`、05 §7.5)。
 /// 名前の pid のプロセスが動いているもの (書込中・成功後の削除の前)、ディレクトリ (`fr119/`)、形に合わない名前は含めない。
+/// 書込途中の写し (`.bak.tmp`) は、同じ `<hash>` に読めない・解析できない保存中フラグか、その写しを記録したフラグがあれば
+/// 含めない (起動時の走査に消させない)。
+// spec: 05 §4.6
 pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBackup> {
     let Ok(rd) = fs::read_dir(state_dir.join("backup")) else {
         return Vec::new();
@@ -516,6 +519,11 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
             continue;
         };
         if crate::swap_scan::process_alive(pid, None) {
+            continue;
+        }
+        // 上でプロセスが終わったと分かった後に見るので、書いたプロセスが途中で終わっても、残ったフラグを見落とさない
+        let key = stem.split('-').next().unwrap_or_default();
+        if partial && crate::inflight::may_record_backup(state_dir, key, &path.with_extension("")) {
             continue;
         }
         out.push(eve_core::OrphanBackup {

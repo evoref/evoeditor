@@ -1,9 +1,10 @@
 //! 中断された保存の痕跡の写像 (docs/02 §4.5「中断の痕跡の写像」、05 §4.6)。開くジョブが `inflight_for` で得た記録を、
-//! 保存先 T の有無とバックアップの実在から `InterruptedSave` にする。「報告しない」記録のうち、一時ファイル・退避名がどれも
-//! 実在しないものは、フラグだけを黙って消す (一時ファイル・バックアップは消さない)。
+//! 保存先 T の有無とバックアップの実在から `InterruptedSave` にする。「報告しない」記録のうち、記録の T が在り、一時ファイル・退避名が
+//! どれも確かに無いものは、フラグだけを黙って消す (一時ファイル・バックアップは消さない)。
 
-use crate::io::fs::{FileSystem, InflightRecord, InterruptedSave, SaveMethod};
+use crate::io::fs::{FileKind, FileSystem, InflightRecord, InterruptedSave, SaveMethod};
 use crate::io::fspath::FsPath;
+use crate::io::presence::{FolderSeen, record_is_spent, state_file_is_gone};
 
 /// `<最終名>.tmp` (事前バックアップの書込中の名前)。
 fn partial_name(backup: &FsPath) -> FsPath {
@@ -87,6 +88,25 @@ fn judge(fs: &dyn FileSystem, r: &InflightRecord, t_len: Option<u64>) -> Verdict
     }
 }
 
+/// 報告しない記録のフラグを消してよいか (05 §4.6「フラグを消す条件」、Issue #704)。
+// spec: 05 §4.6
+fn is_spent(fs: &dyn FileSystem, r: &InflightRecord) -> bool {
+    match r.method {
+        // 報告しない直接上書きの記録は、事前バックアップの一時名が見えないもの (上書きは始まっていない) だけ
+        SaveMethod::InPlace => [r.tmp.clone(), r.backup.as_ref().map(partial_name)]
+            .iter()
+            .flatten()
+            .all(|p| state_file_is_gone(fs, p)),
+        // 開いたパスが在ることは証拠にしない: 同じ T への別の書き方 (割当てドライブ・ジャンクション・リンク) で残した記録は、その
+        // 書き方のフォルダが外れていることがある。記録の T が在れば、記録の一時ファイルのフォルダも見えている
+        SaveMethod::Atomic | SaveMethod::NewFile => {
+            let t = fs.metadata(&r.target);
+            let seen = t.is_ok_and(|m| m.kind == FileKind::File);
+            record_is_spent(fs, r, FolderSeen::when(seen))
+        }
+    }
+}
+
 /// 記録 × T の長さ (無ければ `None`) → `InterruptedSave`。報告しない記録のフラグを掃除する。報告する記録は消さない。
 pub(crate) fn map_interrupted(
     fs: &dyn FileSystem,
@@ -97,15 +117,8 @@ pub(crate) fn map_interrupted(
     for r in records {
         let v = judge(fs, r, t_len);
         if v.report.is_none() {
-            // 一時ファイル・退避名のどれかが実在すれば、フラグを残す (v0.2 の起動時の走査の手掛かり)
-            let backup = (r.method != SaveMethod::InPlace)
-                .then_some(r.backup.as_ref())
-                .flatten();
-            let traces = [r.tmp.as_ref(), backup]
-                .into_iter()
-                .flatten()
-                .any(|p| exists(fs, p));
-            if !traces {
+            // 痕跡が確かに無いと分かるときだけフラグを消す (調べられないときは残し、起動時の走査の上限に任せる)
+            if is_spent(fs, r) {
                 let _ = fs.remove_file(&r.flag);
             }
         } else if best.as_ref().is_none_or(|b| v.rank < b.rank) {
@@ -264,13 +277,34 @@ mod tests {
 
     #[test]
     fn t_が在る原子的保存と新規は報告しない_痕跡が無ければフラグを消す() {
-        let f = fake(&[]);
+        let f = fake(&["/w/a.txt"]);
         assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], Some(3)).is_none());
         assert!(map_interrupted(&f, &[rec(SaveMethod::NewFile, false, false)], Some(3)).is_none());
         assert_eq!(removed(&f), 2);
         // 一時ファイルが実在するなら、報告せずフラグを残す
-        let f = fake(&["/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
+        let f = fake(&["/w/a.txt", "/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
         assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], Some(3)).is_none());
+        assert_eq!(removed(&f), 0);
+    }
+
+    // 05 §4.6 の 2 (Issue #704): 実体の側から開いた T が在っても、記録の書き方 (外れた割当てドライブ・ジャンクション) の T が
+    // 見えなければ、記録の一時ファイルのフォルダも見えていない
+    #[test]
+    fn 開いた_t_が在っても記録の書き方の_t_が見えなければフラグを残す() {
+        let f = fake(&["/real/a.txt"]);
+        let recs = [rec(SaveMethod::Atomic, false, false)];
+        let actual = map_interrupted(&f, &recs, Some(3));
+        assert!(actual.is_none(), "{actual:?}");
+        assert_eq!(removed(&f), 0);
+    }
+
+    // 05 §4.6 (Issue #704): T が無ければボリュームが外れているかもしれないので、痕跡が見えなくてもフラグを残す
+    #[test]
+    fn t_が無い原子的保存は痕跡が見えなくてもフラグを残す() {
+        let f = fake(&[]);
+        let recs = [rec(SaveMethod::Atomic, false, false)];
+        let actual = map_interrupted(&f, &recs, None);
+        assert!(actual.is_none(), "{actual:?}");
         assert_eq!(removed(&f), 0);
     }
 
@@ -286,7 +320,7 @@ mod tests {
     #[test]
     fn 空の_t_と中身のある一時ファイルは新規の中断として報告する() {
         let new = [rec(SaveMethod::NewFile, false, false)];
-        let mut f = fake(&["/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
+        let mut f = fake(&["/w/a.txt", "/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
         f.len = 5;
         let r = map_interrupted(&f, &new, Some(0)).expect("報告する");
         assert_eq!(
@@ -301,8 +335,9 @@ mod tests {
         f.len = 0;
         assert!(map_interrupted(&f, &new, Some(0)).is_none());
         assert_eq!(removed(&f), 0);
-        // 一時ファイルが無い: 置き換えは済んでいる (空の文書を保存した)。フラグを掃除する
-        let f = fake(&[]);
+        // 一時ファイルが無い: 置き換えは済んでいる (空の文書を保存した)。T が在ってフォルダの中身が見えているので、フラグを
+        // 掃除する (Issue #704)
+        let f = fake(&["/w/a.txt"]);
         assert!(map_interrupted(&f, &new, Some(0)).is_none());
         assert_eq!(removed(&f), 1);
     }
