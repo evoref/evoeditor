@@ -32,7 +32,7 @@ minisign の検証) は GitHub Release のノートの「検証」の節に書�
 | MSRV (v0.2 から) | CI の `msrv` ジョブが判定コミットで通る | | | | |
 | 配布物 (Linux、v0.2 から) | `release.yml` の `build-linux` / `smoke-linux` (x86_64・aarch64) が通り、`SHA256SUMS.minisig` が検証できる | | | | |
 | 契約 | `eve-view` の型が `#[non_exhaustive]` で `CONTRACT_VERSION` (C3 まで 0) を持ち、前の版からの境界型の変更が `CHANGELOG.md` に `eve-view:` の行で記録されている | | | | |
-| 依存 | C を含む依存 0 (`cargo xtask check-deps`) | | | | |
+| 依存 | C を含む依存 0 (v0.6 の M40 からは、名前の許可リストに載ったものだけ、NFR-207) (`cargo xtask check-deps`) | | | | |
 | ドキュメント | README (`dist/README.md`)・CHANGELOG・生成リファレンスが最新。端末の設定・IME とチョードの注意・既知の制約 (01 §4.6) が README にある | | | | |
 | ライセンス・名称 | 12 §3.8 の LR-1 (Apache-2.0 の特許条項と NOTICE の運用) と LR-4 (名称の商標の簡易照会)。結果は 10 の OQ-01 | | | | |
 | 未決事項の解消 | 当該版の Must に影響する OQ がすべて回答済み (08 §5) | | | | |
