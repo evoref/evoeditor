@@ -755,7 +755,11 @@ fn 使用中で開くのを待つ間の取消しは_開けても書き始めな�
             e.fs.write_in_place(&e.path("a.txt"), &mut Data::new(b"new!"), 4, &o, &cancel)
                 .expect_err("書き始めない");
         other.join().unwrap();
-        assert_eq!(err.kind, FsErrorKind::SourceFailed, "{backup:?}: {err:?}");
+        // 取り消した後、T を放す前に開くのをやめれば `Busy` (core は、取り消した保存ならどちらも `Cancelled` に写す)
+        assert!(
+            matches!(err.kind, FsErrorKind::SourceFailed | FsErrorKind::Busy),
+            "{backup:?}: {err:?}"
+        );
         assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"old", "{backup:?}");
         assert_eq!(e.count(&e.state), 0, "{backup:?}: フラグとバックアップ");
     }
