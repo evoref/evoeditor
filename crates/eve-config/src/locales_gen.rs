@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1152 件)。
+/// `locales/en.toml` の文言 (1159 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -354,6 +354,9 @@ pub(crate) static EN: &[Entry] = &[
     (B("info.save.in_place"), B("Saved {path} by overwriting in place")),
     (B("info.save.in_progress"), B("Saving")),
     (B("info.save.partial_saved"), B("Saved the partial content to {path} ({size})")),
+    (B("info.save.suffix.target_suspect"), B("({path} may not be in its original state)")),
+    (B("info.save.suffix.target_suspect_backup"), B("({path} may not be in its original state. Content before the earlier failed save wrote to it: {backup})")),
+    (B("info.save.suffix.tmp_may_remain"), B("The content being saved may remain in a temporary file with .eve-tmp- in its name, in the same folder as the file (for a link, its target)")),
     (B("info.save.suffix.transform_kept"), B("The on-save cleanup (trailing whitespace, final newline) is still in the text; press {key:edit.undo} to undo it")),
     (B("info.save.suffix.transform_remains"), B("The on-save cleanup (trailing whitespace, final newline) is still in the text")),
     (B("info.save.suffix.transform_reverted"), B("The on-save cleanup (trailing whitespace, final newline) was undone")),
@@ -631,6 +634,8 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.save.dangling_link.text"), B("{path} is a link, and its target {target} does not exist. It was not saved")),
     (B("msg.save.disk_full.hint"), B("Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})")),
     (B("msg.save.disk_full.text"), B("Could not save {path} because there is not enough free disk space. The file was not changed")),
+    (B("msg.save.disk_full_suspect.hint"), B("Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})")),
+    (B("msg.save.disk_full_suspect.text"), B("Could not save {path} because there is not enough free disk space")),
     (B("msg.save.empty_file_left.hint"), B("Delete the remaining file only if it is empty. If it is not empty, another program wrote its content. Saving to the same location again asks before overwriting")),
     (B("msg.save.empty_file_left.text"), B("Could not save {path}. Your edits are not lost. Save to another location, or save again later. An unfinished, empty file may remain at the destination (do not delete it if it is not empty)")),
     (B("msg.save.empty_file_left_in_use.hint"), B("That program may still write to the remaining file. Delete it only if it is empty. Saving to the same location again asks before overwriting")),
@@ -669,6 +674,8 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.save.tmp_not_removed.text"), B("Saved {path}, but the temporary file {tmp} could not be deleted (it is the same file as the saved one)")),
     (B("msg.save.verify_failed.hint"), B("The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation")),
     (B("msg.save.verify_failed.text"), B("Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug). The file was not changed")),
+    (B("msg.save.verify_failed_suspect.hint"), B("The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation")),
+    (B("msg.save.verify_failed_suspect.text"), B("Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug)")),
     (B("msg.save_as.not_a_file.hint"), B("Enter a different file name")),
     (B("msg.save_as.not_a_file.text"), B("{path} is not a file (it may be a folder)")),
     (B("msg.save_as.now_open_in_other.hint"), B("Close one of the buffers before you continue editing")),
@@ -1165,7 +1172,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1152 件)。
+/// `locales/ja.toml` の文言 (1159 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1511,6 +1518,9 @@ pub(crate) static JA: &[Entry] = &[
     (B("info.save.in_place"), B("{path} を直接上書きで保存しました")),
     (B("info.save.in_progress"), B("保存中です")),
     (B("info.save.partial_saved"), B("途中までの内容を {path} に保存しました ({size})")),
+    (B("info.save.suffix.target_suspect"), B("({path} は元の状態ではない可能性があります)")),
+    (B("info.save.suffix.target_suspect_backup"), B("({path} は元の状態ではない可能性があります。前に失敗した保存が書き込む前の内容: {backup})")),
+    (B("info.save.suffix.tmp_may_remain"), B("保存しようとした内容が、保存先 (リンクならリンク先) と同じフォルダの、名前に .eve-tmp- を含む一時ファイルに残っていることがあります")),
     (B("info.save.suffix.transform_kept"), B("保存時の変換 (行末の空白・末尾の改行) は本文に残っています。{key:edit.undo} で戻せます")),
     (B("info.save.suffix.transform_remains"), B("保存時の変換 (行末の空白・末尾の改行) は本文に残っています")),
     (B("info.save.suffix.transform_reverted"), B("保存時の変換 (行末の空白・末尾の改行) は戻しました")),
@@ -1788,6 +1798,8 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.save.dangling_link.text"), B("{path} はリンクで、リンク先 {target} がありません。保存していません")),
     (B("msg.save.disk_full.hint"), B("空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください")),
     (B("msg.save.disk_full.text"), B("ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません")),
+    (B("msg.save.disk_full_suspect.hint"), B("空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください")),
+    (B("msg.save.disk_full_suspect.text"), B("ディスクの空きが足りないため {path} を保存できませんでした")),
     (B("msg.save.empty_file_left.hint"), B("残ったファイルは、空のときだけ削除してください。空でなければ、ほかのプログラムが書いた内容です。同じ場所に保存し直すと、上書きの確認が出ます")),
     (B("msg.save.empty_file_left.text"), B("{path} を保存できませんでした。編集した内容は失われていません。別の場所に保存するか、時間をおいて保存し直してください。保存先に作りかけの空のファイルが残っていることがあります (空でなければ消さないでください)")),
     (B("msg.save.empty_file_left_in_use.hint"), B("残ったファイルには、そのプログラムがこれから書くことがあります。空のときだけ削除してください。同じ場所に保存し直すと、上書きの確認が出ます")),
@@ -1826,6 +1838,8 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.save.tmp_not_removed.text"), B("{path} を保存しましたが、一時ファイル {tmp} を消せませんでした (保存したファイルと同じ実体です)")),
     (B("msg.save.verify_failed.hint"), B("元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します")),
     (B("msg.save.verify_failed.text"), B("{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)。ファイルは変更していません")),
+    (B("msg.save.verify_failed_suspect.hint"), B("元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します")),
+    (B("msg.save.verify_failed_suspect.text"), B("{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)")),
     (B("msg.save_as.not_a_file.hint"), B("別のファイル名を入力してください")),
     (B("msg.save_as.not_a_file.text"), B("{path} はファイルではありません (フォルダ等)")),
     (B("msg.save_as.now_open_in_other.hint"), B("どちらかの文書を閉じてから編集を続けてください")),

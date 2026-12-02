@@ -1920,6 +1920,15 @@ struct SaveChain {
 - **専用の知らせを出す中止** (退避先に保存の `info.save.to_recovery`・`msg.save.recovery_failed` と、つながりの確認の `info.save.escape_merge_cancelled`): その知らせは「書き換えていません」と言わないので変えない。その前に、上の文を履歴にだけ積む (失敗の確認に出したバックアップのパスを、確認を閉じた後も残す)。
 - **黙って閉じる経路** は、閉じる側が続きを決めるか、答える意味の無くなったもの (`ui.confirm.quit_saving`・終了の `AskUnsaved`・終了の `ui.confirm.stdin_loading`・読み終えた文書の `ui.confirm.stdin_stop`) だけで、上の表の残すものは無い。閉じた文書の保存の失敗と、退避先への書込の失敗 (`msg.save.recovery_failed`) は確認ではなくメッセージで示すので、履歴に残る。
 
+**元のファイルが無傷と言えない失敗の文** (v0.5.2、Issue #732): 「ファイルは変更していません」と言い切る文は、**元のファイルが無傷と言える失敗だけ** で出す。前の実装は失敗の種類だけで文を選び、`Busy` + `TargetUncertain` で「使用中」だけを、`DiskFull` + `TargetUncertain` と、前の保存が触れて失敗した後の `DiskFull` で「ファイルは変更していません」を出していた。
+
+- **判定**: 上の「覚え」を使う (この失敗が触れた・分からないものなら、§9.7.1 (a) の入口で先に覚えに入っている)。文書に覚えが 1 つでもあれば、無傷と言えない。覚えが別の保存先のものでも同じに扱う (別名・リンクで同じファイルを指すことがある)。
+- **言い切る文の替え**: `msg.save.disk_full` と `msg.save.verify_failed` は、言い切る部分を除いた `msg.save.disk_full_suspect`・`msg.save.verify_failed_suspect` に替える。ほかの `msg.save.*` は替えない (`msg.save.encoding_unsupported_iso2022`・`msg.save.check_failed`・`msg.save.backup_failed` の「何も書き込んでいません」と、`info.save.to_recovery`・`msg.save.recovery_failed`・`msg.save.dangling_link` の「保存していません」は、その操作が書いていないことだけを言う)。
+- **付記**: 失敗の文の後ろに `info.save.suffix.target_suspect` (覚えにバックアップ・退避のパスがあれば `info.save.suffix.target_suspect_backup`) を付ける。示す覚えの選び方は「元のファイルに触れた後の中止」と同じ (その保存先のもの。無ければ最後に触れたもの)。付ける場所は、保存の失敗の確認の本文 (置き換わったときに残すエラーにも入る)、確認を出せない失敗のメッセージ (閉じた文書など)、全保存の一覧の 1 行ずつの理由、`msg.save.encoding_unsupported_iso2022` の拒否 (全保存の一覧を含む)。保存時の変換の付記 (§9.3.1 の SVT-8) はその後ろに付ける。
+- **重ねない**: 自分の文で状態を示す失敗 (`InPlaceFailed`・`ReplacedMovedToBackup`・`EmptyFileLeft`) には、覚えのパスがこの失敗のパスと違うときだけ付ける (2 回目のバックアップは書きかけの内容の写しのことがあるので、最初のものも示す)。
+- **残した一時ファイル**: `detail = TargetUncertain` の失敗には `info.save.suffix.tmp_may_remain` も続けて付ける。場所 (フルパス) は示さない。`FsErrorDetail::TargetUncertain` はパスを持たず、足すと公開の型が変わる。保存中フラグから引く案は、フラグを書けなかった保存では引けず、失敗の確認を出す前に状態ディレクトリを読むジョブを待つことになるので採らない。代わりに、フォルダと名前の形 (`.eve-tmp-`) を示す。新規ファイルの第 3 の退路の `Busy` (05 §4.1) では一時ファイルを残さないので、「残っていることがあります」とだけ言う。次に開いたときに場所を示すとは言わない (T が在る間は開くときに報告せず、起動時の走査もフラグを書けていたときだけ見つける、05 §4.6)。
+- **保存を中止して終了** ((f)): 触れたか分からない失敗 (`TargetUncertain`・`JobError::Panic`・`JobError::OutOfMemory`) は、`stderr.quit_abort.save_failed` の `{reason}` に元のファイルの状態を書き添える。
+
 **(a) 名前を付けて保存の保存先** (`CheckTarget`。I/O はジョブ。保存先の照合は `JobKind::Metadata`)
 
 | 順 | 保存先の状態 | 扱い |
@@ -1951,14 +1960,14 @@ struct SaveChain {
 | `AtomicUnsupported` + `Hardlink` (`HardlinkPolicy::Ask`) | `ui.confirm.save.hardlink` | リンクを保って直接上書き → `Saving` (`WriteInPlace`、method = InPlace) / このファイルだけ切り離して保存 → `Saving` (`BreakLink`) / キャンセル ★ → 中止 | 保存を続ける選択では保つ |
 | `AtomicUnsupported` (上記以外。`file.atomic_save_fallback = ask`) | `ui.confirm.save.atomic_unsupported` | 直接上書き (バックアップ付き) → `Saving` (method = InPlace) / 別名で保存 ★ → `AskName` / 中止。`fail` (v0.2 で設定できる) のときは確認を出さず、下の「その他」と同じ扱い | 直接上書き・別名で保存では保つ |
 | `BackupFailed` (事前バックアップの失敗、または直接上書きで保存中フラグを書けない (detail = `InflightFlag`)。どちらも何も書いていない) | `ui.confirm.save.overwrite_without_backup` | バックアップなしで上書き → `Saving` (`in_place_backup = SkipConfirmed`、method = InPlace) / 別名で保存 → `AskName` / キャンセル ★ → 中止 | 保存を続ける選択では保つ |
-| `Busy` | `msg.save.busy` + `ui.confirm.save_failed` | 再試行 (`[T]`) → `Saving` (同じ `Expect`。何も書いていないので照合は通る) / 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (下の「退避先に保存」。退避の後に中止) / 中止 | 再試行・別名で保存では保つ。退避先に保存では捨てる |
+| `Busy` | `msg.save.busy` + `ui.confirm.save_failed` | 再試行 (`[T]`) → `Saving` (同じ `Expect`。何も書いていないので照合は通る。detail が `TargetUncertain` なら `Conflict` になり得る) / 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (下の「退避先に保存」。退避の後に中止) / 中止 | 再試行・別名で保存では保つ。退避先に保存では捨てる |
 | `PermissionDenied` | `msg.save.permission_denied` + `ui.confirm.save_failed` | 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (退避の後に中止) / 中止。上書き保存の失敗なら文書に `NoWritePermission` を付ける (§9.6。名前を付けて保存の失敗では付けない、(a) の後の箇条) | 別名で保存では保つ。退避先に保存では捨てる |
-| `DiskFull` / `ReadOnlyFs` | `msg.save.disk_full` / `msg.save.read_only_fs` + `ui.confirm.save_failed` | 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (退避の後に中止) / 中止 (再試行は出さない。空きを作った後は `file.save` で保存し直す。`NoWritePermission` は付けない)。以下の行の「同上」はこの行の選択肢を指す | 同上 |
+| `DiskFull` / `ReadOnlyFs` | `msg.save.disk_full` (元のファイルが無傷と言えなければ `msg.save.disk_full_suspect`、v0.5.2、Issue #732) / `msg.save.read_only_fs` + `ui.confirm.save_failed` | 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (退避の後に中止) / 中止 (再試行は出さない。空きを作った後は `file.save` で保存し直す。`NoWritePermission` は付けない)。以下の行の「同上」はこの行の選択肢を指す | 同上 |
 | `InPlaceFailed { backup }` | `msg.save.in_place_failed` (`backup` が None なら `msg.save.in_place_failed_no_backup`) + `ui.confirm.save_failed` | 別名で保存 ★ → `AskName` / 退避先に保存 → `WritingRecovery` (退避の後に中止) / 中止。バックアップのパスを必ず示す (`backup` が None (バックアップなしで上書きを承認した) ならバックアップが無いことを示す)。**再試行は出さない** (途中まで書き換わったファイルは `disk_stamp` と一致しないので、同じパスへの保存は `Expect` の照合で `Conflict` になる。名前を付けて保存へ誘導する) | 同上 |
 | `ReplacedMovedToBackup { backup }` | `msg.save.moved_to_backup` + `ui.confirm.save_failed` | 同上。退避パスを必ず示す。**「元の名前に戻す」は v0.1 では出さない** (確定 (ユーザー回答)。利用者が手で戻す。05 §4.6)。再試行も出さない (元の名前のファイルが無いので `Conflict` になる) | 同上 |
 | `NotFound` + `ParentMissing` | `msg.save.parent_missing` + `ui.confirm.save_failed` | 同上。フォルダは作らない (01 FR-101 AC-2) | 同上 |
 | `NotFound` + `DanglingLink` | v0.1: `msg.save.dangling_link` + `ui.confirm.save_failed`。v0.2: `ui.confirm.save.dangling_link` | v0.1 は同上。v0.2 は「リンク先に作成」★ / キャンセル (`Esc`)。作成は同じ保存を `SaveOptions.create_link_target` 付きで 1 回だけ投入し直す (05 §4.1) | 同上 |
-| `JobError::VerifyFailed` (v0.4。保持方式の記録を使う保存の確かめに合わない、§8.6 E2。何も書いていない) | `msg.save.verify_failed` + `ui.confirm.save_failed` | 同上 (別名で保存 ★ / 退避先に保存 / 中止)。core は先に文書の記録を全部捨てて「保持なし」(`VerifyFailed`) にする (§8.7.1) ので、`file.save` で保存し直すと E2' の確認を経て記録を使わずに書く | 同上 |
+| `JobError::VerifyFailed` (v0.4。保持方式の記録を使う保存の確かめに合わない、§8.6 E2。何も書いていない) | `msg.save.verify_failed` (元のファイルが無傷と言えなければ `msg.save.verify_failed_suspect`、v0.5.2、Issue #732) + `ui.confirm.save_failed` | 同上 (別名で保存 ★ / 退避先に保存 / 中止)。core は先に文書の記録を全部捨てて「保持なし」(`VerifyFailed`) にする (§8.7.1) ので、`file.save` で保存し直すと E2' の確認を経て記録を使わずに書く | 同上 |
 | その他 (`InvalidPath`、`Other`、`JobError::Panic` 等) | `msg.save.invalid_path` / `msg.save.failed` + `ui.confirm.save_failed`。`Other` (detail = `NewFileUnsupported`、新規ファイルを作れない FS。05 §4.1、v0.5.1) は `msg.save.new_file_unsupported`。`Other` (detail = `EmptyFileLeft { in_use }`、作りかけの空のファイルが残った。05 §4.1、v0.6) は `in_use` で `msg.save.empty_file_left_in_use` / `msg.save.empty_file_left` を分ける (再試行は出さない: 同じ `Expect` では照合が通らない。全保存の一覧と、保存を中止して終了したときの標準エラー出力でも、空のファイルが残ったことを示す) | 同上 (`NoWritePermission` は付けない) | 同上 |
 | `JobError::Cancelled` | `info.save.aborted` | 選択肢なし → 中止 | 捨てる |
 

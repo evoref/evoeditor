@@ -128,7 +128,7 @@ Port の trait シグネチャ・型名・エラー分類の正本は [02 §4.4]
 | `InvalidPath` | EISDIR / FILE_ATTRIBUTE_DIRECTORY (ディレクトリ)、デバイス・FIFO (`FileKind::Other`、detail = `NotAFile`)、ENAMETOOLONG、Windows の予約名 (detail = `ReservedName`)・禁止文字 (一覧は §3.1 の「禁止文字・予約名」の行)、リンクの循環 (ELOOP) | 可 | 「ディレクトリは開けません」「このファイル名は使えません: 理由」 |
 | `ReadOnlyFs` | EROFS / ERROR_WRITE_PROTECT | 可 | 「別の場所に保存してください」 |
 | `Busy` | ETXTBSY, EBUSY、第 3 の退路 (§4.1 の「空の T の上への置き換え」、v0.6) の空の T の作成の EACCES と、置き換えの EACCES / EBUSY / ETXTBSY の再試行が尽きて T がもう無いとき (T が残っていれば `EmptyFileLeft`)、空の T の作成と置き換えの ENOENT で、フォルダが在り T が残っていないとき (削除待ちの見込み)、WSL の DrvFs の EACCES で使用中と見込めるとき (§4.3 の「使用中と権限の不足の見分け」、v0.6。既存の T の置換と直接上書きで開くときは §4.2 の間隔で再試行した後。読むために開くとき (保存の前の内容ハッシュの照合 §5.5 を含む) は再試行しない) / **ERROR_SHARING_VIOLATION**, ERROR_LOCK_VIOLATION (§4.2 の間隔で再試行した後。ただし `ReplaceFileW` の共有違反・`ERROR_UNABLE_TO_REMOVE_REPLACED` は、再試行が尽きて T が無傷なら `Busy` ではなく `AtomicUnsupported`、§4.2) | 可 (再試行) | 「他のプログラムが使用中です。閉じてから再試行」 (§4.2 の再試行後に表示) |
-| `DiskFull` | ENOSPC, EDQUOT / ERROR_DISK_FULL | 可 | 「ディスク容量不足。元ファイルは無傷です」 |
+| `DiskFull` | ENOSPC, EDQUOT / ERROR_DISK_FULL | 可 | 「ディスク容量不足。元ファイルは無傷です」 (無傷と言えないとき (detail = `TargetUncertain`、前の保存が触れて失敗した後) は言わない。03 §9.7、v0.5.2、Issue #732) |
 | `AtomicUnsupported` | 同一ディレクトリに作成不可、他ユーザー所有、nlink>1、`ReplaceFileW` の失敗かつ T 無傷 (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`、`ERROR_ACCESS_DENIED`、ACL を引き継げない等。§4.2 / §4.4)、一時ファイル規則 (detail = `InPlacePattern`。確認なし) | 可 | 「安全な置換ができません。直接上書きしますか」 (ADR-0016。`file.atomic_save_fallback`、§4.4) |
 | `Conflict { current: Option<Box<FileStamp>> }` | `SaveOptions.expected` と実ファイルの不一致 (外部変更・別ファイルへの置換)。`Expect::Stamp` を期待していて T が無い (削除された) ときは `NotFound` ではなく `current = None`、`Expect::Absent` を期待していて T が在るときは `current = Some(T の Stamp)` (§4.1 手順 0b) | 可 | FR-117 の選択 UI (03 §9.5)。何も書かれていない |
 | `ReplacedMovedToBackup { backup }` | Windows `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2` (元ファイルが退避名に移動済み) | 要注意 | 「元ファイルはバックアップ名に退避されています: <path>」 (§4.2 / §4.6)。復旧手順を必ず提示 |
@@ -397,7 +397,8 @@ v0.1 で実装するのは Windows の手順 (`ReplaceFileW` 系。§4.2) で、
 8. 失敗時の後片付け: 一時ファイルを削除。削除も失敗したら名前をログに記録 (本文は含まれるので「どこにあるか」だけ)。
    置換の前の失敗で一時ファイルを消せた場合は保存中フラグも削除する。一時ファイルを消せなかった場合と置換途中の失敗 (ReplacedMovedToBackup) ではフラグを残す
    **Unix の rename が失敗し、取り直した T が手順 0b の状態と同じと確かめられないとき** (消えた・入れ替わった・metadata を取れない) は、一時ファイルを消さずにフラグと一緒に残し、
-   名前をログに記録して、OS のエラーの種類のまま (DrvFs の使用中の見込みなら Busy、§4.3) detail = TargetUncertain を付けて返す (v0.6 の M36。一時ファイルが新しい内容の唯一の写しかもしれない。Windows の ReplacedMovedToBackup と揃える)
+   名前をログに記録して、OS のエラーの種類のまま (DrvFs の使用中の見込みなら Busy、§4.3) detail = TargetUncertain を付けて返す (v0.6 の M36。一時ファイルが新しい内容の唯一の写しかもしれない。Windows の ReplacedMovedToBackup と揃える。
+   core は、元のファイルの状態と、一時ファイルが残っていることがあるのを失敗の文に付記する。03 §9.7、v0.5.2、Issue #732)
    (§4.6 で検出される。T が在る間は開くときに報告しないが、フラグは開くジョブにも消されない。§4.6 の「フラグを消す条件」)
    一時ファイルの削除が「無い」で失敗したときは、保存中にボリュームが外れたのかもしれないので、Windows ではフラグを残す。Unix では、
    ENOENT で親のフォルダが在り、かつ T が通常のファイルとして在る (フォルダの中身が見えている) ときだけフラグを消し、ほかは残す (v0.6、Issue #704。

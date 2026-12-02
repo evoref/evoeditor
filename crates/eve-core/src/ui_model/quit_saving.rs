@@ -36,6 +36,9 @@ const ABORT_GRACE: Millis = Millis(2_000);
 /// `ABORT_GRACE` の後も元のファイルを置き換えているとき、見直す間隔。
 const ABORT_POLL: Millis = Millis(100);
 
+/// 触れたか分からない失敗の `{reason}` に書き添える、元のファイルの状態 (en と ja の行の両方に入るので ASCII。03 §9.7)。
+const TARGET_SUSPECT: &str = "the file may not be in its original state";
+
 /// 保存中に終了を求められている。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct QuitWait {
@@ -379,6 +382,14 @@ impl EditorState {
                             vec![("path", p), ("reason", "empty file left".to_owned())],
                         )
                     }
+                    // 触れたか分からない: 種類だけでは無傷と読めるので書き添える (03 §9.7、Issue #732)
+                    other if e.target_suspect() => line(
+                        key,
+                        vec![
+                            ("path", p),
+                            ("reason", format!("{other:?}; {TARGET_SUSPECT}")),
+                        ],
+                    ),
                     other => line(key, vec![("path", p), ("reason", format!("{other:?}"))]),
                 });
                 true
@@ -390,7 +401,10 @@ impl EditorState {
             } => {
                 abort.stderr.push(line(
                     "stderr.quit_abort.save_failed",
-                    vec![("path", p), ("reason", reason_label(err))],
+                    vec![
+                        ("path", p),
+                        ("reason", format!("{}; {TARGET_SUSPECT}", reason_label(err))),
+                    ],
                 ));
                 true
             }

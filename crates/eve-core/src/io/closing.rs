@@ -27,14 +27,11 @@ pub(crate) struct ClosingDoc {
     pub unsaved: bool,
 }
 
-/// 保存の結果 `r` が、保存先に触れた失敗か (03 §9.7.1 の (a) の表)。触れた・分からないなら、元のファイルが元の内容のまま
+/// 保存の失敗 `err` が保存先に触れたか (03 §9.7.1 の (a) の表)。触れた・分からないなら、元のファイルが元の内容のまま
 /// (または新しい内容) と言えない。
 ///
 /// spec: 03 §9.7.1
-fn target_touch(r: &JobResult) -> TargetTouch<'_> {
-    let JobResult::Failed { err } = r else {
-        return TargetTouch::Untouched;
-    };
+pub(crate) fn target_touch(err: &JobError) -> TargetTouch<'_> {
     match err {
         JobError::Fs(e) => e.target_touch(),
         // どの段で止まったかが分からない
@@ -53,7 +50,10 @@ impl EditorState {
     pub(crate) fn note_save_result(&mut self, doc: DocumentId, path: &FsPath, r: &JobResult) {
         // 直接上書きの書込中の公開物 (変更なしの文書のもの) も見直す
         self.mark_snapshot_update(doc);
-        let backup = match target_touch(r) {
+        let JobResult::Failed { err } = r else {
+            return;
+        };
+        let backup = match target_touch(err) {
             TargetTouch::Untouched => return,
             TargetTouch::Touched { backup } => backup,
             TargetTouch::Unknown => None,
