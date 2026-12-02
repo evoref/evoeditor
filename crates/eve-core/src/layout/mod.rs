@@ -13,7 +13,7 @@ mod rows;
 mod units;
 
 pub(crate) use cache::LayoutCache;
-pub(crate) use frame::{build_frame, primary_cursor_cell, primary_cursor_in};
+pub(crate) use frame::{build_frame, focus_target, primary_cursor_cell, primary_cursor_in};
 pub(crate) use rows::{
     cell_text, cell_text_indexed, gutter_width, line_rows, wrap_ctx, wrap_width,
 };
