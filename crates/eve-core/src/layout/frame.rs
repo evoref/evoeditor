@@ -23,6 +23,7 @@ use super::units::line_content;
 use super::units::units_for;
 use super::wrap_line;
 use crate::editor::state::EditorState;
+use crate::editor::text_target::InputFocus;
 
 fn message_model(state: &EditorState) -> MessageModel {
     let current = state.current_message().map(|m| Message {
@@ -247,15 +248,13 @@ pub(crate) fn build_frame(
 }
 
 /// 入力の行き先 (オーバーレイ > 検索バー > ペイン)。`pane` はフォーカスのペインの View。`Frame.focus` と `Query::Windows` の
-/// `WindowInfo.focus` が同じ値になるように、どちらもこれを使う。
+/// `WindowInfo.focus` が同じ値になるように、どちらもこれを使う。面の判定は `input_focus` (文字の行き先と同じ)。
 // spec: 02 §8.2, 02 §10.1
 pub(crate) fn focus_target(state: &EditorState, pane: ViewId) -> FocusTarget {
-    if state.ui.overlay.is_some() {
-        FocusTarget::Overlay(0)
-    } else if state.find.search_bar.is_some() {
-        FocusTarget::SearchBar
-    } else {
-        FocusTarget::Pane(pane)
+    match state.input_focus() {
+        InputFocus::Overlay => FocusTarget::Overlay(0),
+        InputFocus::SearchBar => FocusTarget::SearchBar,
+        InputFocus::Pane => FocusTarget::Pane(pane),
     }
 }
 
