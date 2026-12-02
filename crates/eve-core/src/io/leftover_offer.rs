@@ -65,6 +65,16 @@ impl EditorState {
             0
         };
         let path = l.target.display();
+        // T が空: 一時ファイルが唯一の写しのことがある (05 §4.6、Issue #635)
+        let details = if l.target_empty && l.kind == LeftoverKind::Tmp {
+            let args = [("path", path.as_str())];
+            vec![
+                self.catalog()
+                    .render(keys::UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY, &args, &|_| None),
+            ]
+        } else {
+            Vec::new()
+        };
         self.open_confirm(ConfirmState {
             name,
             args: vec![
@@ -79,7 +89,7 @@ impl EditorState {
                 ),
             ],
             choices,
-            details: Vec::new(),
+            details,
             default,
             focused: default,
             message: None,

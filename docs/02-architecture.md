@@ -615,7 +615,7 @@ struct PreserveAttrs {             // 置換で保つ属性。既定はすべて
 enum BackupPolicy { None /*v0.1 / v0.2 は常にこれ*/, KeepPrevious /*予約 (v0.5 以降、FR-119): 保存前の版を 1 世代残す。置き場所と名前は入れる版 (v0.5 以降) で 05 が定める*/ }
 #[non_exhaustive]
 enum SaveWarning {                 // 保存は成功したが知らせること。core はメッセージで示す (保存の結果は成功のまま)
-    InflightFlagNotWritten,        // 保存中フラグを書けなかった (下表「原子性の主張」)。write_atomic でだけ返す (警告して保存は続けた)。
+    InflightFlagNotWritten,        // 保存中フラグを書けなかった (下表「原子性の主張」)、または書いたフラグの置き場所の fsync に失敗した (Unix、v0.6。05 §4.1 手順 0d)。警告して保存は続けた。
                                    // write_in_place はフラグを書けなければ書かずに BackupFailed (detail = InflightFlag) を返す (確認を経る)。
                                    // 例外は in_place_backup = SkipConfirmed の再投入で、利用者は痕跡なしの上書きを承認済みなので、この警告を付けて続ける
     AttrsNotPreserved { what: Vec<AttrKind> /*FileAttributes | Security | StreamsXattr*/ }, // PreserveAttrs で求めた属性の一部を保てなかった
@@ -695,14 +695,18 @@ enum FsErrorDetail {
     Network                          /*ネットワーク上のファイルに到達できない。kind は Other*/,
     CrossDevice                      /*v0.2.0 の実装に無い (Unix の EXDEV は Other に写る。AtomicUnsupported に写すのは v0.3 の M12、SAF-23)。EXDEV。kind は Other (一時ファイルは同じディレクトリに作るので通常は起きない)*/,
     NewFileUnsupported               /*v0.5.1 (Issue #635)。新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。05 §4.1 の「新規ファイル」)。
+                                       v0.6 からは、第 3 の退路 (空の T の上への置き換え) も使えなかったときだけ返す。
                                        kind は Other (PermissionDenied にしない。文書に NoWritePermission を付けない、03 §9.7 (e))。何も書いていない*/,
+    EmptyFileLeft { in_use: bool }   /*v0.6 (Issue #635)。新規ファイルの第 3 の退路で作った空の T が残った、または残ったかもしれない (05 §4.1 の「空の T の上への置き換え」の 2〜4)。
+                                       in_use は、他のプログラムが T を開いている見込み (再試行しても置き換えられなかった)。
+                                       kind は Other。取消しが届いていても Cancelled にせず、この失敗のまま返す*/,
 }
 ```
 
 | 規則 | 内容 |
 |---|---|
 | 責務分担 | **02 (本節)**: trait・型・エラー分類。保存ジョブ内の手順の順序 (エンコード・照合・区分 B の確認・外部変更の照合・`write_atomic`) の正本は **03 §9.3** で、本書 §9.3 は要約のみ。**05**: OS 別の実装手順 (Unix rename + dir fsync、Windows `ReplaceFileW`、属性・ACL・ADS・xattr の保持、`Busy` の再試行間隔、`FsKind` 判定、保存中フラグの配置と命名)。**03**: 開く・保存・再読込・外部変更チェックで core が呼ぶ順序と、エラー → ユーザー向け選択肢の対応 |
-| 原子性の主張 | Unix の rename は原子的 (macOS / Linux を出荷する版)。Windows の `ReplaceFileW` は **原子性を保証しない** (内部で複数段の移動を行う)。保存ジョブの開始時 (一時ファイルを作る前) に保存中フラグ (`recovery/inflight/<hash(path)>/<pid>-<seq>.toml`、配置と命名は 05 §7.5) を書き、完了後に消す。書けないときは、原子的保存では警告 (`SaveWarning::InflightFlagNotWritten`) して保存を続け、直接上書きでは書かずに `BackupFailed` (detail = `InflightFlag`) を返して確認を経る (直接上書きの中断は元ファイルを壊すので、痕跡なしでは書かない。`SkipConfirmed` の再投入だけは警告して続ける)。v0.1 は置換途中の失敗をその場で退避パス付きで報告し、さらに **開くジョブが開くたびに 1 回** `inflight_for` (開くパスとリンク先の正規化パスの 2 キー分) で残ったフラグを調べ、見つかれば下の「中断の痕跡の写像」に従って `Complete` / `NewFile` の `interrupted_save` で返して警告する (存在するファイルでも、直接上書きの中断で中身が壊れている可能性があるため)。フラグの pid が生きているか (他のプロセスが保存中か) の扱いは 05 §7.5。起動時に `list_inflight` で残ったフラグを確認して復旧を提案するのは v0.2。**開くたびに同じディレクトリを列挙して痕跡を探すことはしない** (ファイルが多いディレクトリで開くたびに数百 ms かかるため。`inflight_for` はハッシュで決まるディレクトリだけを読む) |
+| 原子性の主張 | Unix の rename は原子的 (macOS / Linux を出荷する版)。新規ファイルは無いか完成のどちらかで、上書きしない移動もハードリンクも持たない FS の第 3 の退路 (05 §4.1 の「空の T の上への置き換え」、v0.6) だけは、中断で空の T が残り得る (完全な一時ファイルと保存中フラグも残る。保証しない場合は 05 の同じ項)。Windows の `ReplaceFileW` は **原子性を保証しない** (内部で複数段の移動を行う)。保存ジョブの開始時 (一時ファイルを作る前) に保存中フラグ (`recovery/inflight/<hash(path)>/<pid>-<seq>.toml`、配置と命名は 05 §7.5) を書き、完了後に消す。書けないときは、原子的保存では警告 (`SaveWarning::InflightFlagNotWritten`) して保存を続け、直接上書きでは書かずに `BackupFailed` (detail = `InflightFlag`) を返して確認を経る (直接上書きの中断は元ファイルを壊すので、痕跡なしでは書かない。`SkipConfirmed` の再投入だけは警告して続ける)。v0.1 は置換途中の失敗をその場で退避パス付きで報告し、さらに **開くジョブが開くたびに 1 回** `inflight_for` (開くパスとリンク先の正規化パスの 2 キー分) で残ったフラグを調べ、見つかれば下の「中断の痕跡の写像」に従って `Complete` / `NewFile` の `interrupted_save` で返して警告する (存在するファイルでも、直接上書きの中断で中身が壊れている可能性があるため)。フラグの pid が生きているか (他のプロセスが保存中か) の扱いは 05 §7.5。起動時に `list_inflight` で残ったフラグを確認して復旧を提案するのは v0.2。**開くたびに同じディレクトリを列挙して痕跡を探すことはしない** (ファイルが多いディレクトリで開くたびに数百 ms かかるため。`inflight_for` はハッシュで決まるディレクトリだけを読む) |
 | Windows の置換の失敗 | `ReplaceFileW` が失敗したときに `MoveFileExW` などの別の置換手段へ自動で切り替えない。元ファイルが無傷の失敗は `AtomicUnsupported` として返し、core は利用者の確認を経て直接上書き (`write_in_place`) へ進む (経路は「原子的置換 → 確認 → 直接上書き」の 1 本)。元ファイルが退避名に移った途中失敗は `ReplacedMovedToBackup` |
 | 保存中フラグのキー | `InflightRecord.target` (と `<hash(key)>` のキー) は **親ディレクトリを `canonicalize` したパス + ファイル名** とする (ファイル自身が無くても作れる。保存する側と開く側で同じ規則)。シンボリックリンクはリンク自身のキー (リンクの親を正規化 + リンクの名前) と、リンク先のキー (`readlink` でリンク先の名前を得て、その親ディレクトリを `canonicalize` し直したパス + リンク先のファイル名) の 2 つ。リンク先が無い (ダングリング) ときもこの規則でリンク先のキーを作る (05 §7.5) |
 | 二重オープン | 信頼できる `FileId` (`FileMeta.file_id_unique`) とボリュームの一致、**または** canonical のパスの一致で判定する (比べ方の正本は 03 §12.7.6 の 0。05 §5.4)。v0.2.0〜v0.4 の実装は、開くジョブの前に正規化したパスの文字列を比べるだけだった (FileId を使わない)。**v0.5 の M31 で仕様どおりにした** (SAF-28。`FileId` は `FileMeta.file_id_unique` が立つ FS だけで使う。開くジョブの `Identity`、名前を付けて保存の `SaveAsTarget` の照合。比べ方は 03 §12.7.6) |
@@ -722,7 +726,8 @@ enum FsErrorDetail {
 | 上書きの可能性あり: `InPlace` / true / true で最終名が無い (外部で消された)、上の行に無い不正な組合せ (`InPlace` / false / true、`Atomic` / `NewFile` で `backup_recorded` か `backup_complete` が true)、解析できないフラグ (`malformed = true`) | 無し・有り | 最終名が無い (または記録から読めない) | `{ InPlace, backup: None, tmp, complete: false }` (`tmp` は記録から読めて実在するものだけ。読めなければ `None`) | `msg.open.interrupted_save_no_backup` (直接上書きが中断して壊れている可能性がある安全側に倒す)。**報告するがフラグは残す** (掃除しない) |
 | `Atomic` | 無し | 退避名 `.eve-bak-*` が在る (`ReplaceFileW` の途中) | `{ Atomic, backup: Some(退避名), tmp, complete: true }` | `msg.open.interrupted_save` (元の内容は退避名に完全に残る) |
 | `Atomic` | 無し | 退避名が無い | 報告しない (`None`。T は置換の前後どちらでもなく外部で消えたもので、本書の保存の痕跡ではない) | — |
-| `Atomic` / `NewFile` | 有り | — | 報告しない (`None`。T は完全: 置換・作成の前の版か後の版のどちらか) | — |
+| `NewFile` (v0.6、Issue #635) | 有り (長さ 0) | — (記録された一時ファイルが在り、長さが 0 でないときだけ) | `{ NewFile, backup: None, tmp: Some, complete: false }` | `msg.open.interrupted_new_empty` (新規ファイルの第 3 の退路で、空の T を作った後・置き換える前に中断した。05 §4.1 の「空の T の上への置き換え」。空のファイルとして開き、内容のある一時ファイルの場所を示す)。ほかの経路の中断の後に他者が空の T を作っても同じ組になり得るので、一時ファイルの末尾が切れている可能性も示す |
+| `Atomic` / `NewFile` (上の行を除く) | 有り | — | 報告しない (`None`。T は完全: 置換・作成の前の版か後の版のどちらか) | — |
 | `NewFile` | 無し | — | `{ NewFile, backup: None, tmp, complete: false }` | `msg.open.interrupted_new` (「保存が完了していません。ファイルは作成されていません」。新規作成の途中で中断した痕跡) |
 
 **報告した記録を消す時機 (v0.1)**: 「報告する」行の記録は開くジョブが消さないので、そのままでは同じファイルを開くたびに同じ警告が出る。v0.1 は、**同じ保存先 T への保存が成功したとき** に消す: 保存の成功の後片付け (`write_atomic` / `write_in_place` が自分のフラグを消す段、05 §4.1 手順 7 / §4.4) で、Port は同じキーのディレクトリ (`recovery/inflight/<hash(T)>/`) に残る **自分の今回の記録以外の記録** (他の pid と、同じ pid の前の保存の記録) も消す (一時ファイル・バックアップは消さない。ただし記録された一時ファイル・退避名 (`.eve-tmp-*` / `.eve-bak-*`) が実在する記録は消さずに残す。T がある間は上の表で報告しない行になるので警告は繰り返さない。05 §4.1 手順 7)。T が完全な新しい内容になったので、前の中断の痕跡は T の状態を説明しなくなるため。案内で示したバックアップ・退避名のファイルは残り、利用者が手で扱う。v0.1 は pid の生存確認をしないので、他のインスタンスが同じ T を保存中ならその記録も消えるが (中断したときの痕跡を失う)、同じファイルを 2 つのインスタンスで同時に保存する場合に限られるので許容する (生存確認で除くのは v0.2、05 §5.3)。

@@ -820,7 +820,8 @@ pub enum SaveMethod {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SaveWarning {
-    /// 保存中フラグを書けなかった (警告して保存は続けた)。
+    /// 保存中フラグを書けなかった、または書いたことをディスクに確定できなかった (置き場所のディレクトリの fsync の失敗。Unix)。
+    /// 警告して保存は続けた。
     InflightFlagNotWritten,
     /// 求めた属性の一部を保てなかった。
     AttrsNotPreserved {
@@ -995,9 +996,16 @@ pub enum FsErrorDetail {
     /// 保存中フラグを書けなかった。`kind` は `BackupFailed` (`write_in_place` のみ。`write_atomic` は警告で続ける)。
     InflightFlag,
     /// 新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。WSL の `DrvFs` (後ろが FAT /
-    /// exFAT) など)。`kind` は `Other` (`PermissionDenied` にせず、文書に書けない印を付けない)。何も書いていない
-    /// (05 §4.1 の「新規ファイル」、Issue #635)。
+    /// exFAT) など) で、第 3 の退路 (空の保存先の上への置き換え) も使えなかった。`kind` は `Other` (`PermissionDenied` に
+    /// せず、文書に書けない印を付けない)。何も残っていない (05 §4.1 の「新規ファイル」、Issue #635)。
     NewFileUnsupported,
+    /// 新規ファイルの第 3 の退路 (空の保存先を作り、その上に置き換える) で、置き換えに失敗し、作った空のファイルが残った (調べ
+    /// られなかったときは、残ったかもしれない)。`kind` は `Other`。編集した内容は失われていないが、必ず示す (05 §4.1 の
+    /// 「空の T の上への置き換え」の 4、Issue #635)。
+    EmptyFileLeft {
+        /// 他のプログラムが保存先を開いている見込み (再試行しても置き換えられなかった)。
+        in_use: bool,
+    },
 }
 
 impl fmt::Display for FsError {

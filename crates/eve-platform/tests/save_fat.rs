@@ -86,24 +86,11 @@ fn 識別が保たれない_fs_でも保存を続けて_conflict_にならず警
     };
 
     // 新規ファイル (MoveFileExW / renameat2・link の退路)。WSL の DrvFs (後ろが exFAT) は renameat2 も link も使えず
-    // (EINVAL・EPERM) 新規ファイルを保存できないので、そのときは std で作って続ける (この試験の対象の手順 7 とは別の問題)
-    let new_file = fsys.write_atomic(
-        &p,
-        &mut Bytes(Some(b"one\n")),
-        &SaveOptions::user_file(Expect::Absent),
-    );
-    let mut s = match new_file {
-        Ok(r) => {
-            assert_eq!(r.method, SaveMethod::NewFile);
-            check(&fsys, &p, &r, "新規")
-        }
-        Err(e) if cfg!(unix) && e.kind == eve_core::FsErrorKind::PermissionDenied => {
-            eprintln!("新規ファイルを保存できない FS (link の退路が EPERM): {e:?}");
-            fs::write(p.as_path(), b"one\n").expect("作る");
-            FileStamp::from_meta(&fsys.metadata(&p).expect("metadata"), None)
-        }
-        Err(e) => panic!("新規: {e:?}"),
-    };
+    // (EINVAL・EPERM)、空のファイルの上への置き換え (第 3 の退路) で作る (05 §4.1、Issue #635)
+    let r = atomic(b"one\n", Expect::Absent);
+    assert_eq!(r.method, SaveMethod::NewFile);
+    assert_eq!(fs::read(p.as_path()).expect("読む"), b"one\n");
+    let mut s = check(&fsys, &p, &r, "新規");
     // 置換を 2 回続ける (ReplaceFileW / rename。2 回目が 1 回目の new_stamp で照合に通る)。同じ長さの内容も含める
     for (i, body) in [&b"two!\n"[..], b"thr!\n", b"four, longer\n"]
         .iter()

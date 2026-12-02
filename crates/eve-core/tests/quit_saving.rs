@@ -170,3 +170,38 @@ fn 保存中の文書が_2_件以上なら_先頭の_1_件に_ほか_n_件_を�
     assert!(m.contains("ほか 1 件"), "{m}");
     assert!(m.contains("の保存が終わっていません"), "{m}");
 }
+
+// spec: 03 §9.7 (e) の `EmptyFileLeft`、05 §4.1 の「空の T の上への置き換え」の 4 (Issue #635)
+#[test]
+fn 中止して終了の後に空のファイルが残った失敗は_標準エラー出力にそのことを出す() {
+    let mut h = Harness::new().with_file("/w/a.txt", b"abc");
+    h.open("/w/a.txt");
+    h.run_jobs();
+    h.text("x");
+    let eve_core::CommandResult::Pending(job) = h.cmd("file.save") else {
+        panic!("保存のジョブを投入する")
+    };
+    h.cmd("app.quit");
+    h.advance_ms(5000);
+    h.answer(1);
+    h.editor.on_job_result(eve_core::JobOutput {
+        job: eve_view::JobId(job.0),
+        body: eve_core::JobResult::Failed {
+            err: eve_core::JobError::Fs(eve_core::FsError::with_detail(
+                eve_core::FsErrorKind::Other,
+                eve_core::FsErrorDetail::EmptyFileLeft { in_use: false },
+            )),
+        },
+    });
+    h.run_jobs();
+    h.advance_ms(0);
+    let lines = h
+        .effects()
+        .iter()
+        .find_map(|e| match e {
+            Effect::Quit { stderr, .. } => Some(format!("{stderr:?}")),
+            _ => None,
+        })
+        .expect("終了する");
+    assert!(lines.contains("empty file left"), "{lines}");
+}
