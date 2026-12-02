@@ -171,6 +171,20 @@ fn preallocate(file: &File, dir: &Path, extra: u64, new_alloc: u64) -> Result<()
     }
 }
 
+/// 事前バックアップが最終名になった後 (フラグは `backup_complete = true`)、書き始める前にやめるときの後片付け。**フラグが先**:
+/// 逆だと、間で落ちたときに、無いバックアップを指すフラグが残り、元のファイルは無傷なのに、開くたびに「上書きの可能性あり」と
+/// 知らせてしまう。この順なら、残るのは孤児のバックアップだけ (起動時の走査が片付けを提案する)。
+// spec: 05 §4.4 手順 9
+fn discard_before_write(flag: &mut Option<FlagGuard>, backup: Option<&Path>) {
+    if let Some(f) = flag.as_mut() {
+        f.remove();
+    }
+    hooks::point("in_place_flag_discarded");
+    if let Some(b) = backup {
+        delete(b);
+    }
+}
+
 /// 直接上書き (05 §4.4)。`fsys` は照合に使う同じ FS の実装 (`WinFs` / `UnixFs`)。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_in_place(
@@ -301,7 +315,9 @@ pub(crate) fn write_in_place(
     // 照合しない保存 (`Expect::Any`) では、開くまでの間に T の長さが変わり得る: 開いたハンドルの長さで見る
     let orig_len = handle_meta.as_ref().map_or(orig.len, fs::Metadata::len);
 
-    // 4. 事前バックアップ (開いたハンドルから読む)
+    // 4. 事前バックアップ (開いたハンドルから読む)。この段の失敗の後片付けは、バックアップ (一時名・最終名) → フラグの順で、
+    // 手順 9 の文 (一時名を含めてフラグが先) とは逆だが、誤報にはならない: フラグはまだ `backup_complete = false` (書き直しに
+    // 失敗しても前のものが残る) で、間で落ちて残っても、写しが無ければ報告しない (`eve_core` の `map_interrupted` の 3)
     if let (Some(bak), Some(sd)) = (backup_final.as_ref(), state_dir) {
         let fail = |flag: &mut Option<FlagGuard>, tmp: &Path| {
             delete(tmp);
@@ -372,23 +388,25 @@ pub(crate) fn write_in_place(
     if len > orig_len {
         let dir = target.parent().unwrap_or(Path::new("."));
         if let Err(e) = preallocate(&file, dir, len - orig_len, len) {
-            // まだ書いていないので、バックアップ・フラグを消して元のファイルは変わらない
-            if let Some(b) = backup_final.as_ref() {
-                delete(b);
-            }
-            remove_flag(&mut flag);
+            // まだ書いていないので、元のファイルは変わらない
+            discard_before_write(&mut flag, backup_final.as_deref());
             return Err(e);
         }
     }
     hooks::hit("kill_after_inplace_alloc");
+    hooks::point("in_place_before_write");
 
     // 6. 上書き (ここから取消しは見ない)。書込の全体 (手順 7 の fsync まで) が元のファイルを壊し得る区間
-    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)
-    let Some(replacing) = replacing.guard(&target_path.display()) else {
-        if let Some(b) = backup_final.as_ref() {
-            delete(b);
-        }
-        remove_flag(&mut flag);
+    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)。
+    // 取消しを見るのはここが最後 (手順 3 の待ち・手順 5 の間に届いたもの。バックアップを作らない `SkipConfirmed` は、手順 4 で
+    // 見ない)。この直後に届いたものは見ずに書き終える (元のファイルは新しい内容の全部になる)
+    let guard = if cancel.is_cancelled() {
+        None
+    } else {
+        replacing.guard(&target_path.display())
+    };
+    let Some(replacing) = guard else {
+        discard_before_write(&mut flag, backup_final.as_deref());
         return Err(source_failed());
     };
     let in_place_failed = |e: io::Error| {
@@ -538,4 +556,170 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
     }
     out.sort_by(|a, b| a.path.as_path().cmp(b.path.as_path()));
     out
+}
+
+/// 書き始める直前の取消し (05 §4.4 の「取消し」)。事前バックアップ・領域の事前確保の後に届いた取消しは、呼び出し点
+/// `in_place_before_write` (`hooks::on_point`) で立てる。
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    type NativeFs = crate::fs::WinFs;
+    #[cfg(unix)]
+    type NativeFs = crate::unix_fs::UnixFs;
+
+    struct Bytes<'a>(Option<&'a [u8]>);
+
+    impl ReadChunks for Bytes<'_> {
+        fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+            Ok(self.0.take())
+        }
+    }
+
+    /// 中身が `old` の a.txt と、状態ディレクトリ (どちらも `root` の下。終わりに消す)。
+    struct Env {
+        root: PathBuf,
+        state: PathBuf,
+        t: PathBuf,
+        fsys: NativeFs,
+        opts: SaveOptions,
+    }
+
+    impl Env {
+        fn new(tag: &str, backup: InPlaceBackup) -> Env {
+            let root = std::env::temp_dir().join(format!(
+                "eve-inplace-{tag}-{backup:?}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let state = root.join("state");
+            fs::create_dir_all(&state).expect("作業ディレクトリ");
+            let t = root.join("a.txt");
+            fs::write(&t, b"old").expect("元のファイル");
+            let fsys = NativeFs::new(&state);
+            let meta = fsys.metadata(&FsPath::new(&t)).expect("照合");
+            let mut opts = SaveOptions::user_file(Expect::Stamp(FileStamp::from_meta(&meta, None)));
+            opts.in_place_backup = backup;
+            Env {
+                root,
+                state,
+                t,
+                fsys,
+                opts,
+            }
+        }
+
+        /// 次に呼び出し点 `name` を通るときの、状態ディレクトリのファイルの拡張子 (並べ替えたもの)。
+        fn watch(&self, name: &str, then: impl FnOnce() + 'static) -> Seen {
+            let seen = Seen::default();
+            hooks::on_point(name, {
+                let (seen, state) = (seen.clone(), self.state.clone());
+                move || {
+                    *seen.borrow_mut() = Some(exts(&state));
+                    then();
+                }
+            });
+            seen
+        }
+
+        fn write(&self, new: &[u8], len: u64, cancel: &CancelToken) -> FsErrorKind {
+            self.fsys
+                .write_in_place(
+                    &FsPath::new(&self.t),
+                    &mut Bytes(Some(new)),
+                    len,
+                    &self.opts,
+                    cancel,
+                )
+                .expect_err("書き始めない")
+                .kind
+        }
+
+        fn assert_untouched(&self, case: &str) {
+            assert_eq!(fs::read(&self.t).expect("元のファイル"), b"old", "{case}");
+            assert_eq!(
+                files(&self.state),
+                Vec::<PathBuf>::new(),
+                "{case}: フラグとバックアップ"
+            );
+            assert!(self.fsys.replacing.is_zero(), "{case}: 置換中の計数");
+        }
+    }
+
+    impl Drop for Env {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    type Seen = std::rc::Rc<std::cell::RefCell<Option<Vec<String>>>>;
+
+    fn exts(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = files(dir)
+            .iter()
+            .filter_map(|p| Some(p.extension()?.to_string_lossy().into_owned()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// `dir` の下のファイル (ディレクトリは数えない)。
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(files(&p));
+            } else {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    // 手順 4・5 の間に届いた取消しは、書き始める直前に見る。`SkipConfirmed` は手順 4 を通らないので、ここだけが見る
+    // (Issue #729)
+    // spec: 05 §4.4 の「取消し」・手順 6・手順 9
+    // verifies: FR-105
+    #[test]
+    fn 事前確保の間の取消しは書き始める直前に見て_元は無傷で何も残らない() {
+        for (backup, at_cancel, at_discard) in [
+            (InPlaceBackup::Required, vec!["bak", "toml"], vec!["bak"]),
+            (InPlaceBackup::SkipConfirmed, vec!["toml"], vec![]),
+        ] {
+            // 長くなる (事前確保をする) 保存と、短くなる保存
+            for new in [b"new content".as_slice(), b"n"] {
+                let case = format!("{backup:?} {} バイト", new.len());
+                let e = Env::new("cancel", backup);
+                let cancel = CancelToken::new();
+                let seen = e.watch("in_place_before_write", {
+                    let cancel = cancel.clone();
+                    move || cancel.cancel()
+                });
+                let discard = e.watch("in_place_flag_discarded", || {});
+                let kind = e.write(new, new.len() as u64, &cancel);
+                assert_eq!(kind, FsErrorKind::SourceFailed, "{case}");
+                // フラグと、`Required` ならバックアップがある状態で取り消した (空振りの試験にしない)
+                let want = |v: &[&str]| Some(v.iter().map(|s| (*s).to_owned()).collect());
+                assert_eq!(*seen.borrow(), want(&at_cancel), "{case}: 取消しの時");
+                assert_eq!(*discard.borrow(), want(&at_discard), "{case}: フラグが先");
+                e.assert_untouched(&case);
+            }
+        }
+    }
+
+    // 逆の順で、間で落ちると、無いバックアップを指す `backup_complete = true` のフラグが残る (開くたびに誤って知らせる)
+    // spec: 05 §4.4 手順 5・手順 9
+    // verifies: FR-105
+    #[test]
+    fn 事前確保の失敗はフラグ_バックアップの順に片付け_元は無傷() {
+        let e = Env::new("alloc", InPlaceBackup::Required);
+        let discard = e.watch("in_place_flag_discarded", || {});
+        // どの FS でも確保できない長さ (確保を使えない FS では空き容量の確認で止まる)
+        let kind = e.write(b"new", 1 << 62, &CancelToken::new());
+        assert_ne!(kind, FsErrorKind::SourceFailed, "確保の失敗で止まる");
+        assert_eq!(*discard.borrow(), Some(vec!["bak".to_owned()]));
+        e.assert_untouched("事前確保の失敗");
+    }
 }

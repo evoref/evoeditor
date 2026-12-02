@@ -7,7 +7,9 @@
 //!   `EVE_TEST_HOOK=fail_<点>=<errno>` (docs/review/v0.3-findings.md の STR-T10)。
 //! - `point`: 単体試験 (`cfg(test)`) が `on_point` で積んだ動作を、呼び出し点で 1 回だけ走らせる (同じプロセスの中で、
 //!   判定と開く間に差し替えを起こす。07 §12.1 の OWN-6)。呼び出し点は `read_checked_before_open` (ディレクトリを判定した後、
-//!   ファイルを開く前)・`after_replace` (原子的保存の置換 (新規ファイルの移動を含む) の後、事後の確かめの前。05 §4.1 手順 7)・
+//!   ファイルを開く前)・`in_place_before_write` (直接上書きの、最後に取消しを見る前)・
+//!   `in_place_flag_discarded` (直接上書きを書く前にやめて、フラグを消した後、バックアップを消す前)・
+//!   `after_replace` (原子的保存の置換 (新規ファイルの移動を含む) の後、事後の確かめの前。05 §4.1 手順 7)・
 //!   `after_in_place_write` (直接上書きの書込と後片付けの後、事後の確かめの前)・`after_excl_create` (新規ファイルの第 3 の退路で
 //!   空の T を作った後、調べ直す前)・`replace_empty_failed` (その置き換えに失敗するたび、再試行・空の T の片付けの前)・
 //!   `replace_failed` (既存の T の置換に失敗するたび、T が無傷かを見る前)・`replace_waited` (その再試行の待ちの後、T を見直す前)・
