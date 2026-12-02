@@ -692,3 +692,62 @@ fn 上限ちょうどのカーソルで入力でき_undo_で戻る() {
     assert_eq!(h.doc_text(), text);
     assert_eq!(selection(&h).len(), MAX_CURSORS);
 }
+
+/// 1 万カーソルの編集 `f` がたどった、位置の写像の演算と位置の数 (`ChangeSet::map_sorted`)。
+fn map_steps(h: &mut Harness, f: impl FnOnce(&mut Harness)) -> u64 {
+    let before = eve_text::map_sorted_steps();
+    f(h);
+    eve_text::map_sorted_steps() - before
+}
+
+// verifies: AC-FR-211-3
+// spec: 03 §4.5.4, 03 §4.6, 03 §12.5, 03 §15.4
+#[test]
+fn 一万カーソルの編集の位置の写像は演算と位置の数に比例する() {
+    // 写像 1 回 = 位置 2 万 (Range ごとに 2 つ) + 演算 約 2 万。Range ごとに演算をたどると 2 億を超える
+    const ONE: std::ops::RangeInclusive<u64> = 39_000..=42_000;
+    const TWO: std::ops::RangeInclusive<u64> = 78_000..=84_000;
+    let line = "    abc\n";
+    let at = |col: usize| -> Vec<Range> {
+        (0..MAX_CURSORS)
+            .map(|i| Range::point(ByteOff(i * line.len() + col)))
+            .collect()
+    };
+    let mut h = Harness::new();
+    h.paste(&line.repeat(MAX_CURSORS));
+
+    // 自分の編集を写像で追うカーソル (空のカーソルの Shift+Tab)
+    set_selection(&mut h, at(7), 0);
+    let n = map_steps(&mut h, |h| h.keys("shift+tab"));
+    assert!(ONE.contains(&n), "shift+tab: {n}");
+    assert!(h.doc_text().starts_with("abc\nabc\n"));
+    h.keys("ctrl+z");
+
+    // 選択した行のインデント (後ろ向きの選択)
+    let back = (0..MAX_CURSORS)
+        .map(|i| Range::new(ByteOff(i * line.len() + 7), ByteOff(i * line.len() + 4)))
+        .collect();
+    set_selection(&mut h, back, 0);
+    let n = map_steps(&mut h, |h| h.keys("tab"));
+    assert!(ONE.contains(&n), "tab: {n}");
+    assert_eq!(
+        selection(&h).ranges()[1],
+        Range::new(ByteOff(23), ByteOff(20)),
+        "向きを保つ"
+    );
+    h.keys("ctrl+z");
+
+    // 検索バーを開いたときの選択の範囲も、同じ編集で写す
+    h.cmd("search.open");
+    let n = map_steps(&mut h, |h| {
+        h.cmd("edit.indent");
+    });
+    assert!(TWO.contains(&n), "検索の範囲: {n}");
+    h.keys("esc");
+
+    // 同じ文書を出しているほかのペインの選択
+    h.cmd("pane.split_right");
+    set_selection(&mut h, vec![Range::point(ByteOff(0))], 0);
+    let n = map_steps(&mut h, |h| h.text("x"));
+    assert!((20_000..=20_100).contains(&n), "ほかのペイン: {n}");
+}

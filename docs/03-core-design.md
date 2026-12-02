@@ -362,7 +362,7 @@ v0.1〜v0.4 では `len() == 1` に制限するが、**編集コマンドはす�
 - **矩形選択** (FR-212、Could。M34): 各行に 1 つの Range を持つ Selection と View の矩形の印で表し、編集は複数カーソルと同じ規則 (§4.5.2) で行う。行の数が上限 (MCUR-6) を超える矩形は作らずに `info.cursor.limit` を出す。仮想の空白・タブと全角の揃え・キーは M34 の仕様の PR で決めた (§4.8)。
 - **ペイン** (M30、§9.9): 選択は View ごと (PANE-2) で、ペインごとに別の複数カーソルを持てる。ほかのペインでの編集は全 Range を `MapPolicy::Other` で写像する (§4.6)。Undo の選択の戻し方は §7.6 と PANE-2 のまま (発行 View が表示中なら記録した複数の Range を戻す)。分割は全 Range を写す (PANE-5 (a))。
 - **読み取り専用の文書**: 足す・減らす操作は使える (Motion)。編集は今と同じく断る。
-- **費用**: Range は `start` の順に並んでいるので、Frame の生成は可視範囲の最初の Range を二分探索で探し、可視の Range だけを見る (O(log n + 可視の数)。02 §8.2 の「可視範囲のみ生成」)。編集は Range の数に比例する (1 つの ChangeSet)。Undo のノードは Range の数ぶんの Selection を持つ (§7.5 のコストに含める)。上限 (10,000) での 1 文字の入力の費用は BM-211 で記録する (§4.7)。
+- **費用**: Range は `start` の順に並んでいるので、Frame の生成は可視範囲の最初の Range を二分探索で探し、可視の Range だけを見る (O(log n + 可視の数)。02 §8.2 の「可視範囲のみ生成」)。編集は Range の数に比例する (1 つの ChangeSet)。編集の後の位置の写像 (自分の Range・同じ文書を出しているほかの View の Range・選択範囲内の検索の範囲) は、まとめて ChangeSet の演算を 1 回だけたどって写す (§6.4。演算の数 + Range の数)。Undo のノードは Range の数ぶんの Selection を持つ (§7.5 のコストに含める)。上限 (10,000) での 1 文字の入力の費用は BM-211 で記録する (§4.7)。
 
 #### 4.5.5 表示・状態・`when` の変数
 
@@ -822,7 +822,7 @@ pub enum Origin {
 
 置換は「削除範囲の内側・端の点を `s` に潰し、そのうえで同じ位置 `s` の挿入に対して Bias に従う」と定める (行 1 と行 2〜3 の組合せ)。例: 選択 `[2, 5)` の上で `X` を入力すると、head = 5 は `Bias::After` で 3 (入力した文字の後) に写る。プロパティテスト (§22.1) は置換を含む ChangeSet で CS4 と本規則を検査する。
 
-`MapPolicy` は Selection 全体に対する既定方針を決める: `Own` (自分の挿入は After)、`Other` (他者の挿入は Before)。
+`MapPolicy` は Selection 全体に対する既定方針を決める: `Own` (自分の挿入は After)、`Other` (他者の挿入は Before)。位置や Range の並びを写すときは、1 つずつ `map_pos` を呼ばずに (費用が位置の数 × 演算の数になる)、並びをまとめて演算を 1 回だけたどって写す: `ChangeSet::map_sorted` (位置の昇順の並び)・`ChangeSet::map_all` (順を問わない並び。昇順でなければ並べ替える)・`Range::map_all` (Range の並び。`Selection::map` が使う)。各位置の結果は `map_pos` と同じ。
 
 **`map_range` の戻り値** (06 X3 の要求): 範囲 `[s, e)` に対して ChangeSet の変更が (a) 範囲と交差しない → `Mapped(新範囲)`、(b) 範囲の内側で挿入・削除が起きた、範囲の境界をまたぐ、または **範囲の端 (`s` / `e`) に接する挿入** がある → `Overlapped { mapped: Option<新範囲>, kind: Inside | Straddle | Touch }`。Decoration / 検索結果は `Overlapped` のうち `Touch` を「写像のみ (位置をずらす)」、`Inside` / `Straddle` を無効化と解釈し、AI Proposal (§18 / 06 §7.4) は **`Touch` も含めて失効** と解釈する (保守的: 誤適用より失効の方が安全、v0.1)。呼び出し側が意味を決められるよう、`map_range` 自身は分類だけを返す。空の範囲 (位置) が削除・置換の内側にある場合は、位置が消えるので `Straddle` とする (端に接する削除は交差とみなさない)。`compose` で合成した ChangeSet の `map_pos` は、元の ChangeSet を順に写像した結果と一致するとは限らない (合成で「残す部分」の構造が失われるため)ので、Selection の写像には合成したものを使わず、元の ChangeSet を順に使う。`OverlapKind::{Inside, Straddle, Touch}` の 3 変種は残し (確定、[OQ-36](10-decisions.md#oq-36-ai-の安全方針-3-点))、`OverlapKind` は `#[non_exhaustive]` とする (分類を後から足せるように)。AI ハンクの失効の方針は未決 (OQ-36 (c)。推奨は `Touch` も失効)。
 

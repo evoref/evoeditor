@@ -6,7 +6,7 @@
 //!   ときと同じに数える (APR-7。`Transaction::coalesce_as`)。
 //! - 自動で足した閉じ字は View ごとに覚え ([`AutoClosed`])、編集の写像で追う。カーソルが対の間を離れたら忘れる
 //!   ([`prune_auto_closed`]。入力のたびに確かめる)。Undo / Redo・選択を置き直す操作 (`set_selection`)・本文の差し替えでも
-//!   忘れる。写像は覚えの位置を並べて 1 回の走査で行う (`ChangeSet::map_sorted`。費用は覚えの数 + 演算の数)。
+//!   忘れる。写像は覚えの位置を並べて 1 回の走査で行う (`ChangeSet::map_all`。費用は覚えの数 × log + 演算の数)。
 //! - `edit.delete_backward` の対の間の削除 (APR-4) は [`delete_backward_pairs`]。
 //!
 //! spec: 03 §15.7, 03 §7.3, 03 §4.5
@@ -19,6 +19,7 @@ use eve_text::{
 };
 use eve_view::{DocumentId, ViewId};
 
+use crate::command::edit::{Placed, place_ranges};
 use crate::command::{CommandCtx, CommandResult, RejectReason};
 use crate::document::{Document, Origin, Transaction};
 use crate::editor::state::EditorState;
@@ -64,25 +65,25 @@ impl AutoClosed {
 /// `Before` で写し、写した長さが元の長さと同じものだけを残す。位置 (覚えごとに 4 つ) を並べ替えて (入れ子では開き字の順が
 /// 閉じ字の順と逆になる) 1 回の走査で写す (費用は覚えの数 × log + 演算の数。覚えごとに `map_pos` を呼ぶと、覚えの数 × 演算の
 /// 数になり、1 万カーソルで 2 乗になる)。
+///
+/// spec: 03 §15.7
 pub(crate) fn map_auto_closed(list: &mut Vec<AutoClosed>, cs: &ChangeSet) {
     if list.is_empty() {
         return;
     }
-    // (位置, 向き, 覚えの番号 × 4 + 種類 (0 開き字の始まり・1 終わり・2 閉じ字の始まり・3 終わり))
-    let mut ps: Vec<(ByteOff, Bias, usize)> = Vec::with_capacity(list.len() * 4);
-    for (i, a) in list.iter().enumerate() {
-        ps.push((a.open, Bias::After, i * 4));
-        ps.push((a.open_end(), Bias::Before, i * 4 + 1));
-        ps.push((a.close, Bias::After, i * 4 + 2));
-        ps.push((a.close_end(), Bias::Before, i * 4 + 3));
-    }
-    ps.sort_unstable_by_key(|(p, _, _)| *p);
-    let sorted: Vec<(ByteOff, Bias)> = ps.iter().map(|(p, b, _)| (*p, *b)).collect();
-    let mapped = cs.map_sorted(&sorted);
-    let mut at = vec![ByteOff(0); list.len() * 4];
-    for ((_, _, k), m) in ps.iter().zip(mapped) {
-        at[*k] = m;
-    }
+    // 覚えごとに、開き字の始まり・終わり・閉じ字の始まり・終わり
+    let ps: Vec<(ByteOff, Bias)> = list
+        .iter()
+        .flat_map(|a| {
+            [
+                (a.open, Bias::After),
+                (a.open_end(), Bias::Before),
+                (a.close, Bias::After),
+                (a.close_end(), Bias::Before),
+            ]
+        })
+        .collect();
+    let at = cs.map_all(&ps);
     let mut i = 0;
     list.retain_mut(|a| {
         let q = &at[i * 4..i * 4 + 4];
@@ -427,11 +428,12 @@ fn apply_step(
             return CommandResult::Rejected(RejectReason::InvalidArgs);
         }
     };
-    let ranges: Vec<Range> = before
+    let placed: Vec<Placed> = before
         .iter()
         .zip(step.ranges)
-        .map(|(r, n)| n.unwrap_or_else(|| r.map(&cs, Bias::Before)))
+        .map(|(r, n)| n.map_or(Placed::Map(*r, Bias::Before), Placed::At))
         .collect();
+    let ranges = place_ranges(placed, &cs);
     let Some(after) =
         Selection::new(ranges, before.primary_index()).map(|s| s.merged(cs.len_after()))
     else {
