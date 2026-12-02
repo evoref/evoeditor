@@ -998,6 +998,10 @@ text = "Could not open {path}: {reason}"
 hint = "It was opened as a new file. Type the content again and save. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
 text = "The previous save (creation) of {path} did not finish. The file was not created"
 
+[msg.open.interrupted_new_empty]
+hint = "The content to be saved probably remains in the temporary file {tmp}. Check it, then save to {path} again"
+text = "The previous save (creation) of {path} did not finish. Only an empty file remains"
+
 [msg.open.interrupted_save]
 hint = "The original content may remain in {backup}. Check it before reopening. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
 text = "The previous save of {path} was interrupted"
@@ -1302,6 +1306,10 @@ text = "Could not save {path} because there is not enough free disk space. The f
 [msg.save.encoding_unsupported_iso2022]
 hint = "Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})"
 text = "This document cannot be saved as ISO-2022-JP because it contains invalid bytes. Nothing was written"
+
+[msg.save.empty_file_left]
+hint = "Your edits are not lost. Save to another location ({key:file.save_as}), or save again ({key:file.save}) and choose to overwrite. Delete the empty file if you do not need it"
+text = "Could not save {path}. An unfinished, empty file remains"
 
 [msg.save.failed]
 hint = "Save under another name ({key:file.save_as}), or check the permissions"

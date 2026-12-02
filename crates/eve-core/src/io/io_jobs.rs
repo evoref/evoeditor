@@ -285,7 +285,7 @@ fn open_inner(
             send_identity(None, false, canonical, Vec::new());
             return JobResult::NewFile {
                 parent_missing,
-                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, false),
+                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, None),
             };
         }
         Err(e) => return fail(JobError::Fs(e)),
@@ -607,7 +607,7 @@ fn open_inner(
             redetected,
             guess_unsupported,
         },
-        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, true),
+        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, Some(read_total)),
     }
 }
 
@@ -1329,12 +1329,14 @@ impl SnapshotSource<'_> {
     }
 }
 
-/// 保存先 T に手を付けた後の失敗か (元のファイルが退避名に移った・直接上書きの途中で失敗した)。
+/// 保存先 T に手を付けた後の失敗か (元のファイルが退避名に移った・直接上書きの途中で失敗した・作りかけの空のファイルが
+/// 残った)。取消しが届いていても、`Cancelled` にせず失敗のまま返す。
+// spec: 02 §4.5、05 §4.1 の「空の T の上への置き換え」
 fn wrote_target(e: &crate::FsError) -> bool {
     matches!(
         e.kind,
         crate::FsErrorKind::ReplacedMovedToBackup { .. } | crate::FsErrorKind::InPlaceFailed { .. }
-    )
+    ) || e.detail == Some(FsErrorDetail::EmptyFileLeft)
 }
 
 /// 保存ジョブの引数。

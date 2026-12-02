@@ -120,6 +120,7 @@ pub(crate) const MSG_OPEN_BUSY: &str = "msg.open.busy";
 pub(crate) const MSG_OPEN_CHANGED_DURING_LOAD: &str = "msg.open.changed_during_load";
 pub(crate) const MSG_OPEN_FAILED: &str = "msg.open.failed";
 pub(crate) const MSG_OPEN_INTERRUPTED_NEW: &str = "msg.open.interrupted_new";
+pub(crate) const MSG_OPEN_INTERRUPTED_NEW_EMPTY: &str = "msg.open.interrupted_new_empty";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE: &str = "msg.open.interrupted_save";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE: &str =
     "msg.open.interrupted_save_incomplete";
@@ -140,6 +141,7 @@ pub(crate) const MSG_SAVE_CHANGED_AFTER_SAVE: &str = "msg.save.changed_after_sav
 pub(crate) const MSG_SAVE_CHECK_FAILED: &str = "msg.save.check_failed";
 pub(crate) const MSG_SAVE_DANGLING_LINK: &str = "msg.save.dangling_link";
 pub(crate) const MSG_SAVE_DISK_FULL: &str = "msg.save.disk_full";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT: &str = "msg.save.empty_file_left";
 pub(crate) const MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022: &str =
     "msg.save.encoding_unsupported_iso2022";
 pub(crate) const MSG_SAVE_FAILED: &str = "msg.save.failed";
@@ -521,6 +523,7 @@ const ALL: &[&str] = &[
     MSG_OPEN_CHANGED_DURING_LOAD,
     MSG_OPEN_FAILED,
     MSG_OPEN_INTERRUPTED_NEW,
+    MSG_OPEN_INTERRUPTED_NEW_EMPTY,
     MSG_OPEN_INTERRUPTED_SAVE,
     MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE,
     MSG_OPEN_INTERRUPTED_SAVE_NO_BACKUP,
@@ -540,6 +543,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_CHECK_FAILED,
     MSG_SAVE_DANGLING_LINK,
     MSG_SAVE_DISK_FULL,
+    MSG_SAVE_EMPTY_FILE_LEFT,
     MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022,
     MSG_SAVE_FAILED,
     MSG_SAVE_FSYNC_FAILED,

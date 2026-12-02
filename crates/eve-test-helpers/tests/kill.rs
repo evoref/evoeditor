@@ -293,6 +293,42 @@ fn 新規ファイルの保存の中断では_t_が作られず一時ファイ�
     }
 }
 
+/// 新規ファイルの第 3 の退路 (05 §4.1 の「空の T の上への置き換え」) に入れる差し替え (EINVAL = 22、EPERM = 1)。
+#[cfg(unix)]
+const NO_MOVE_NO_LINK: &str = "fail_rename_noreplace=22,fail_link=1";
+
+// verifies: AC-FR-105-1
+// Issue #635: 空の T を作った直後に中断すると、空の T と完全な一時ファイルとフラグが残り、開くときに場所を示す
+#[cfg(unix)]
+#[test]
+fn 空のファイルの上への置き換えの中断では空の_t_と完全な一時ファイルが残り場所を示す() {
+    let e = Env::new("excl");
+    let hook = format!("{NO_MOVE_NO_LINK},kill_after_excl_create");
+    killed(&e.save("n.txt", "atomic", NEW, Some(&hook)));
+    assert_eq!(fs::read(e.file("n.txt")).unwrap(), b"");
+    assert_eq!(e.flags(), 1);
+    let (report, existed) = e.open_report("n.txt");
+    assert!(existed);
+    let r = report.expect("msg.open.interrupted_new_empty");
+    assert_eq!((r.method, r.complete), (SaveMethod::NewFile, false));
+    let tmp = r.tmp.expect("一時ファイルの場所");
+    assert_eq!(fs::read(tmp.as_path()).unwrap(), NEW, "完全な新しい内容");
+    assert_eq!(e.flags(), 1, "報告した記録は残す");
+}
+
+// 置き換えの後の中断では T は完全で、一時ファイルは無い。報告せずにフラグを片付ける
+#[cfg(unix)]
+#[test]
+fn 空のファイルの上への置き換えの後の中断では_t_は完全() {
+    let e = Env::new("excl-after");
+    let hook = format!("{NO_MOVE_NO_LINK},kill_after_rename");
+    killed(&e.save("n.txt", "atomic", NEW, Some(&hook)));
+    assert_eq!(fs::read(e.file("n.txt")).unwrap(), NEW);
+    let (report, _) = e.open_report("n.txt");
+    assert!(report.is_none(), "{report:?}");
+    assert_eq!(e.flags(), 0);
+}
+
 // ---- 直接上書きの切断点 (iii) ----
 
 #[test]

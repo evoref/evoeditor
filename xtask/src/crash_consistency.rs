@@ -40,9 +40,15 @@ enum Mode {
     Atomic,
     /// 新規のファイルの保存 (rename の先が無い)
     NewFile,
+    /// 新規のファイルの保存の第 3 の退路 (空のファイルの上への置き換え。05 §4.1、Issue #635)。上書きしない移動も
+    /// ハードリンクも持たない FS を、errno の差し替え (`NO_MOVE_NO_LINK`) で作る
+    NewFileOverEmpty,
     /// 直接上書き (事前バックアップあり)
     InPlace,
 }
+
+/// 第 3 の退路に入れる差し替え (renameat2 が EINVAL = 22、link が EPERM = 1。WSL の `DrvFs` (後ろが exFAT) の値)。
+const NO_MOVE_NO_LINK: &str = "fail_rename_noreplace=22,fail_link=1";
 
 struct Case {
     mode: Mode,
@@ -84,6 +90,22 @@ const CASES: &[Case] = &[
         hook: None,
     },
     Case {
+        mode: Mode::NewFileOverEmpty,
+        hook: Some("kill_before_rename"),
+    },
+    Case {
+        mode: Mode::NewFileOverEmpty,
+        hook: Some("kill_after_excl_create"),
+    },
+    Case {
+        mode: Mode::NewFileOverEmpty,
+        hook: Some("kill_after_rename"),
+    },
+    Case {
+        mode: Mode::NewFileOverEmpty,
+        hook: None,
+    },
+    Case {
         mode: Mode::InPlace,
         hook: Some("kill_after_inflight_flag"),
     },
@@ -110,12 +132,20 @@ impl Case {
         let mode = match self.mode {
             Mode::Atomic => "atomic",
             Mode::NewFile => "newfile",
+            Mode::NewFileOverEmpty => "newfile-over-empty",
             Mode::InPlace => "inplace",
         };
         let hook = self
             .hook
             .map_or("complete", |h| h.split('=').next().unwrap_or(h));
         format!("{mode}-{hook}")
+    }
+
+    /// 補助プロセスに渡す `EVE_TEST_HOOK` (差し替えと切断点。どちらも無ければ `None`)。
+    fn test_hook(&self) -> Option<String> {
+        let base = (self.mode == Mode::NewFileOverEmpty).then_some(NO_MOVE_NO_LINK);
+        let parts: Vec<&str> = [base, self.hook].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(","))
     }
 
     fn contents(&self) -> (Vec<u8>, Vec<u8>) {
@@ -135,6 +165,8 @@ struct After {
     backup_complete: bool,
     /// 保存中フラグ (`recovery/inflight/*/*`) が残っている
     flag: bool,
+    /// 新しい内容とバイト一致する一時ファイル (`.eve-tmp-`) が残っている
+    tmp_complete: bool,
 }
 
 /// 電源断の後の状態の判定 (NFR-301)。合格なら `Ok`、不合格なら理由。
@@ -157,6 +189,10 @@ fn judge(mode: Mode, completed: bool, orig: &[u8], new: &[u8], a: &After) -> Res
     let ok = match mode {
         Mode::Atomic => t == Some(orig) || t == Some(new),
         Mode::NewFile => t.is_none() || t == Some(new),
+        // この退路だけは「空」の中間状態がある。完全な一時ファイルと保存中フラグが残ることを条件にする
+        Mode::NewFileOverEmpty => {
+            t.is_none() || t == Some(new) || (t == Some(&[][..]) && a.tmp_complete && a.flag)
+        }
         Mode::InPlace => t == Some(orig) || t == Some(new) || (a.backup_complete && a.flag),
     };
     if ok {
@@ -317,7 +353,7 @@ fn run_case(
     fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let (orig, new) = case.contents();
     let target = dir.join("t.txt");
-    if case.mode != Mode::NewFile {
+    if !matches!(case.mode, Mode::NewFile | Mode::NewFileOverEmpty) {
         write_synced(&target, &orig)?;
     }
     // 保存する内容は LazyFS の外に置く (キャッシュを落とす対象にしない)
@@ -335,7 +371,7 @@ fn run_case(
         .arg(&target)
         .arg(mode)
         .arg(&content);
-    match case.hook {
+    match case.test_hook() {
         Some(h) => cmd.env("EVE_TEST_HOOK", h),
         None => cmd.env_remove("EVE_TEST_HOOK"),
     };
@@ -361,6 +397,10 @@ fn run_case(
         flag: files_in(&state.join("recovery").join("inflight"))
             .iter()
             .any(|d| !files_in(d).is_empty()),
+        tmp_complete: files_in(&dir)
+            .iter()
+            .filter(|p| p.to_string_lossy().contains(".eve-tmp-"))
+            .any(|p| fs::read(p).is_ok_and(|b| b == new)),
     };
     judge(case.mode, completed, &orig, &new, &after)
 }
@@ -578,6 +618,7 @@ mod tests {
             target: target.map(<[u8]>::to_vec),
             backup_complete,
             flag,
+            tmp_complete: false,
         }
     }
 
@@ -673,6 +714,45 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    // 「空」を許すのは第 3 の退路だけで、完全な一時ファイルと保存中フラグが残るときだけ (Issue #635)
+    #[test]
+    fn 空のファイルの上への置き換えは完全な一時ファイルとフラグがあれば空でも合格() {
+        let check = |target: Option<&[u8]>, flag, tmp_complete| {
+            let a = After {
+                tmp_complete,
+                ..after(target, false, flag)
+            };
+            judge(Mode::NewFileOverEmpty, false, ORIG, NEW, &a).is_ok()
+        };
+        assert!(check(None, false, false));
+        assert!(check(Some(NEW), false, false));
+        assert!(check(Some(b""), true, true));
+        assert!(!check(Some(b""), false, true));
+        assert!(!check(Some(b""), true, false));
+        assert!(!check(Some(b"NEW"), true, true), "書きかけは不合格");
+        // 保存が成功した後は、この退路でも新しい内容だけ。ほかの新規の経路は空を許さない
+        let empty = After {
+            tmp_complete: true,
+            ..after(Some(b""), false, true)
+        };
+        assert!(judge(Mode::NewFileOverEmpty, true, ORIG, NEW, &empty).is_err());
+        assert!(judge(Mode::NewFile, false, ORIG, NEW, &empty).is_err());
+    }
+
+    #[test]
+    fn 差し替えは第_3_の退路の事例だけに付ける() {
+        for c in CASES {
+            let h = c.test_hook().unwrap_or_default();
+            assert_eq!(
+                h.contains(NO_MOVE_NO_LINK),
+                c.mode == Mode::NewFileOverEmpty,
+                "{}",
+                c.name()
+            );
+            assert!(c.hook.is_none_or(|k| h.ends_with(k)), "{}", c.name());
+        }
     }
 
     #[test]

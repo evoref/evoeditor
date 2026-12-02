@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Fixed
+
+- **Saving on file systems where new files could not be created**: new files can now be saved on file systems that have neither a no-overwrite move nor hard links, such as WSL DrvFs backed by a FAT / exFAT drive. An empty file is created and then replaced, so a forced kill or power loss partway may leave an empty file; the next time you open it, the location of the temporary file that still holds the content is shown. If the replacement fails and the empty file cannot be cleaned up, you are told that it remains. (#635)
+
 ## [0.5.1] - 2026-12-01
 
 A patch release that fixes bugs in v0.5.0. There are no new features. When you update from v0.5.0, your settings files keep working.

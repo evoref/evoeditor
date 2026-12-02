@@ -649,8 +649,7 @@ mod on_disk {
 
     /// `method` で保存する途中 (置換・書込の直後) に T を `other` で置き換える。`detected` なら `ChangedAfterSave` が出て、
     /// `new_stamp` が自分の書いた値になり、次の保存が Conflict になることを確かめる。`detected` でなければ (既知の制約。
-    /// 05 §4.1 手順 7 の (b))、警告が出ず `new_stamp` が他者の値になることを確かめる。新規ファイルを保存できない FS
-    /// (WSL の `DrvFs`: link の退路が EPERM) では確かめない。
+    /// 05 §4.1 手順 7 の (b))、警告が出ず `new_stamp` が他者の値になることを確かめる。
     fn check(base: &Path, method: Method, other: &'static [u8], mtime: Mtime, detected: bool) {
         let what = format!("{method:?}・{} バイト・{mtime:?}", other.len());
         let d = Dir::new(base, "c");
@@ -692,16 +691,7 @@ mod on_disk {
                 fsys.write_atomic(&p, &mut Bytes(Some(OURS)), &opts)
             }
         };
-        let r = match r {
-            Ok(r) => r,
-            Err(e) if cfg!(unix) && e.kind == FsErrorKind::PermissionDenied => {
-                // 新規ファイルを保存できない FS: 積んだ割り込みを走らせずに捨てて終える
-                assert!(matches!(method, Method::NewFile), "{what}: {e:?}");
-                hooks::forget_point(point);
-                return;
-            }
-            Err(e) => panic!("{what}: {e:?}"),
-        };
+        let r = r.unwrap_or_else(|e| panic!("{what}: {e:?}"));
         assert!(ran.get(), "{what}: 割り込みが起きていない");
         assert_eq!(fs::read(&t).expect("読む"), other, "{what}");
         let disk = FileStamp::from_meta(&fsys.metadata(&p).expect("metadata"), None);
@@ -792,7 +782,7 @@ mod on_disk {
     /// metadata(T) を取れないとき」、Issue #637)。保存は成功のまま `ChangedAfterSave` を積み、`new_stamp` は自分の書いた値
     /// (置換の直後の T の識別・長さ・更新時刻) で、後片付け (退避名・保存中フラグ) は確かめられたときと同じに行う。
     /// T を消しているので、次の保存は `new_stamp` の値に依らず照合で Conflict になる (T が在るときの照合は Unix の EACCES の
-    /// 試験 (`unix_fs`) が確かめる)。新規ファイルを保存できない FS (WSL の `DrvFs`) では新規ファイルを確かめない。
+    /// 試験 (`unix_fs`) が確かめる)。
     #[test]
     fn 置換の後に事後の_metadata_を取れなくても成功のまま警告し後片付けする() {
         for method in [Method::Replace, Method::NewFile] {
@@ -828,12 +818,6 @@ mod on_disk {
                 &SaveOptions::user_file(expected),
             ) {
                 Ok(r) => r,
-                Err(e) if cfg!(unix) && e.kind == FsErrorKind::PermissionDenied => {
-                    // 新規ファイルを保存できない FS: 積んだ割り込みを走らせずに捨てて次へ
-                    assert!(matches!(method, Method::NewFile), "{what}: {e:?}");
-                    hooks::forget_point("after_replace");
-                    continue;
-                }
                 Err(e) => panic!("{what}: 失敗にしない: {e:?}"),
             };
             let (mine, flags_during) = seen.get().expect("割り込みが起きていない");

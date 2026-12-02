@@ -657,6 +657,33 @@ fn 新規作成の途中で中断した保存を案内する() {
     assert!(messages(&mut s).contains(&"msg.open.interrupted_new".to_owned()));
 }
 
+// spec: 02 §4.5 の中断の痕跡の写像、05 §4.1 の「空の T の上への置き換え」(Issue #635)
+#[test]
+fn 新規作成の途中で空のファイルだけが残ったら一時ファイルの場所を案内する() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"");
+    s.fs.add_file("/w/.a.txt.eve-tmp-100-aaaaaaaa", b"content");
+    s.fs.add_inflight(flag(
+        "/w/a.txt",
+        eve_core::SaveMethod::NewFile,
+        false,
+        false,
+    ));
+    messages(&mut s);
+    open(&mut s, "/w/a.txt");
+    let m = messages(&mut s);
+    assert!(
+        m.contains(&"msg.open.interrupted_new_empty".to_owned()),
+        "{m:?}"
+    );
+    assert_eq!(s.doc_text(), "");
+    assert_eq!(s.fs.inflight_records().len(), 1, "報告した記録は消さない");
+    assert_eq!(
+        s.fs.read("/w/.a.txt.eve-tmp-100-aaaaaaaa").unwrap(),
+        b"content"
+    );
+}
+
 #[test]
 fn 直接上書きの中断はファイルがあっても案内する() {
     let mut s = env();
@@ -1660,6 +1687,45 @@ fn 新規ファイルを作れない_fs_の失敗は専用の文言で示し_読
         "権限の不足ではないので書けない印を付けない"
     );
     assert_eq!(s.doc_text(), "abcd", "編集した内容は失われない");
+}
+
+// spec: 05 §4.1 の「空の T の上への置き換え」の 4、03 §9.7 (e) のその他の行 (`EmptyFileLeft`。Issue #635)
+#[test]
+fn 作りかけの空のファイルが残った失敗は残ったことを示し_読み取り専用にしない() {
+    let mut s = env();
+    s.fs.add_dir("/w");
+    open(&mut s, "/w/new.txt");
+    type_text(&mut s, "abc");
+    messages(&mut s);
+    s.fs.fail_next_with(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::Other,
+        eve_core::FsErrorDetail::EmptyFileLeft,
+    );
+    s.cmd("file.save");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog", "保存の失敗の確認");
+    let f = frame(&mut s);
+    let eve_view::OverlayModel::Confirm { message, .. } = &f.overlays[0] else {
+        panic!("確認が出ていない")
+    };
+    let body = eve_testkit::helpers::cell_text(message);
+    assert!(body.contains("空のファイルが残っています"), "{body}");
+    // 残った空のファイルへもう一度保存すると、黙って上書きせずに確認する
+    keys(&mut s, "esc");
+    s.run_jobs();
+    assert!(
+        !doc(&s)
+            .1
+            .read_only
+            .contains(eve_core::ReadOnlyReason::NoWritePermission)
+    );
+    s.fs.add_file("/w/new.txt", b"");
+    s.cmd("file.save");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog", "上書きの確認");
+    assert_eq!(s.fs.read("/w/new.txt").unwrap(), b"");
+    assert_eq!(s.doc_text(), "abc", "編集した内容は失われない");
 }
 
 // verifies: AC-FR-116-4
