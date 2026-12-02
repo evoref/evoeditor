@@ -1,11 +1,15 @@
 //! 保存の連鎖の中止の知らせ (docs/03 §9.7 の「中止」・「元のファイルに触れた後の中止」、04 §15.2 の `info.save.aborted`)。
 //!
 //! 「書き換えていません」と言う文は、必ずここを通す (前の保存が元のファイルに触れて失敗していれば、代わりの文を出す)。
+//! 保存の失敗の文に付ける、元のファイルの状態の付記 (`save_suspect_note`) もここで作る (Issue #732)。
 
 use eve_view::{DocumentId, MessageLevel};
 
 use crate::editor::state::EditorState;
+use crate::io::closing::target_touch;
+use crate::io::fs::{FsError, FsErrorDetail, TargetTouch};
 use crate::io::fspath::FsPath;
+use crate::jobs::JobError;
 use crate::ui_model::keys;
 
 /// 保存先に触れた・触れたか分からない失敗の覚え (保存先ごとに 1 つ。文書に持つ)。
@@ -89,14 +93,9 @@ impl EditorState {
 
     fn save_aborted(&mut self, doc: DocumentId, path: Option<&FsPath>, show: Show) {
         let mut suspects = self.suspect_saves(doc);
-        // 示すのは中止した保存先の覚え。無ければ最後に触れたもの (末尾)。ほかは先に履歴に積む
+        // 示すもののほかは、先に履歴に積む
         let target = path.or_else(|| self.document(doc)?.path.as_ref());
-        let main = suspects
-            .iter()
-            .position(|s| Some(&s.path) == target)
-            .map(|i| suspects.remove(i))
-            .or_else(|| suspects.pop());
-        let notice = match main {
+        let notice = match take_main(&mut suspects, target) {
             Some(s) => suspect_notice(&s),
             None => {
                 let Some(shown) = path
@@ -119,6 +118,62 @@ impl EditorState {
         self.emit_abort(notice, kept.as_deref(), show);
     }
 
+    /// `path` への保存の失敗 `err` の文に付ける、元のファイルの状態の付記。覚えが無ければ `None` (元のファイルは無傷と
+    /// 言える)。`note_save_result` の後に呼ぶ (この失敗も覚えに入っている)。`err` が無いのは、ジョブの失敗ではなく、書かずに
+    /// 断ったとき。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn save_suspect_note(
+        &self,
+        doc: DocumentId,
+        path: Option<&FsPath>,
+        err: Option<&JobError>,
+    ) -> Option<String> {
+        let s = take_main(&mut self.suspect_saves(doc), path)?;
+        // 専用の文 (直接上書き・退避名・空のファイル) は、この失敗のことを自分で言う: 前の失敗のバックアップだけを足す
+        if let Some(TargetTouch::Touched { backup }) = err.map(target_touch)
+            && (s.backup.is_none() || s.backup.as_ref() == backup)
+        {
+            return None;
+        }
+        let shown = s.path.display();
+        let note = match &s.backup {
+            Some(b) => self.message_text(
+                keys::INFO_SAVE_SUFFIX_TARGET_SUSPECT_BACKUP,
+                &[("path", &shown), ("backup", &b.display())],
+            ),
+            None => self.message_text(keys::INFO_SAVE_SUFFIX_TARGET_SUSPECT, &[("path", &shown)]),
+        };
+        // 一時ファイルの場所は Port のエラーに無いので、名前の形で示す
+        let tmp_may_remain = matches!(
+            err,
+            Some(JobError::Fs(FsError {
+                detail: Some(FsErrorDetail::TargetUncertain),
+                ..
+            }))
+        );
+        Some(if tmp_may_remain {
+            let tmp = self.message_text(keys::INFO_SAVE_SUFFIX_TMP_MAY_REMAIN, &[]);
+            format!("{note} {tmp}")
+        } else {
+            note
+        })
+    }
+
+    /// 保存の失敗の文の付記: 元のファイルの状態 `note` と、本文に残った保存時の変換 (03 §9.3.1 の SVT-8)。
+    ///
+    /// spec: 03 §9.7, 03 §9.3.1
+    pub(crate) fn save_failure_suffix(
+        &self,
+        doc: DocumentId,
+        note: Option<String>,
+    ) -> Option<String> {
+        match (note, self.save_transform_kept_suffix(doc)) {
+            (Some(n), Some(k)) => Some(format!("{n} {k}")),
+            (n, k) => n.or(k),
+        }
+    }
+
     /// 文書 `doc` (閉じた文書の控えを含む) の、触れた保存先の覚え。
     fn suspect_saves(&self, doc: DocumentId) -> Vec<SuspectSave> {
         self.document(doc)
@@ -134,6 +189,14 @@ impl EditorState {
             Show::Background => self.show_background_message_with_suffix(level, key, &args, suffix),
             Show::Log => self.log_message_with_suffix(level, key, &args, suffix),
         }
+    }
+}
+
+/// 示す覚えを `suspects` から取り出す: 保存先 `target` の覚え。無ければ最後に触れたもの (末尾)。
+fn take_main(suspects: &mut Vec<SuspectSave>, target: Option<&FsPath>) -> Option<SuspectSave> {
+    match suspects.iter().position(|s| Some(&s.path) == target) {
+        Some(i) => Some(suspects.remove(i)),
+        None => suspects.pop(),
     }
 }
 

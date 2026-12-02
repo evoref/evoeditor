@@ -665,6 +665,9 @@ to_recovery = "Saved to {target}. The original file {path} was not saved"
 unchanged = "No changes (the file was not rewritten)"
 
 [info.save.suffix]
+target_suspect = "({path} may not be in its original state)"
+target_suspect_backup = "({path} may not be in its original state. Content before the earlier failed save wrote to it: {backup})"
+tmp_may_remain = "The content being saved may remain in a temporary file with .eve-tmp- in its name, in the same folder as the file (for a link, its target)"
 transform_kept = "The on-save cleanup (trailing whitespace, final newline) is still in the text; press {key:edit.undo} to undo it"
 transform_remains = "The on-save cleanup (trailing whitespace, final newline) is still in the text"
 transform_reverted = "The on-save cleanup (trailing whitespace, final newline) was undone"
@@ -1317,6 +1320,10 @@ text = "{path} is a link, and its target {target} does not exist. It was not sav
 hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
 text = "Could not save {path} because there is not enough free disk space. The file was not changed"
 
+[msg.save.disk_full_suspect]
+hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
+text = "Could not save {path} because there is not enough free disk space"
+
 [msg.save.encoding_unsupported_iso2022]
 hint = "Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})"
 text = "This document cannot be saved as ISO-2022-JP because it contains invalid bytes. Nothing was written"
@@ -1408,6 +1415,10 @@ text = "Saved {path}, but the temporary file {tmp} could not be deleted (it is t
 [msg.save.verify_failed]
 hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
 text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug). The file was not changed"
+
+[msg.save.verify_failed_suspect]
+hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
+text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug)"
 
 [msg.save_as.not_a_file]
 hint = "Enter a different file name"

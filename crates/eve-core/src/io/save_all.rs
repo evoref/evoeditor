@@ -62,6 +62,10 @@ impl EditorState {
             // 失敗の一覧に載せる (全保存は文書ごとのメッセージを出さない)
             if crate::io::save::stateful_invalid(doc, None) {
                 let reason = self.message_text(keys::MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022, &[]);
+                let reason = match self.save_suspect_note(id, Some(&path), None) {
+                    Some(note) => format!("{reason} {note}"),
+                    None => reason,
+                };
                 batch.failed.push((path.display(), reason));
                 continue;
             }
@@ -150,8 +154,13 @@ impl EditorState {
         if denied {
             self.revert_save_transform_before_read_only(doc);
         }
-        // 保存時の変換が本文に残ったまま書けなかったら、理由の後ろに付ける (03 §9.3.1 の SVT-8)
-        let reason = match self.save_transform_kept_suffix(doc) {
+        // 元のファイルが無傷と言えないこと (03 §9.7) と、保存時の変換が本文に残ったこと (03 §9.3.1 の SVT-8) を、理由の後ろに付ける
+        let err = match r {
+            JobResult::Failed { err } => Some(err),
+            _ => None,
+        };
+        let note = self.save_suspect_note(doc, Some(path), err);
+        let reason = match self.save_failure_suffix(doc, note) {
             Some(suffix) => format!("{reason} {suffix}"),
             None => reason,
         };

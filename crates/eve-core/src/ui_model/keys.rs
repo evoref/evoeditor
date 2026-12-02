@@ -148,6 +148,7 @@ pub(crate) const MSG_SAVE_CHANGED_AFTER_SAVE: &str = "msg.save.changed_after_sav
 pub(crate) const MSG_SAVE_CHECK_FAILED: &str = "msg.save.check_failed";
 pub(crate) const MSG_SAVE_DANGLING_LINK: &str = "msg.save.dangling_link";
 pub(crate) const MSG_SAVE_DISK_FULL: &str = "msg.save.disk_full";
+pub(crate) const MSG_SAVE_DISK_FULL_SUSPECT: &str = "msg.save.disk_full_suspect";
 pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT: &str = "msg.save.empty_file_left";
 pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT_IN_USE: &str = "msg.save.empty_file_left_in_use";
 pub(crate) const MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022: &str =
@@ -168,6 +169,7 @@ pub(crate) const MSG_SAVE_RECOVERY_FAILED: &str = "msg.save.recovery_failed";
 pub(crate) const MSG_SAVE_RECOVERY_FAILED_REOPENED: &str = "msg.save.recovery_failed_reopened";
 pub(crate) const MSG_SAVE_TMP_NOT_REMOVED: &str = "msg.save.tmp_not_removed";
 pub(crate) const MSG_SAVE_VERIFY_FAILED: &str = "msg.save.verify_failed";
+pub(crate) const MSG_SAVE_VERIFY_FAILED_SUSPECT: &str = "msg.save.verify_failed_suspect";
 pub(crate) const MSG_SAVE_AS_NOT_A_FILE: &str = "msg.save_as.not_a_file";
 pub(crate) const MSG_SAVE_AS_NOW_OPEN_IN_OTHER: &str = "msg.save_as.now_open_in_other";
 pub(crate) const MSG_SAVE_AS_OPEN_IN_OTHER: &str = "msg.save_as.open_in_other";
@@ -411,6 +413,11 @@ pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_SKIPPED_LARGE: &str =
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_KEPT: &str = "info.save.suffix.transform_kept";
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REMAINS: &str = "info.save.suffix.transform_remains";
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REVERTED: &str = "info.save.suffix.transform_reverted";
+// 元のファイルが無傷と言えない失敗の付記 (03 §9.7、Issue #732)
+pub(crate) const INFO_SAVE_SUFFIX_TARGET_SUSPECT: &str = "info.save.suffix.target_suspect";
+pub(crate) const INFO_SAVE_SUFFIX_TARGET_SUSPECT_BACKUP: &str =
+    "info.save.suffix.target_suspect_backup";
+pub(crate) const INFO_SAVE_SUFFIX_TMP_MAY_REMAIN: &str = "info.save.suffix.tmp_may_remain";
 pub(crate) const INFO_SAVE_TRANSFORMED_SEPARATOR: &str = "info.save.transformed.separator";
 pub(crate) const INFO_SAVE_ALL_SUFFIX_TRANSFORMED: &str = "info.save_all.suffix.transformed";
 
@@ -557,6 +564,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_CHECK_FAILED,
     MSG_SAVE_DANGLING_LINK,
     MSG_SAVE_DISK_FULL,
+    MSG_SAVE_DISK_FULL_SUSPECT,
     MSG_SAVE_EMPTY_FILE_LEFT,
     MSG_SAVE_EMPTY_FILE_LEFT_IN_USE,
     MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022,
@@ -575,6 +583,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_RECOVERY_FAILED,
     MSG_SAVE_TMP_NOT_REMOVED,
     MSG_SAVE_VERIFY_FAILED,
+    MSG_SAVE_VERIFY_FAILED_SUSPECT,
     MSG_SAVE_AS_NOT_A_FILE,
     MSG_SAVE_AS_NOW_OPEN_IN_OTHER,
     MSG_SAVE_AS_OPEN_IN_OTHER,
@@ -797,6 +806,9 @@ const ALL: &[&str] = &[
     INFO_SAVE_SUFFIX_TRANSFORM_KEPT,
     INFO_SAVE_SUFFIX_TRANSFORM_REMAINS,
     INFO_SAVE_SUFFIX_TRANSFORM_REVERTED,
+    INFO_SAVE_SUFFIX_TARGET_SUSPECT,
+    INFO_SAVE_SUFFIX_TARGET_SUSPECT_BACKUP,
+    INFO_SAVE_SUFFIX_TMP_MAY_REMAIN,
     INFO_SAVE_TRANSFORMED_SEPARATOR,
     INFO_SAVE_ALL_SUFFIX_TRANSFORMED,
 ];

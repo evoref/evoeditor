@@ -663,6 +663,9 @@ to_recovery = "退避先 {target} に保存しました。元のファイル {pa
 unchanged = "変更はありません (ファイルは書き換えていません)"
 
 [info.save.suffix]
+target_suspect = "({path} は元の状態ではない可能性があります)"
+target_suspect_backup = "({path} は元の状態ではない可能性があります。前に失敗した保存が書き込む前の内容: {backup})"
+tmp_may_remain = "保存しようとした内容が、保存先 (リンクならリンク先) と同じフォルダの、名前に .eve-tmp- を含む一時ファイルに残っていることがあります"
 transform_kept = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています。{key:edit.undo} で戻せます"
 transform_remains = "保存時の変換 (行末の空白・末尾の改行) は本文に残っています"
 transform_reverted = "保存時の変換 (行末の空白・末尾の改行) は戻しました"
@@ -1315,6 +1318,10 @@ text = "{path} はリンクで、リンク先 {target} がありません。保�
 hint = "空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください"
 text = "ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません"
 
+[msg.save.disk_full_suspect]
+hint = "空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください"
+text = "ディスクの空きが足りないため {path} を保存できませんでした"
+
 [msg.save.encoding_unsupported_iso2022]
 hint = "文字コードを指定して開き直す ({key:file.reopen_with_encoding}) で別の文字コード (UTF-8 等) として開き直してください"
 text = "不正なバイトを含むため、この文書は ISO-2022-JP では保存できません。何も書き込んでいません"
@@ -1406,6 +1413,10 @@ text = "{path} を保存しましたが、一時ファイル {tmp} を消せま�
 [msg.save.verify_failed]
 hint = "元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します"
 text = "{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)。ファイルは変更していません"
+
+[msg.save.verify_failed_suspect]
+hint = "元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します"
+text = "{path} の保存を中止しました。書き出す内容を読み直すと本文と一致しなかったためです (不具合の可能性があります)"
 
 [msg.save_as.not_a_file]
 hint = "別のファイル名を入力してください"
