@@ -23,6 +23,7 @@ pub use host_api::{HostReport, StartupConfig};
 pub(crate) mod query;
 pub use crate::io::startup::{InitialFile, InitialTarget, StdinKind};
 pub(crate) mod state;
+pub(crate) mod text_target;
 pub(crate) mod window;
 
 use eve_view::{
@@ -46,6 +47,7 @@ pub use crate::layout::{Affinity, WrapMode, WrapSettings};
 pub use crate::search::search_state::{SearchCount, SearchStep};
 pub use state::{EditorState, ScrollPos, View, Window};
 
+use self::text_target::{TextSource, TextTarget};
 use crate::command::ids;
 use crate::document::Document;
 use crate::jobs::Ports;
@@ -451,13 +453,17 @@ impl Editor {
                 self.state.dismiss_error_on_command();
                 // チョードの保留中の貼り付けは、保留を破棄して本文を入れる
                 self.keymap.clear_pending();
-                if self.state.is_dialog() {
+                match self.state.text_target(TextSource::Paste) {
+                    TextTarget::Editor => {
+                        crate::command::edit::paste_text(&mut self.state, Some(&s));
+                    }
+                    TextTarget::Field => {
+                        // 入力欄には届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)
+                        self.state.prompt_paste(&s);
+                        self.state.notify_field_paste(&s);
+                    }
                     // 確認ダイアログでは貼り付けを捨てる (選択肢が実行されないように)
-                } else if self.state.prompt_paste(&s) {
-                    // 入力欄には届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)
-                    self.state.notify_field_paste(&s);
-                } else {
-                    crate::command::edit::paste_text(&mut self.state, Some(&s));
+                    TextTarget::Dialog | TextTarget::Discard => {}
                 }
             }
             InputEvent::Mouse(m) => {
@@ -527,15 +533,19 @@ impl Editor {
             }
             Resolution::Unbound => {
                 // 修飾のない印字可能文字は Text と同じ扱い。それ以外は無視する (「未割当」の通知はメッセージ基盤と同時)
-                if let KeyCode::Char(c) = stroke.key
-                    && (stroke.mods.is_empty()
-                        || (self.state.is_dialog() && stroke.mods == Modifiers::SHIFT))
-                {
-                    if self.state.is_dialog() {
-                        // 確認ダイアログはアクセラレータとして照合する (一致しなければ捨てる、K1)
-                        self.state.dialog_accelerator(c);
-                    } else {
-                        self.insert_text(&c.to_string());
+                if let KeyCode::Char(c) = stroke.key {
+                    let target = self.state.text_target(TextSource::Typed);
+                    let printable = match target {
+                        // アクセラレータは大小を区別しない (K1)
+                        TextTarget::Dialog => {
+                            stroke.mods.is_empty() || stroke.mods == Modifiers::SHIFT
+                        }
+                        TextTarget::Editor | TextTarget::Field | TextTarget::Discard => {
+                            stroke.mods.is_empty()
+                        }
+                    };
+                    if printable {
+                        self.type_text(target, c.encode_utf8(&mut [0; 4]));
                     }
                 }
             }
@@ -560,24 +570,32 @@ impl Editor {
             }
             return;
         }
-        if self.state.is_dialog() {
-            // 確認ダイアログ: 複数書記素の Text はすべて捨て、1 書記素ならアクセラレータとして照合する (K1)
-            let mut it = s.chars();
-            if let (Some(c), None) = (it.next(), it.next()) {
-                self.state.dialog_accelerator(c);
-            }
-            return;
-        }
-        self.insert_text(s);
+        let target = self.state.text_target(TextSource::Typed);
+        self.type_text(target, s);
     }
 
-    /// 打鍵の経路の文字の入力 (`InputEvent::Text` と、割当の無い文字のキー)。主体は `Typing` (自動閉じはこの経路だけに当てる。
-    /// 03 §15.7 の APR-2 (a))。
-    fn insert_text(&mut self, s: &str) {
-        let args = Args::new().with_str("text", s);
-        self.execute(
-            CommandInvocation::new(ids::EDIT_INSERT_TEXT, InvocationSource::Typing).with_args(args),
-        );
+    /// 打鍵の経路の文字 (`InputEvent::Text` と、割当の無い文字のキー) を、行き先 `target` に渡す。
+    ///
+    /// spec: 02 §7.2, 03 §15.7
+    fn type_text(&mut self, target: TextTarget, s: &str) {
+        match target {
+            // 主体は `Typing` (自動閉じはこの経路だけに当てる。03 §15.7 の APR-2 (a))。入力欄へは `overlay_intercept` が入れる
+            TextTarget::Editor | TextTarget::Field => {
+                let args = Args::new().with_str("text", s);
+                self.execute(
+                    CommandInvocation::new(ids::EDIT_INSERT_TEXT, InvocationSource::Typing)
+                        .with_args(args),
+                );
+            }
+            // 確認ダイアログ: 複数書記素の Text はすべて捨て、1 書記素ならアクセラレータとして照合する (一致しなければ捨てる、K1)
+            TextTarget::Dialog => {
+                let mut it = s.chars();
+                if let (Some(c), None) = (it.next(), it.next()) {
+                    self.state.dialog_accelerator(c);
+                }
+            }
+            TextTarget::Discard => {}
+        }
     }
 
     /// 積んだ Effect を積んだ順に取り出す (02 §5.4)。Host が `Frontend::apply_effect` に渡す。
