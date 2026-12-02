@@ -545,7 +545,7 @@ title = "利点とトレードオフ"
 id = "02 §7"
 file = "docs/02-architecture.md"
 line = 1104
-end = 1216
+end = 1218
 title = "入力抽象 (Key / Mouse / Text / IME)"
 
 [[section]]
@@ -566,322 +566,329 @@ title = "キーマップ解決は core で行う"
 id = "02 §7.3"
 file = "docs/02-architecture.md"
 line = 1200
-end = 1216
+end = 1218
 title = "マウス"
 
 [[section]]
 id = "02 §8"
 file = "docs/02-architecture.md"
-line = 1217
-end = 1377
+line = 1219
+end = 1568
 title = "状態と描画の分離 (ViewModel)"
 
 [[section]]
 id = "02 §8.1"
 file = "docs/02-architecture.md"
-line = 1219
-end = 1230
+line = 1221
+end = 1232
 title = "方針 ([ADR-0008](10-decisions.md#adr-0008-viewmodel-による描画分離))"
 
 [[section]]
 id = "02 §8.2"
 file = "docs/02-architecture.md"
-line = 1231
-end = 1344
+line = 1233
+end = 1534
 title = "Frame の構造 (擬似コード)"
+
+[[section]]
+id = "02 §8.2.1"
+file = "docs/02-architecture.md"
+line = 1350
+end = 1534
+title = "v0.6 で足す型 (M37 の eve-view の設計)"
 
 [[section]]
 id = "02 §8.3"
 file = "docs/02-architecture.md"
-line = 1345
-end = 1349
+line = 1535
+end = 1539
 title = "レイアウト責任"
 
 [[section]]
 id = "02 §8.4"
 file = "docs/02-architecture.md"
-line = 1350
-end = 1377
+line = 1540
+end = 1568
 title = "境界型の契約と凍結段階"
 
 [[section]]
 id = "02 §9"
 file = "docs/02-architecture.md"
-line = 1378
-end = 2023
+line = 1569
+end = 2214
 title = "イベントループとスレッドモデル"
 
 [[section]]
 id = "02 §9.1"
 file = "docs/02-architecture.md"
-line = 1380
-end = 1416
+line = 1571
+end = 1607
 title = "スレッド一覧 ([ADR-0006](10-decisions.md#adr-0006-スレッドモデルと-async-境界))"
 
 [[section]]
 id = "02 §9.2"
 file = "docs/02-architecture.md"
-line = 1417
-end = 1656
+line = 1608
+end = 1847
 title = "メインループ (擬似コード)"
 
 [[section]]
 id = "02 §9.3"
 file = "docs/02-architecture.md"
-line = 1657
-end = 1973
+line = 1848
+end = 2164
 title = "ジョブとキャンセル"
 
 [[section]]
 id = "02 §9.4"
 file = "docs/02-architecture.md"
-line = 1974
-end = 1980
+line = 2165
+end = 2171
 title = "async 境界"
 
 [[section]]
 id = "02 §9.5"
 file = "docs/02-architecture.md"
-line = 1981
-end = 1997
+line = 2172
+end = 2188
 title = "起動シーケンス (NFR-101 対応)"
 
 [[section]]
 id = "02 §9.6"
 file = "docs/02-architecture.md"
-line = 1998
-end = 2023
+line = 2189
+end = 2214
 title = "終了・シグナル"
 
 [[section]]
 id = "02 §10"
 file = "docs/02-architecture.md"
-line = 2024
-end = 2233
+line = 2215
+end = 2424
 title = "拡張点 (Extension Points) とプラグイン方針"
 
 [[section]]
 id = "02 §10.1"
 file = "docs/02-architecture.md"
-line = 2026
-end = 2134
+line = 2217
+end = 2325
 title = "MVP 時点で用意する拡張点 (内部 API)"
 
 [[section]]
 id = "02 §10.2"
 file = "docs/02-architecture.md"
-line = 2135
-end = 2193
+line = 2326
+end = 2384
 title = "AI 連携のアーキテクチャ上の位置づけ ([ADR-0013](10-decisions.md#adr-0013-ai-連携の基本方針))"
 
 [[section]]
 id = "02 §10.2.1"
 file = "docs/02-architecture.md"
-line = 2163
-end = 2193
+line = 2354
+end = 2384
 title = "Proposal モデル (正本)"
 
 [[section]]
 id = "02 §10.3"
 file = "docs/02-architecture.md"
-line = 2194
-end = 2199
+line = 2385
+end = 2390
 title = "外部プラグイン機構 ([ADR-0014](10-decisions.md#adr-0014-拡張プラグイン機構の方針))"
 
 [[section]]
 id = "02 §10.4"
 file = "docs/02-architecture.md"
-line = 2200
-end = 2217
+line = 2391
+end = 2408
 title = "権限モデル (AI・プラグイン共通、骨子)"
 
 [[section]]
 id = "02 §10.5"
 file = "docs/02-architecture.md"
-line = 2218
-end = 2233
+line = 2409
+end = 2424
 title = "駆動 API (Stage D)"
 
 [[section]]
 id = "02 §11"
 file = "docs/02-architecture.md"
-line = 2234
-end = 2343
+line = 2425
+end = 2534
 title = "エラー処理・パニック・ログ"
 
 [[section]]
 id = "02 §11.1"
 file = "docs/02-architecture.md"
-line = 2236
-end = 2246
+line = 2427
+end = 2437
 title = "エラー処理方針 ([ADR-0012](10-decisions.md#adr-0012-エラー処理とログ))"
 
 [[section]]
 id = "02 §11.2"
 file = "docs/02-architecture.md"
-line = 2247
-end = 2333
+line = 2438
+end = 2524
 title = "パニック時の扱い (NFR-302)"
 
 [[section]]
 id = "02 §11.2.1"
 file = "docs/02-architecture.md"
-line = 2255
-end = 2328
+line = 2446
+end = 2519
 title = "緊急退避の方式 (正本、ADR-0023)"
 
 [[section]]
 id = "02 §11.2.2"
 file = "docs/02-architecture.md"
-line = 2329
-end = 2333
+line = 2520
+end = 2524
 title = "メモリ不足とスタックオーバーフロー"
 
 [[section]]
 id = "02 §11.3"
 file = "docs/02-architecture.md"
-line = 2334
-end = 2343
+line = 2525
+end = 2534
 title = "ログ"
 
 [[section]]
 id = "02 §12"
 file = "docs/02-architecture.md"
-line = 2344
-end = 2390
+line = 2535
+end = 2581
 title = "後続文書との責務境界"
 
 [[section]]
 id = "02 §12.1"
 file = "docs/02-architecture.md"
-line = 2346
-end = 2359
+line = 2537
+end = 2550
 title = "文書と crate の対応"
 
 [[section]]
 id = "02 §12.2"
 file = "docs/02-architecture.md"
-line = 2360
-end = 2386
+line = 2551
+end = 2577
 title = "境界をまたぐ型の所有者"
 
 [[section]]
 id = "02 §12.3"
 file = "docs/02-architecture.md"
-line = 2387
-end = 2390
+line = 2578
+end = 2581
 title = "正本マップ (本書が正本の概念)"
 
 [[section]]
 id = "02 §13"
 file = "docs/02-architecture.md"
-line = 2391
-end = 2494
+line = 2582
+end = 2685
 title = "主要クレート選定"
 
 [[section]]
 id = "02 §13.0"
 file = "docs/02-architecture.md"
-line = 2395
-end = 2398
+line = 2586
+end = 2589
 title = "依存追加の評価基準"
 
 [[section]]
 id = "02 §13.1"
 file = "docs/02-architecture.md"
-line = 2399
-end = 2405
+line = 2590
+end = 2596
 title = "テキストバッファ"
 
 [[section]]
 id = "02 §13.2"
 file = "docs/02-architecture.md"
-line = 2406
-end = 2414
+line = 2597
+end = 2605
 title = "端末 / TUI"
 
 [[section]]
 id = "02 §13.3"
 file = "docs/02-architecture.md"
-line = 2415
-end = 2422
+line = 2606
+end = 2613
 title = "Unicode"
 
 [[section]]
 id = "02 §13.4"
 file = "docs/02-architecture.md"
-line = 2423
-end = 2451
+line = 2614
+end = 2642
 title = "文字コード"
 
 [[section]]
 id = "02 §13.5"
 file = "docs/02-architecture.md"
-line = 2452
-end = 2461
+line = 2643
+end = 2652
 title = "検索"
 
 [[section]]
 id = "02 §13.6"
 file = "docs/02-architecture.md"
-line = 2462
-end = 2470
+line = 2653
+end = 2661
 title = "並行処理"
 
 [[section]]
 id = "02 §13.7"
 file = "docs/02-architecture.md"
-line = 2471
-end = 2494
+line = 2662
+end = 2685
 title = "その他"
 
 [[section]]
 id = "02 §14"
 file = "docs/02-architecture.md"
-line = 2495
-end = 2530
+line = 2686
+end = 2721
 title = "性能設計の要点"
 
 [[section]]
 id = "02 §14.1"
 file = "docs/02-architecture.md"
-line = 2510
-end = 2530
+line = 2701
+end = 2721
 title = "メモリと安定性の規則"
 
 [[section]]
 id = "02 §15"
 file = "docs/02-architecture.md"
-line = 2531
-end = 2547
+line = 2722
+end = 2738
 title = "セキュリティ境界"
 
 [[section]]
 id = "02 §16"
 file = "docs/02-architecture.md"
-line = 2548
-end = 2567
+line = 2739
+end = 2758
 title = "frontend 境界チェックリスト"
 
 [[section]]
 id = "02 §17"
 file = "docs/02-architecture.md"
-line = 2568
-end = 2632
+line = 2759
+end = 2823
 title = "AI 連携に適した開発構成"
 
 [[section]]
 id = "02 §17.1"
 file = "docs/02-architecture.md"
-line = 2572
-end = 2617
+line = 2763
+end = 2808
 title = "リポジトリ構成 (案)"
 
 [[section]]
 id = "02 §17.2"
 file = "docs/02-architecture.md"
-line = 2618
-end = 2632
+line = 2809
+end = 2823
 title = "構造上の規約"
 
 [[section]]
@@ -1805,7 +1812,7 @@ title = "正規化と BiDi"
 id = "03 §14"
 file = "docs/03-core-design.md"
 line = 2908
-end = 3112
+end = 3113
 title = "表示幅・折り返し・レイアウト"
 
 [[section]]
@@ -1854,280 +1861,280 @@ title = "Decoration の合成"
 id = "03 §14.6"
 file = "docs/03-core-design.md"
 line = 3063
-end = 3097
+end = 3098
 title = "意味的 UI モデルの生成 (core 側の要件。型の正本は 02 §8.2)"
 
 [[section]]
 id = "03 §14.7"
 file = "docs/03-core-design.md"
-line = 3098
-end = 3112
+line = 3099
+end = 3113
 title = "行番号 (FR-502、v0.5 の M34 で相対を足す)"
 
 [[section]]
 id = "03 §15"
 file = "docs/03-core-design.md"
-line = 3113
-end = 3341
+line = 3114
+end = 3342
 title = "タブとインデント"
 
 [[section]]
 id = "03 §15.1"
 file = "docs/03-core-design.md"
-line = 3115
-end = 3124
+line = 3116
+end = 3125
 title = "設定と検出"
 
 [[section]]
 id = "03 §15.2"
 file = "docs/03-core-design.md"
-line = 3125
-end = 3130
+line = 3126
+end = 3131
 title = "タブ文字の扱い"
 
 [[section]]
 id = "03 §15.3"
 file = "docs/03-core-design.md"
-line = 3131
-end = 3142
+line = 3132
+end = 3143
 title = "インデント操作 (FR-202 / 208)"
 
 [[section]]
 id = "03 §15.4"
 file = "docs/03-core-design.md"
-line = 3143
-end = 3178
+line = 3144
+end = 3179
 title = "行の複製・削除・上下移動 (FR-207、v0.2 の M9b)"
 
 [[section]]
 id = "03 §15.5"
 file = "docs/03-core-design.md"
-line = 3179
-end = 3182
+line = 3180
+end = 3183
 title = "混在ファイル"
 
 [[section]]
 id = "03 §15.6"
 file = "docs/03-core-design.md"
-line = 3183
-end = 3198
+line = 3184
+end = 3199
 title = "行コメントの切替 (FR-209、v0.5 の M33)"
 
 [[section]]
 id = "03 §15.7"
 file = "docs/03-core-design.md"
-line = 3199
-end = 3224
+line = 3200
+end = 3225
 title = "括弧・引用符の自動閉じ (FR-210、v0.5 の M34)"
 
 [[section]]
 id = "03 §15.7.1"
 file = "docs/03-core-design.md"
-line = 3214
-end = 3224
+line = 3215
+end = 3225
 title = "段 4 (`feat/eve-core-auto-pairs`) で決めた細目 (実装の PR、2026-11-25)"
 
 [[section]]
 id = "03 §15.8"
 file = "docs/03-core-design.md"
-line = 3225
-end = 3238
+line = 3226
+end = 3239
 title = "テキスト変換 (FR-214、v0.5 の M34)"
 
 [[section]]
 id = "03 §15.9"
 file = "docs/03-core-design.md"
-line = 3239
-end = 3341
+line = 3240
+end = 3342
 title = "M34 (Could の枠) の試験・実装の段・決めた点 (v0.5)"
 
 [[section]]
 id = "03 §15.9.1"
 file = "docs/03-core-design.md"
-line = 3245
-end = 3257
+line = 3246
+end = 3258
 title = "試験と計測 (09)"
 
 [[section]]
 id = "03 §15.9.2"
 file = "docs/03-core-design.md"
-line = 3258
-end = 3280
+line = 3259
+end = 3281
 title = "実装の段と各段の完了の条件 (08 §2.6 の M34)"
 
 [[section]]
 id = "03 §15.9.3"
 file = "docs/03-core-design.md"
-line = 3281
-end = 3341
+line = 3282
+end = 3342
 title = "決めた点 (M34 の仕様の PR、2026-11-24。退けた案と理由)"
 
 [[section]]
 id = "03 §16"
 file = "docs/03-core-design.md"
-line = 3342
-end = 3394
+line = 3343
+end = 3395
 title = "シンタックスハイライト基盤"
 
 [[section]]
 id = "03 §16.1"
 file = "docs/03-core-design.md"
-line = 3344
-end = 3348
+line = 3345
+end = 3349
 title = "版と本書の範囲"
 
 [[section]]
 id = "03 §16.2"
 file = "docs/03-core-design.md"
-line = 3349
-end = 3358
+line = 3350
+end = 3359
 title = "言語判定"
 
 [[section]]
 id = "03 §16.3"
 file = "docs/03-core-design.md"
-line = 3359
-end = 3382
+line = 3360
+end = 3383
 title = "SyntaxProvider trait"
 
 [[section]]
 id = "03 §16.4"
 file = "docs/03-core-design.md"
-line = 3383
-end = 3387
+line = 3384
+end = 3388
 title = "ハイライトの Decoration 化"
 
 [[section]]
 id = "03 §16.5"
 file = "docs/03-core-design.md"
-line = 3388
-end = 3394
+line = 3389
+end = 3395
 title = "括弧対応 (FR-308) の二段構え"
 
 [[section]]
 id = "03 §17"
 file = "docs/03-core-design.md"
-line = 3395
-end = 3440
+line = 3396
+end = 3441
 title = "Revision とジョブ結果の採否規則"
 
 [[section]]
 id = "03 §17.1"
 file = "docs/03-core-design.md"
-line = 3399
-end = 3407
+line = 3400
+end = 3408
 title = "Revision"
 
 [[section]]
 id = "03 §17.2"
 file = "docs/03-core-design.md"
-line = 3408
-end = 3429
+line = 3409
+end = 3430
 title = "ジョブ種別ごとの採否"
 
 [[section]]
 id = "03 §17.3"
 file = "docs/03-core-design.md"
-line = 3430
-end = 3440
+line = 3431
+end = 3441
 title = "ジョブの投入規律"
 
 [[section]]
 id = "03 §18"
 file = "docs/03-core-design.md"
-line = 3441
-end = 3480
+line = 3442
+end = 3481
 title = "AI 差分適用 (Proposal) との接合"
 
 [[section]]
 id = "03 §18.1"
 file = "docs/03-core-design.md"
-line = 3445
-end = 3462
+line = 3446
+end = 3463
 title = "core が提供する演算 (06 X3 / X5 / X9 への回答)"
 
 [[section]]
 id = "03 §18.2"
 file = "docs/03-core-design.md"
-line = 3463
-end = 3468
+line = 3464
+end = 3469
 title = "差分表示の素材"
 
 [[section]]
 id = "03 §18.3"
 file = "docs/03-core-design.md"
-line = 3469
-end = 3480
+line = 3470
+end = 3481
 title = "相性の確認 (設計視点)"
 
 [[section]]
 id = "03 §19"
 file = "docs/03-core-design.md"
-line = 3481
-end = 3559
+line = 3482
+end = 3560
 title = "型スケッチのまとめ"
 
 [[section]]
 id = "03 §20"
 file = "docs/03-core-design.md"
-line = 3560
-end = 3594
+line = 3561
+end = 3595
 title = "不変条件一覧"
 
 [[section]]
 id = "03 §21"
 file = "docs/03-core-design.md"
-line = 3595
-end = 3618
+line = 3596
+end = 3619
 title = "性能目標との対応"
 
 [[section]]
 id = "03 §22"
 file = "docs/03-core-design.md"
-line = 3619
-end = 3696
+line = 3620
+end = 3697
 title = "テスト観点"
 
 [[section]]
 id = "03 §22.1"
 file = "docs/03-core-design.md"
-line = 3623
-end = 3651
+line = 3624
+end = 3652
 title = "プロパティテスト (proptest)"
 
 [[section]]
 id = "03 §22.2"
 file = "docs/03-core-design.md"
-line = 3652
-end = 3656
+line = 3653
+end = 3657
 title = "fuzz (cargo-fuzz, NFR-305)"
 
 [[section]]
 id = "03 §22.3"
 file = "docs/03-core-design.md"
-line = 3657
-end = 3685
+line = 3658
+end = 3686
 title = "ヘッドレス統合テスト (eve-testkit)"
 
 [[section]]
 id = "03 §22.4"
 file = "docs/03-core-design.md"
-line = 3686
-end = 3690
+line = 3687
+end = 3691
 title = "ベンチマーク (criterion、09 で CI 化)"
 
 [[section]]
 id = "03 §22.5"
 file = "docs/03-core-design.md"
-line = 3691
-end = 3696
+line = 3692
+end = 3697
 title = "スナップショットテスト"
 
 [[section]]
 id = "03 §23"
 file = "docs/03-core-design.md"
-line = 3697
-end = 3738
+line = 3698
+end = 3739
 title = "未決事項"
 
 [[section]]
@@ -2169,7 +2176,7 @@ title = "本書で導入する用語"
 id = "04 §3"
 file = "docs/04-tui-design.md"
 line = 106
-end = 357
+end = 365
 title = "画面レイアウト"
 
 [[section]]
@@ -2197,574 +2204,574 @@ title = "状態別モック"
 id = "04 §3.4"
 file = "docs/04-tui-design.md"
 line = 212
-end = 266
+end = 273
 title = "将来の拡張領域 (v0.5 以降) のモック"
 
 [[section]]
 id = "04 §3.5"
 file = "docs/04-tui-design.md"
-line = 267
-end = 280
+line = 274
+end = 287
 title = "レイアウト規則・縮退"
 
 [[section]]
 id = "04 §3.6"
 file = "docs/04-tui-design.md"
-line = 281
-end = 301
+line = 288
+end = 309
 title = "レイアウト責任の分担と 2 パス描画"
 
 [[section]]
 id = "04 §3.7"
 file = "docs/04-tui-design.md"
-line = 302
-end = 357
+line = 310
+end = 365
 title = "装飾記号・枠線の ASCII 縮退"
 
 [[section]]
 id = "04 §4"
 file = "docs/04-tui-design.md"
-line = 358
-end = 513
+line = 366
+end = 521
 title = "描画パイプライン"
 
 [[section]]
 id = "04 §4.1"
 file = "docs/04-tui-design.md"
-line = 360
-end = 382
+line = 368
+end = 390
 title = "全体フロー"
 
 [[section]]
 id = "04 §4.2"
 file = "docs/04-tui-design.md"
-line = 383
-end = 395
+line = 391
+end = 403
 title = "Frame → Buffer 変換の規則"
 
 [[section]]
 id = "04 §4.3"
 file = "docs/04-tui-design.md"
-line = 396
-end = 410
+line = 404
+end = 418
 title = "差分とダーティ領域"
 
 [[section]]
 id = "04 §4.4"
 file = "docs/04-tui-design.md"
-line = 411
-end = 425
+line = 419
+end = 433
 title = "フレームレート制御"
 
 [[section]]
 id = "04 §4.5"
 file = "docs/04-tui-design.md"
-line = 426
-end = 433
+line = 434
+end = 441
 title = "同期出力 (Synchronized Update, DEC mode 2026)"
 
 [[section]]
 id = "04 §4.6"
 file = "docs/04-tui-design.md"
-line = 434
-end = 453
+line = 442
+end = 461
 title = "カーソル出力の順序"
 
 [[section]]
 id = "04 §4.7"
 file = "docs/04-tui-design.md"
-line = 454
-end = 472
+line = 462
+end = 480
 title = "表示幅の不一致対策"
 
 [[section]]
 id = "04 §4.8"
 file = "docs/04-tui-design.md"
-line = 473
-end = 485
+line = 481
+end = 493
 title = "ratatui / crossterm の使い方と限界"
 
 [[section]]
 id = "04 §4.9"
 file = "docs/04-tui-design.md"
-line = 486
-end = 495
+line = 494
+end = 503
 title = "出力の安全性 (端末インジェクション対策・出力側)"
 
 [[section]]
 id = "04 §4.10"
 file = "docs/04-tui-design.md"
-line = 496
-end = 513
+line = 504
+end = 521
 title = "性能予算 (NFR-103: 入力受信〜出力完了 p50 2 ms / p99 8 ms / p99.9 16 ms)"
 
 [[section]]
 id = "04 §5"
 file = "docs/04-tui-design.md"
-line = 514
-end = 572
+line = 522
+end = 580
 title = "端末能力の判定"
 
 [[section]]
 id = "04 §5.1"
 file = "docs/04-tui-design.md"
-line = 516
-end = 525
+line = 524
+end = 533
 title = "方針"
 
 [[section]]
 id = "04 §5.2"
 file = "docs/04-tui-design.md"
-line = 526
-end = 566
+line = 534
+end = 574
 title = "判定表"
 
 [[section]]
 id = "04 §5.3"
 file = "docs/04-tui-design.md"
-line = 567
-end = 572
+line = 575
+end = 580
 title = "問い合わせ応答の解析問題"
 
 [[section]]
 id = "04 §6"
 file = "docs/04-tui-design.md"
-line = 573
-end = 775
+line = 581
+end = 784
 title = "入力処理"
 
 [[section]]
 id = "04 §6.1"
 file = "docs/04-tui-design.md"
-line = 575
-end = 598
+line = 583
+end = 606
 title = "パイプライン"
 
 [[section]]
 id = "04 §6.2"
 file = "docs/04-tui-design.md"
-line = 599
-end = 641
+line = 607
+end = 649
 title = "正規化規則"
 
 [[section]]
 id = "04 §6.3"
 file = "docs/04-tui-design.md"
-line = 642
-end = 657
+line = 650
+end = 665
 title = "キーボードプロトコル"
 
 [[section]]
 id = "04 §6.4"
 file = "docs/04-tui-design.md"
-line = 658
-end = 682
+line = 666
+end = 690
 title = "端末ごとの差異 (TUI 挙動に影響するもの)"
 
 [[section]]
 id = "04 §6.5"
 file = "docs/04-tui-design.md"
-line = 683
-end = 692
+line = 691
+end = 700
 title = "修飾キー"
 
 [[section]]
 id = "04 §6.6"
 file = "docs/04-tui-design.md"
-line = 693
-end = 726
+line = 701
+end = 734
 title = "ペースト (ブラケットペースト)"
 
 [[section]]
 id = "04 §6.7"
 file = "docs/04-tui-design.md"
-line = 727
-end = 753
+line = 735
+end = 761
 title = "IME・日本語入力"
 
 [[section]]
 id = "04 §6.8"
 file = "docs/04-tui-design.md"
-line = 754
-end = 768
+line = 762
+end = 777
 title = "マウス"
 
 [[section]]
 id = "04 §6.9"
 file = "docs/04-tui-design.md"
-line = 769
-end = 775
+line = 778
+end = 784
 title = "フォーカスイベント・その他の入力"
 
 [[section]]
 id = "04 §7"
 file = "docs/04-tui-design.md"
-line = 776
-end = 1000
+line = 785
+end = 1009
 title = "キーマップ設計"
 
 [[section]]
 id = "04 §7.1"
 file = "docs/04-tui-design.md"
-line = 778
-end = 788
+line = 787
+end = 797
 title = "方針"
 
 [[section]]
 id = "04 §7.2"
 file = "docs/04-tui-design.md"
-line = 789
-end = 893
+line = 798
+end = 902
 title = "既定キーの設計 (v0.1〜v0.4)"
 
 [[section]]
 id = "04 §7.3"
 file = "docs/04-tui-design.md"
-line = 894
-end = 933
+line = 903
+end = 942
 title = "区別困難キーと代替規則"
 
 [[section]]
 id = "04 §7.4"
 file = "docs/04-tui-design.md"
-line = 934
-end = 948
+line = 943
+end = 957
 title = "チョード (キーシーケンス)"
 
 [[section]]
 id = "04 §7.5"
 file = "docs/04-tui-design.md"
-line = 949
-end = 967
+line = 958
+end = 976
 title = "衝突解決"
 
 [[section]]
 id = "04 §7.6"
 file = "docs/04-tui-design.md"
-line = 968
-end = 980
+line = 977
+end = 989
 title = "将来のモーダル (Vim 風) 対応のための前提"
 
 [[section]]
 id = "04 §7.7"
 file = "docs/04-tui-design.md"
-line = 981
-end = 986
+line = 990
+end = 995
 title = "カスタマイズ (07 との分担)"
 
 [[section]]
 id = "04 §7.8"
 file = "docs/04-tui-design.md"
-line = 987
-end = 1000
+line = 996
+end = 1009
 title = "キー表記 (表示用)"
 
 [[section]]
 id = "04 §8"
 file = "docs/04-tui-design.md"
-line = 1001
-end = 1375
+line = 1010
+end = 1389
 title = "UI 部品"
 
 [[section]]
 id = "04 §8.1"
 file = "docs/04-tui-design.md"
-line = 1005
-end = 1021
+line = 1014
+end = 1030
 title = "コマンドパレット (FR-602)"
 
 [[section]]
 id = "04 §8.2"
 file = "docs/04-tui-design.md"
-line = 1022
-end = 1028
+line = 1031
+end = 1037
 title = "入力プロンプト"
 
 [[section]]
 id = "04 §8.3"
 file = "docs/04-tui-design.md"
-line = 1029
-end = 1080
+line = 1038
+end = 1091
 title = "確認ダイアログ"
 
 [[section]]
 id = "04 §8.3.1"
 file = "docs/04-tui-design.md"
-line = 1040
-end = 1080
+line = 1049
+end = 1091
 title = "非同期に開いた確認の待ち (v0.6 の M36、Issue #626)"
 
 [[section]]
 id = "04 §8.4"
 file = "docs/04-tui-design.md"
-line = 1081
-end = 1095
+line = 1092
+end = 1106
 title = "検索・置換バー (FR-401〜404。置換バーは v0.2)"
 
 [[section]]
 id = "04 §8.5"
 file = "docs/04-tui-design.md"
-line = 1096
-end = 1112
+line = 1107
+end = 1123
 title = "バッファ一覧 (FR-103、v0.2)"
 
 [[section]]
 id = "04 §8.6"
 file = "docs/04-tui-design.md"
-line = 1113
-end = 1126
+line = 1124
+end = 1137
 title = "ヘルプ (FR-514、ヘルプ画面は v0.2)"
 
 [[section]]
 id = "04 §8.7"
 file = "docs/04-tui-design.md"
-line = 1127
-end = 1152
+line = 1138
+end = 1165
 title = "ステータスバー (FR-503)"
 
 [[section]]
 id = "04 §8.8"
 file = "docs/04-tui-design.md"
-line = 1153
-end = 1162
+line = 1166
+end = 1176
 title = "ヒントバー (FR-504)"
 
 [[section]]
 id = "04 §8.9"
 file = "docs/04-tui-design.md"
-line = 1163
-end = 1178
+line = 1177
+end = 1192
 title = "メッセージ行とエラー表示 (FR-505, NFR-602)"
 
 [[section]]
 id = "04 §8.10"
 file = "docs/04-tui-design.md"
-line = 1179
-end = 1192
+line = 1193
+end = 1206
 title = "AI 関連の表示 (v1.L、最小要件。モデルの正本は 06 §13.1)"
 
 [[section]]
 id = "04 §8.11"
 file = "docs/04-tui-design.md"
-line = 1193
-end = 1206
+line = 1207
+end = 1220
 title = "ファインダ (FR-125、v0.5 の M31)"
 
 [[section]]
 id = "04 §8.12"
 file = "docs/04-tui-design.md"
-line = 1207
-end = 1218
+line = 1221
+end = 1232
 title = "横断検索の結果 (FR-405、v0.5 の M31)"
 
 [[section]]
 id = "04 §8.13"
 file = "docs/04-tui-design.md"
-line = 1219
-end = 1245
+line = 1233
+end = 1259
 title = "ワークスペースの文言の案 (v0.5 の M31)"
 
 [[section]]
 id = "04 §8.14"
 file = "docs/04-tui-design.md"
-line = 1246
-end = 1268
+line = 1260
+end = 1282
 title = "複数カーソル・対応括弧の文言の案 (v0.5 の M32)"
 
 [[section]]
 id = "04 §8.15"
 file = "docs/04-tui-design.md"
-line = 1269
-end = 1330
+line = 1283
+end = 1344
 title = "設定・言語・行コメント・ワークスペース設定・監視の文言の案 (v0.5 の M33)"
 
 [[section]]
 id = "04 §8.16"
 file = "docs/04-tui-design.md"
-line = 1331
-end = 1375
+line = 1345
+end = 1389
 title = "編集の拡張 (Could) の文言の案 (v0.5 の M34)"
 
 [[section]]
 id = "04 §9"
 file = "docs/04-tui-design.md"
-line = 1376
-end = 1399
+line = 1390
+end = 1414
 title = "カーソル・選択の表示"
 
 [[section]]
 id = "04 §10"
 file = "docs/04-tui-design.md"
-line = 1400
-end = 1415
+line = 1415
+end = 1430
 title = "折り返しと横スクロール"
 
 [[section]]
 id = "04 §11"
 file = "docs/04-tui-design.md"
-line = 1416
-end = 1432
+line = 1431
+end = 1447
 title = "タブ・ペイン・分割 (版分け)"
 
 [[section]]
 id = "04 §12"
 file = "docs/04-tui-design.md"
-line = 1433
-end = 1480
+line = 1448
+end = 1495
 title = "テーマ・配色"
 
 [[section]]
 id = "04 §12.1"
 file = "docs/04-tui-design.md"
-line = 1435
-end = 1445
+line = 1450
+end = 1460
 title = "方針"
 
 [[section]]
 id = "04 §12.2"
 file = "docs/04-tui-design.md"
-line = 1446
-end = 1449
+line = 1461
+end = 1464
 title = "色深度の判定"
 
 [[section]]
 id = "04 §12.3"
 file = "docs/04-tui-design.md"
-line = 1450
-end = 1464
+line = 1465
+end = 1479
 title = "縮退アルゴリズム"
 
 [[section]]
 id = "04 §12.4"
 file = "docs/04-tui-design.md"
-line = 1465
-end = 1472
+line = 1480
+end = 1487
 title = "NO_COLOR と無色モード"
 
 [[section]]
 id = "04 §12.5"
 file = "docs/04-tui-design.md"
-line = 1473
-end = 1480
+line = 1488
+end = 1495
 title = "高コントラスト"
 
 [[section]]
 id = "04 §13"
 file = "docs/04-tui-design.md"
-line = 1481
-end = 1496
+line = 1496
+end = 1511
 title = "アクセシビリティ"
 
 [[section]]
 id = "04 §14"
 file = "docs/04-tui-design.md"
-line = 1497
-end = 1584
+line = 1512
+end = 1599
 title = "端末状態の管理 (初期化・復元・リサイズ・シグナル・パニック)"
 
 [[section]]
 id = "04 §14.1"
 file = "docs/04-tui-design.md"
-line = 1499
-end = 1521
+line = 1514
+end = 1536
 title = "初期化手順 (02 §9.5 の 4. を具体化)"
 
 [[section]]
 id = "04 §14.2"
 file = "docs/04-tui-design.md"
-line = 1522
-end = 1534
+line = 1537
+end = 1549
 title = "復元が走る経路"
 
 [[section]]
 id = "04 §14.3"
 file = "docs/04-tui-design.md"
-line = 1535
-end = 1554
+line = 1550
+end = 1569
 title = "復元手順 (順序が重要)"
 
 [[section]]
 id = "04 §14.4"
 file = "docs/04-tui-design.md"
-line = 1555
-end = 1568
+line = 1570
+end = 1583
 title = "パニック時の画面出力"
 
 [[section]]
 id = "04 §14.5"
 file = "docs/04-tui-design.md"
-line = 1569
-end = 1584
+line = 1584
+end = 1599
 title = "リサイズ・サスペンド・その他のシグナル"
 
 [[section]]
 id = "04 §15"
 file = "docs/04-tui-design.md"
-line = 1585
-end = 2414
+line = 1600
+end = 2429
 title = "日本語環境での考慮事項 (まとめ)"
 
 [[section]]
 id = "04 §15.1"
 file = "docs/04-tui-design.md"
-line = 1602
-end = 1675
+line = 1617
+end = 1690
 title = "v0.1 の画面文言 (ja)"
 
 [[section]]
 id = "04 §15.2"
 file = "docs/04-tui-design.md"
-line = 1676
-end = 2414
+line = 1691
+end = 2429
 title = "保存・読込・退避・パニックの文言目録"
 
 [[section]]
 id = "04 §16"
 file = "docs/04-tui-design.md"
-line = 2415
-end = 2453
+line = 2430
+end = 2468
 title = "共通化する部分 / しない部分"
 
 [[section]]
 id = "04 §17"
 file = "docs/04-tui-design.md"
-line = 2454
-end = 2497
+line = 2469
+end = 2512
 title = "版ごとの範囲"
 
 [[section]]
 id = "04 §17.1"
 file = "docs/04-tui-design.md"
-line = 2458
-end = 2483
+line = 2473
+end = 2498
 title = "v0.1 で実装する (最小核)"
 
 [[section]]
 id = "04 §17.2"
 file = "docs/04-tui-design.md"
-line = 2484
-end = 2487
+line = 2499
+end = 2502
 title = "v0.2 (日常の不足を埋める)"
 
 [[section]]
 id = "04 §17.3"
 file = "docs/04-tui-design.md"
-line = 2488
-end = 2491
+line = 2503
+end = 2506
 title = "v0.4"
 
 [[section]]
 id = "04 §17.4"
 file = "docs/04-tui-design.md"
-line = 2492
-end = 2497
+line = 2507
+end = 2512
 title = "v0.5 以降"
 
 [[section]]
 id = "04 §18"
 file = "docs/04-tui-design.md"
-line = 2498
-end = 2514
+line = 2513
+end = 2529
 title = "未決事項"
 
 [[section]]
@@ -4332,567 +4339,567 @@ title = "再読込 (ホットリロード)"
 id = "07 §7"
 file = "docs/07-config-extensibility.md"
 line = 655
-end = 816
+end = 817
 title = "キーマップ"
 
 [[section]]
 id = "07 §7.1"
 file = "docs/07-config-extensibility.md"
 line = 659
-end = 716
+end = 717
 title = "書式"
 
 [[section]]
 id = "07 §7.2"
 file = "docs/07-config-extensibility.md"
-line = 717
-end = 731
+line = 718
+end = 732
 title = "キー名"
 
 [[section]]
 id = "07 §7.3"
 file = "docs/07-config-extensibility.md"
-line = 732
-end = 778
+line = 733
+end = 779
 title = "`when` 句 ([02 §6.4](02-architecture.md#64-when-コンテキスト))"
 
 [[section]]
 id = "07 §7.4"
 file = "docs/07-config-extensibility.md"
-line = 779
-end = 794
+line = 780
+end = 795
 title = "層と優先順位 (書式上の宣言。意味論は 02 §7.2 K4 / K5)"
 
 [[section]]
 id = "07 §7.5"
 file = "docs/07-config-extensibility.md"
-line = 795
-end = 800
+line = 796
+end = 801
 title = "キーマップのプリセットと切替"
 
 [[section]]
 id = "07 §7.6"
 file = "docs/07-config-extensibility.md"
-line = 801
-end = 810
+line = 802
+end = 811
 title = "衝突検出 (FR-608)"
 
 [[section]]
 id = "07 §7.7"
 file = "docs/07-config-extensibility.md"
-line = 811
-end = 816
+line = 812
+end = 817
 title = "ヘルプとの連携"
 
 [[section]]
 id = "07 §8"
 file = "docs/07-config-extensibility.md"
-line = 817
-end = 1166
+line = 818
+end = 1167
 title = "テーマ"
 
 [[section]]
 id = "07 §8.1"
 file = "docs/07-config-extensibility.md"
-line = 819
-end = 826
+line = 820
+end = 827
 title = "方針"
 
 [[section]]
 id = "07 §8.2"
 file = "docs/07-config-extensibility.md"
-line = 827
-end = 961
+line = 828
+end = 962
 title = "書式"
 
 [[section]]
 id = "07 §8.3"
 file = "docs/07-config-extensibility.md"
-line = 962
-end = 969
+line = 963
+end = 970
 title = "解決手順"
 
 [[section]]
 id = "07 §8.4"
 file = "docs/07-config-extensibility.md"
-line = 970
-end = 981
+line = 971
+end = 982
 title = "ユーザーによる部分上書き"
 
 [[section]]
 id = "07 §8.5"
 file = "docs/07-config-extensibility.md"
-line = 982
-end = 985
+line = 983
+end = 986
 title = "シンタックススコープの命名"
 
 [[section]]
 id = "07 §8.6"
 file = "docs/07-config-extensibility.md"
-line = 986
-end = 1037
+line = 987
+end = 1038
 title = "テーマを使う側の突合と実装の分け方 (M9c、2026-10-30。案)"
 
 [[section]]
 id = "07 §8.7"
 file = "docs/07-config-extensibility.md"
-line = 1038
-end = 1140
+line = 1039
+end = 1141
 title = "高コントラストテーマ (v0.4 の M26。NFR-604)"
 
 [[section]]
 id = "07 §8.7.1"
 file = "docs/07-config-extensibility.md"
-line = 1067
-end = 1103
+line = 1068
+end = 1104
 title = "high-contrast-dark のロール表"
 
 [[section]]
 id = "07 §8.7.2"
 file = "docs/07-config-extensibility.md"
-line = 1104
-end = 1140
+line = 1105
+end = 1141
 title = "high-contrast-light のロール表"
 
 [[section]]
 id = "07 §8.8"
 file = "docs/07-config-extensibility.md"
-line = 1141
-end = 1166
+line = 1142
+end = 1167
 title = "v0.5 で足すロール (M30 の仕様の PR、2026-11-21。`ui.pane.*` は M30 の段 2b で、`ui.tab_line*` は M32 の段 1 で §8.2 / §8.7 へ移した。`ui.bracket_match` は M32 の仕様の PR、2026-11-22 で足し、M32 の段 4 で §8.2 / §8.7 へ移した)"
 
 [[section]]
 id = "07 §9"
 file = "docs/07-config-extensibility.md"
-line = 1167
-end = 1331
+line = 1168
+end = 1332
 title = "言語設定"
 
 [[section]]
 id = "07 §9.1"
 file = "docs/07-config-extensibility.md"
-line = 1169
-end = 1202
+line = 1170
+end = 1203
 title = "言語定義の書式"
 
 [[section]]
 id = "07 §9.2"
 file = "docs/07-config-extensibility.md"
-line = 1203
-end = 1213
+line = 1204
+end = 1214
 title = "言語判定の順序"
 
 [[section]]
 id = "07 §9.3"
 file = "docs/07-config-extensibility.md"
-line = 1214
-end = 1234
+line = 1215
+end = 1235
 title = "初期対応言語 (FR-802 の確定)"
 
 [[section]]
 id = "07 §9.4"
 file = "docs/07-config-extensibility.md"
-line = 1235
-end = 1249
+line = 1236
+end = 1250
 title = "言語サーバ定義 (書式。意味・プロトコルは eve-lsp)"
 
 [[section]]
 id = "07 §9.5"
 file = "docs/07-config-extensibility.md"
-line = 1250
-end = 1262
+line = 1251
+end = 1263
 title = "フォーマッタ定義"
 
 [[section]]
 id = "07 §9.6"
 file = "docs/07-config-extensibility.md"
-line = 1263
-end = 1331
+line = 1264
+end = 1332
 title = "言語定義の仕組み (v0.5 の M33。FR-704)"
 
 [[section]]
 id = "07 §9.6.1"
 file = "docs/07-config-extensibility.md"
-line = 1296
-end = 1331
+line = 1297
+end = 1332
 title = "組込みの言語定義の表 (v0.5 の M33。LANG-1 の正本)"
 
 [[section]]
 id = "07 §10"
 file = "docs/07-config-extensibility.md"
-line = 1332
-end = 1394
+line = 1333
+end = 1395
 title = "EditorConfig 対応"
 
 [[section]]
 id = "07 §10.1"
 file = "docs/07-config-extensibility.md"
-line = 1334
-end = 1352
+line = 1335
+end = 1353
 title = "対応範囲 (FR-705、v0.5)"
 
 [[section]]
 id = "07 §10.2"
 file = "docs/07-config-extensibility.md"
-line = 1353
-end = 1356
+line = 1354
+end = 1357
 title = "優先順位"
 
 [[section]]
 id = "07 §10.3"
 file = "docs/07-config-extensibility.md"
-line = 1357
-end = 1394
+line = 1358
+end = 1395
 title = "実装方針"
 
 [[section]]
 id = "07 §11"
 file = "docs/07-config-extensibility.md"
-line = 1395
-end = 1670
+line = 1396
+end = 1671
 title = "コマンド体系"
 
 [[section]]
 id = "07 §11.1"
 file = "docs/07-config-extensibility.md"
-line = 1397
-end = 1432
+line = 1398
+end = 1433
 title = "ID の命名規約 ([02 §6.2](02-architecture.md#62-命名規約-案) の具体化)"
 
 [[section]]
 id = "07 §11.2"
 file = "docs/07-config-extensibility.md"
-line = 1433
-end = 1448
+line = 1434
+end = 1449
 title = "引数 (`ArgSchema`)"
 
 [[section]]
 id = "07 §11.3"
 file = "docs/07-config-extensibility.md"
-line = 1449
-end = 1452
+line = 1450
+end = 1453
 title = "CommandSpec の公開面 (`eve-core`、[02 §6.1](02-architecture.md#61-基本方針-adr-0007))"
 
 [[section]]
 id = "07 §11.4"
 file = "docs/07-config-extensibility.md"
-line = 1453
-end = 1461
+line = 1454
+end = 1462
 title = "コマンドパレット (FR-602) の登録と表示"
 
 [[section]]
 id = "07 §11.5"
 file = "docs/07-config-extensibility.md"
-line = 1462
-end = 1472
+line = 1463
+end = 1473
 title = "ヘルプの自動生成 (FR-514)"
 
 [[section]]
 id = "07 §11.6"
 file = "docs/07-config-extensibility.md"
-line = 1473
-end = 1670
+line = 1474
+end = 1671
 title = "v0.1 CommandId カタログ (付録)"
 
 [[section]]
 id = "07 §12"
 file = "docs/07-config-extensibility.md"
-line = 1671
-end = 1967
+line = 1672
+end = 1968
 title = "ワークスペースと信頼モデル"
 
 [[section]]
 id = "07 §12.1"
 file = "docs/07-config-extensibility.md"
-line = 1675
-end = 1701
+line = 1676
+end = 1702
 title = "ワークスペースの概念"
 
 [[section]]
 id = "07 §12.2"
 file = "docs/07-config-extensibility.md"
-line = 1702
-end = 1709
+line = 1703
+end = 1710
 title = "信頼モデルの原則"
 
 [[section]]
 id = "07 §12.3"
 file = "docs/07-config-extensibility.md"
-line = 1710
-end = 1775
+line = 1711
+end = 1776
 title = "項目の分類"
 
 [[section]]
 id = "07 §12.4"
 file = "docs/07-config-extensibility.md"
-line = 1776
-end = 1779
+line = 1777
+end = 1780
 title = "コマンド"
 
 [[section]]
 id = "07 §12.5"
 file = "docs/07-config-extensibility.md"
-line = 1780
-end = 1793
+line = 1781
+end = 1794
 title = "v0.5 のワークスペース層の読み方 (M33。FR-705)"
 
 [[section]]
 id = "07 §12.6"
 file = "docs/07-config-extensibility.md"
-line = 1794
-end = 1967
+line = 1795
+end = 1968
 title = "M33 (設定と監視) の試験・実装の順・決めた点 (v0.5)"
 
 [[section]]
 id = "07 §12.6.1"
 file = "docs/07-config-extensibility.md"
-line = 1798
-end = 1809
+line = 1799
+end = 1810
 title = "試験と計測 (09)"
 
 [[section]]
 id = "07 §12.6.2"
 file = "docs/07-config-extensibility.md"
-line = 1810
-end = 1827
+line = 1811
+end = 1828
 title = "実装の順と各段の完了の条件 (08 §2.6 の M33)"
 
 [[section]]
 id = "07 §12.6.3"
 file = "docs/07-config-extensibility.md"
-line = 1828
-end = 1967
+line = 1829
+end = 1968
 title = "決めた点 (M33 の仕様の PR、2026-11-22。退けた案と理由)"
 
 [[section]]
 id = "07 §13"
 file = "docs/07-config-extensibility.md"
-line = 1968
-end = 2054
+line = 1969
+end = 2055
 title = "拡張機構の段階的方針"
 
 [[section]]
 id = "07 §13.1"
 file = "docs/07-config-extensibility.md"
-line = 1970
-end = 1984
+line = 1971
+end = 1985
 title = "段階的方針"
 
 [[section]]
 id = "07 §13.2"
 file = "docs/07-config-extensibility.md"
-line = 1985
-end = 2046
+line = 1986
+end = 2047
 title = "プラグインプロトコルの骨子 (v1.X で詳細化)"
 
 [[section]]
 id = "07 §13.3"
 file = "docs/07-config-extensibility.md"
-line = 2047
-end = 2054
+line = 2048
+end = 2055
 title = "プラグインの発見と配置"
 
 [[section]]
 id = "07 §14"
 file = "docs/07-config-extensibility.md"
-line = 2055
-end = 2102
+line = 2056
+end = 2103
 title = "拡張 API 設計原則"
 
 [[section]]
 id = "07 §14.1"
 file = "docs/07-config-extensibility.md"
-line = 2057
-end = 2065
+line = 2058
+end = 2066
 title = "安定性とバージョニング"
 
 [[section]]
 id = "07 §14.2"
 file = "docs/07-config-extensibility.md"
-line = 2066
-end = 2073
+line = 2067
+end = 2074
 title = "設計規律"
 
 [[section]]
 id = "07 §14.3"
 file = "docs/07-config-extensibility.md"
-line = 2074
-end = 2093
+line = 2075
+end = 2094
 title = "権限 ([02 §10.4](02-architecture.md#104-権限モデル-aiプラグイン共通骨子) の具体化)"
 
 [[section]]
 id = "07 §14.4"
 file = "docs/07-config-extensibility.md"
-line = 2094
-end = 2102
+line = 2095
+end = 2103
 title = "サンドボックス"
 
 [[section]]
 id = "07 §15"
 file = "docs/07-config-extensibility.md"
-line = 2103
-end = 2115
+line = 2104
+end = 2116
 title = "LSP / DAP / フォーマッタ / リンタ統合方針"
 
 [[section]]
 id = "07 §16"
 file = "docs/07-config-extensibility.md"
-line = 2116
-end = 2144
+line = 2117
+end = 2145
 title = "セッション復元 (FR-121, v0.5 Could)"
 
 [[section]]
 id = "07 §16.1"
 file = "docs/07-config-extensibility.md"
-line = 2118
-end = 2128
+line = 2119
+end = 2129
 title = "保存する内容"
 
 [[section]]
 id = "07 §16.2"
 file = "docs/07-config-extensibility.md"
-line = 2129
-end = 2132
+line = 2130
+end = 2133
 title = "保存場所と形式"
 
 [[section]]
 id = "07 §16.3"
 file = "docs/07-config-extensibility.md"
-line = 2133
-end = 2144
+line = 2134
+end = 2145
 title = "復元の挙動"
 
 [[section]]
 id = "07 §17"
 file = "docs/07-config-extensibility.md"
-line = 2145
-end = 2320
+line = 2146
+end = 2321
 title = "国際化 (UI 文言)"
 
 [[section]]
 id = "07 §17.1"
 file = "docs/07-config-extensibility.md"
-line = 2147
-end = 2155
+line = 2148
+end = 2156
 title = "方針 ([OQ-21](10-decisions.md#oq-21-ui-文言の国際化) の具体化)"
 
 [[section]]
 id = "07 §17.2"
 file = "docs/07-config-extensibility.md"
-line = 2156
-end = 2223
+line = 2157
+end = 2224
 title = "書式"
 
 [[section]]
 id = "07 §17.3"
 file = "docs/07-config-extensibility.md"
-line = 2224
-end = 2229
+line = 2225
+end = 2230
 title = "表示上の注意"
 
 [[section]]
 id = "07 §17.4"
 file = "docs/07-config-extensibility.md"
-line = 2230
-end = 2320
+line = 2231
+end = 2321
 title = "ユーザーの言語ファイル (v0.4 の M26)"
 
 [[section]]
 id = "07 §18"
 file = "docs/07-config-extensibility.md"
-line = 2321
-end = 2473
+line = 2322
+end = 2474
 title = "CLI 仕様"
 
 [[section]]
 id = "07 §18.1"
 file = "docs/07-config-extensibility.md"
-line = 2323
-end = 2336
+line = 2324
+end = 2337
 title = "書式"
 
 [[section]]
 id = "07 §18.2"
 file = "docs/07-config-extensibility.md"
-line = 2337
-end = 2349
+line = 2338
+end = 2350
 title = "位置引数"
 
 [[section]]
 id = "07 §18.3"
 file = "docs/07-config-extensibility.md"
-line = 2350
-end = 2397
+line = 2351
+end = 2398
 title = "オプション"
 
 [[section]]
 id = "07 §18.4"
 file = "docs/07-config-extensibility.md"
-line = 2398
-end = 2412
+line = 2399
+end = 2413
 title = "終了コード"
 
 [[section]]
 id = "07 §18.5"
 file = "docs/07-config-extensibility.md"
-line = 2413
-end = 2421
+line = 2414
+end = 2422
 title = "標準入力・標準出力"
 
 [[section]]
 id = "07 §18.6"
 file = "docs/07-config-extensibility.md"
-line = 2422
-end = 2437
+line = 2423
+end = 2438
 title = "`$EDITOR` / `$GIT_EDITOR` / `$VISUAL` として使われたとき"
 
 [[section]]
 id = "07 §18.7"
 file = "docs/07-config-extensibility.md"
-line = 2438
-end = 2441
+line = 2439
+end = 2442
 title = "シェル補完"
 
 [[section]]
 id = "07 §18.8"
 file = "docs/07-config-extensibility.md"
-line = 2442
-end = 2473
+line = 2443
+end = 2474
 title = "更新に関わる予約 (`--check-update` と前回起動した版の記録)"
 
 [[section]]
 id = "07 §19"
 file = "docs/07-config-extensibility.md"
-line = 2474
-end = 2502
+line = 2475
+end = 2503
 title = "サードパーティ拡張のライセンスと信頼"
 
 [[section]]
 id = "07 §19.1"
 file = "docs/07-config-extensibility.md"
-line = 2476
-end = 2484
+line = 2477
+end = 2485
 title = "配布物の種類と危険度"
 
 [[section]]
 id = "07 §19.2"
 file = "docs/07-config-extensibility.md"
-line = 2485
-end = 2491
+line = 2486
+end = 2492
 title = "ライセンス"
 
 [[section]]
 id = "07 §19.3"
 file = "docs/07-config-extensibility.md"
-line = 2492
-end = 2502
+line = 2493
+end = 2503
 title = "信頼の段階"
 
 [[section]]
 id = "07 §20"
 file = "docs/07-config-extensibility.md"
-line = 2503
-end = 2519
+line = 2504
+end = 2520
 title = "未決事項"
 
 [[section]]
@@ -7451,75 +7458,219 @@ line = 246
 section = "02 §4.3"
 
 [[id]]
+id = "PNL-1"
+file = "docs/02-architecture.md"
+line = 1420
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-2"
+file = "docs/02-architecture.md"
+line = 1421
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-3"
+file = "docs/02-architecture.md"
+line = 1422
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-4"
+file = "docs/02-architecture.md"
+line = 1423
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-5"
+file = "docs/02-architecture.md"
+line = 1424
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-6"
+file = "docs/02-architecture.md"
+line = 1425
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-7"
+file = "docs/02-architecture.md"
+line = 1426
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-8"
+file = "docs/02-architecture.md"
+line = 1427
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-9"
+file = "docs/02-architecture.md"
+line = 1428
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-10"
+file = "docs/02-architecture.md"
+line = 1429
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-11"
+file = "docs/02-architecture.md"
+line = 1430
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-12"
+file = "docs/02-architecture.md"
+line = 1431
+section = "02 §8.2.1"
+
+[[id]]
+id = "PNL-13"
+file = "docs/02-architecture.md"
+line = 1432
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-1"
+file = "docs/02-architecture.md"
+line = 1475
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-2"
+file = "docs/02-architecture.md"
+line = 1476
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-3"
+file = "docs/02-architecture.md"
+line = 1477
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-4"
+file = "docs/02-architecture.md"
+line = 1478
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-5"
+file = "docs/02-architecture.md"
+line = 1479
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-6"
+file = "docs/02-architecture.md"
+line = 1480
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-7"
+file = "docs/02-architecture.md"
+line = 1481
+section = "02 §8.2.1"
+
+[[id]]
+id = "CFD-8"
+file = "docs/02-architecture.md"
+line = 1482
+section = "02 §8.2.1"
+
+[[id]]
+id = "M41"
+file = "docs/02-architecture.md"
+line = 1502
+section = "02 §8.2.1"
+
+[[id]]
+id = "M42"
+file = "docs/02-architecture.md"
+line = 1503
+section = "02 §8.2.1"
+
+[[id]]
+id = "M43"
+file = "docs/02-architecture.md"
+line = 1504
+section = "02 §8.2.1"
+
+[[id]]
 id = "MR1"
 file = "docs/02-architecture.md"
-line = 2516
+line = 2707
 section = "02 §14.1"
 
 [[id]]
 id = "MR2"
 file = "docs/02-architecture.md"
-line = 2517
+line = 2708
 section = "02 §14.1"
 
 [[id]]
 id = "MR3"
 file = "docs/02-architecture.md"
-line = 2518
+line = 2709
 section = "02 §14.1"
 
 [[id]]
 id = "MR4"
 file = "docs/02-architecture.md"
-line = 2519
+line = 2710
 section = "02 §14.1"
 
 [[id]]
 id = "MR5"
 file = "docs/02-architecture.md"
-line = 2520
+line = 2711
 section = "02 §14.1"
 
 [[id]]
 id = "MR6"
 file = "docs/02-architecture.md"
-line = 2521
+line = 2712
 section = "02 §14.1"
 
 [[id]]
 id = "MR7"
 file = "docs/02-architecture.md"
-line = 2522
+line = 2713
 section = "02 §14.1"
 
 [[id]]
 id = "MR8"
 file = "docs/02-architecture.md"
-line = 2523
+line = 2714
 section = "02 §14.1"
 
 [[id]]
 id = "MR9"
 file = "docs/02-architecture.md"
-line = 2524
+line = 2715
 section = "02 §14.1"
 
 [[id]]
 id = "MR10"
 file = "docs/02-architecture.md"
-line = 2525
+line = 2716
 section = "02 §14.1"
 
 [[id]]
 id = "MR11"
 file = "docs/02-architecture.md"
-line = 2526
+line = 2717
 section = "02 §14.1"
 
 [[id]]
 id = "MR12"
 file = "docs/02-architecture.md"
-line = 2527
+line = 2718
 section = "02 §14.1"
 
 [[id]]
@@ -8359,505 +8510,505 @@ section = "03 §12.8"
 [[id]]
 id = "LNO-1"
 file = "docs/03-core-design.md"
-line = 3104
+line = 3105
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-2"
 file = "docs/03-core-design.md"
-line = 3105
+line = 3106
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-3"
 file = "docs/03-core-design.md"
-line = 3106
+line = 3107
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-4"
 file = "docs/03-core-design.md"
-line = 3107
+line = 3108
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-5"
 file = "docs/03-core-design.md"
-line = 3108
+line = 3109
 section = "03 §14.7"
 
 [[id]]
 id = "LNO-6"
 file = "docs/03-core-design.md"
-line = 3109
+line = 3110
 section = "03 §14.7"
 
 [[id]]
 id = "CMT-1"
 file = "docs/03-core-design.md"
-line = 3189
+line = 3190
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-2"
 file = "docs/03-core-design.md"
-line = 3190
+line = 3191
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-3"
 file = "docs/03-core-design.md"
-line = 3191
+line = 3192
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-4"
 file = "docs/03-core-design.md"
-line = 3192
+line = 3193
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-5"
 file = "docs/03-core-design.md"
-line = 3193
+line = 3194
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-6"
 file = "docs/03-core-design.md"
-line = 3194
+line = 3195
 section = "03 §15.6"
 
 [[id]]
 id = "CMT-7"
 file = "docs/03-core-design.md"
-line = 3195
+line = 3196
 section = "03 §15.6"
 
 [[id]]
 id = "APR-1"
 file = "docs/03-core-design.md"
-line = 3205
+line = 3206
 section = "03 §15.7"
 
 [[id]]
 id = "APR-2"
 file = "docs/03-core-design.md"
-line = 3206
+line = 3207
 section = "03 §15.7"
 
 [[id]]
 id = "APR-3"
 file = "docs/03-core-design.md"
-line = 3207
+line = 3208
 section = "03 §15.7"
 
 [[id]]
 id = "APR-4"
 file = "docs/03-core-design.md"
-line = 3208
+line = 3209
 section = "03 §15.7"
 
 [[id]]
 id = "APR-5"
 file = "docs/03-core-design.md"
-line = 3209
+line = 3210
 section = "03 §15.7"
 
 [[id]]
 id = "APR-6"
 file = "docs/03-core-design.md"
-line = 3210
+line = 3211
 section = "03 §15.7"
 
 [[id]]
 id = "APR-7"
 file = "docs/03-core-design.md"
-line = 3211
+line = 3212
 section = "03 §15.7"
 
 [[id]]
 id = "APR-8"
 file = "docs/03-core-design.md"
-line = 3212
+line = 3213
 section = "03 §15.7"
 
 [[id]]
 id = "TXT-1"
 file = "docs/03-core-design.md"
-line = 3231
+line = 3232
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-2"
 file = "docs/03-core-design.md"
-line = 3232
+line = 3233
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-3"
 file = "docs/03-core-design.md"
-line = 3233
+line = 3234
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-4"
 file = "docs/03-core-design.md"
-line = 3234
+line = 3235
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-5"
 file = "docs/03-core-design.md"
-line = 3235
+line = 3236
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-6"
 file = "docs/03-core-design.md"
-line = 3236
+line = 3237
 section = "03 §15.8"
 
 [[id]]
 id = "TXT-7"
 file = "docs/03-core-design.md"
-line = 3237
+line = 3238
 section = "03 §15.8"
 
 [[id]]
 id = "INV-S1"
 file = "docs/03-core-design.md"
-line = 3567
+line = 3568
 section = "03 §20"
 
 [[id]]
 id = "INV-S2"
 file = "docs/03-core-design.md"
-line = 3568
+line = 3569
 section = "03 §20"
 
 [[id]]
 id = "INV-S3"
 file = "docs/03-core-design.md"
-line = 3569
+line = 3570
 section = "03 §20"
 
 [[id]]
 id = "INV-C1"
 file = "docs/03-core-design.md"
-line = 3570
+line = 3571
 section = "03 §20"
 
 [[id]]
 id = "INV-C2"
 file = "docs/03-core-design.md"
-line = 3571
+line = 3572
 section = "03 §20"
 
 [[id]]
 id = "INV-D1"
 file = "docs/03-core-design.md"
-line = 3572
+line = 3573
 section = "03 §20"
 
 [[id]]
 id = "INV-D2"
 file = "docs/03-core-design.md"
-line = 3573
+line = 3574
 section = "03 §20"
 
 [[id]]
 id = "INV-D3"
 file = "docs/03-core-design.md"
-line = 3574
+line = 3575
 section = "03 §20"
 
 [[id]]
 id = "INV-D4"
 file = "docs/03-core-design.md"
-line = 3575
+line = 3576
 section = "03 §20"
 
 [[id]]
 id = "INV-D5"
 file = "docs/03-core-design.md"
-line = 3576
+line = 3577
 section = "03 §20"
 
 [[id]]
 id = "INV-D6"
 file = "docs/03-core-design.md"
-line = 3577
+line = 3578
 section = "03 §20"
 
 [[id]]
 id = "INV-D7"
 file = "docs/03-core-design.md"
-line = 3578
+line = 3579
 section = "03 §20"
 
 [[id]]
 id = "INV-H1"
 file = "docs/03-core-design.md"
-line = 3579
+line = 3580
 section = "03 §20"
 
 [[id]]
 id = "INV-H2"
 file = "docs/03-core-design.md"
-line = 3580
+line = 3581
 section = "03 §20"
 
 [[id]]
 id = "INV-H3"
 file = "docs/03-core-design.md"
-line = 3581
+line = 3582
 section = "03 §20"
 
 [[id]]
 id = "INV-H4"
 file = "docs/03-core-design.md"
-line = 3582
+line = 3583
 section = "03 §20"
 
 [[id]]
 id = "INV-L1"
 file = "docs/03-core-design.md"
-line = 3583
+line = 3584
 section = "03 §20"
 
 [[id]]
 id = "INV-J1"
 file = "docs/03-core-design.md"
-line = 3584
+line = 3585
 section = "03 §20"
 
 [[id]]
 id = "INV-F1"
 file = "docs/03-core-design.md"
-line = 3585
+line = 3586
 section = "03 §20"
 
 [[id]]
 id = "INV-F2"
 file = "docs/03-core-design.md"
-line = 3586
+line = 3587
 section = "03 §20"
 
 [[id]]
 id = "INV-F3"
 file = "docs/03-core-design.md"
-line = 3587
+line = 3588
 section = "03 §20"
 
 [[id]]
 id = "INV-IO1"
 file = "docs/03-core-design.md"
-line = 3588
+line = 3589
 section = "03 §20"
 
 [[id]]
 id = "INV-IO2"
 file = "docs/03-core-design.md"
-line = 3589
+line = 3590
 section = "03 §20"
 
 [[id]]
 id = "INV-IO3"
 file = "docs/03-core-design.md"
-line = 3590
+line = 3591
 section = "03 §20"
 
 [[id]]
 id = "INV-IO4"
 file = "docs/03-core-design.md"
-line = 3591
+line = 3592
 section = "03 §20"
 
 [[id]]
 id = "OQ-32"
 file = "docs/03-core-design.md"
-line = 3703
+line = 3704
 section = "03 §23"
 
 [[id]]
 id = "OQ-45"
 file = "docs/03-core-design.md"
-line = 3704
+line = 3705
 section = "03 §23"
 
 [[id]]
 id = "OQ-46"
 file = "docs/03-core-design.md"
-line = 3705
+line = 3706
 section = "03 §23"
 
 [[id]]
 id = "OQ-47"
 file = "docs/03-core-design.md"
-line = 3706
+line = 3707
 section = "03 §23"
 
 [[id]]
 id = "OQ-48"
 file = "docs/03-core-design.md"
-line = 3707
+line = 3708
 section = "03 §23"
 
 [[id]]
 id = "OQ-49"
 file = "docs/03-core-design.md"
-line = 3708
+line = 3709
 section = "03 §23"
 
 [[id]]
 id = "OQ-50"
 file = "docs/03-core-design.md"
-line = 3709
+line = 3710
 section = "03 §23"
 
 [[id]]
 id = "OQ-51"
 file = "docs/03-core-design.md"
-line = 3710
+line = 3711
 section = "03 §23"
 
 [[id]]
 id = "OQ-52"
 file = "docs/03-core-design.md"
-line = 3711
+line = 3712
 section = "03 §23"
 
 [[id]]
 id = "OQ-05"
 file = "docs/03-core-design.md"
-line = 3712
+line = 3713
 section = "03 §23"
 
 [[id]]
 id = "OQ-53"
 file = "docs/03-core-design.md"
-line = 3713
+line = 3714
 section = "03 §23"
 
 [[id]]
 id = "OQ-54"
 file = "docs/03-core-design.md"
-line = 3714
+line = 3715
 section = "03 §23"
 
 [[id]]
 id = "OQ-39"
 file = "docs/03-core-design.md"
-line = 3715
+line = 3716
 section = "03 §23"
 
 [[id]]
 id = "OQ-55"
 file = "docs/03-core-design.md"
-line = 3716
+line = 3717
 section = "03 §23"
 
 [[id]]
 id = "OQ-56"
 file = "docs/03-core-design.md"
-line = 3717
+line = 3718
 section = "03 §23"
 
 [[id]]
 id = "OQ-57"
 file = "docs/03-core-design.md"
-line = 3718
+line = 3719
 section = "03 §23"
 
 [[id]]
 id = "OQ-58"
 file = "docs/03-core-design.md"
-line = 3719
+line = 3720
 section = "03 §23"
 
 [[id]]
 id = "OQ-59"
 file = "docs/03-core-design.md"
-line = 3720
+line = 3721
 section = "03 §23"
 
 [[id]]
 id = "OQ-60"
 file = "docs/03-core-design.md"
-line = 3721
+line = 3722
 section = "03 §23"
 
 [[id]]
 id = "OQ-41"
 file = "docs/03-core-design.md"
-line = 3722
+line = 3723
 section = "03 §23"
 
 [[id]]
 id = "OQ-218"
 file = "docs/03-core-design.md"
-line = 3723
+line = 3724
 section = "03 §23"
 
 [[id]]
 id = "OQ-42"
 file = "docs/03-core-design.md"
-line = 3724
+line = 3725
 section = "03 §23"
 
 [[id]]
 id = "OQ-139"
 file = "docs/03-core-design.md"
-line = 3725
+line = 3726
 section = "03 §23"
 
 [[id]]
 id = "OQ-217"
 file = "docs/03-core-design.md"
-line = 3726
+line = 3727
 section = "03 §23"
 
 [[id]]
 id = "OQ-31"
 file = "docs/03-core-design.md"
-line = 3729
+line = 3730
 section = "03 §23"
 
 [[id]]
 id = "OQ-116"
 file = "docs/03-core-design.md"
-line = 3730
+line = 3731
 section = "03 §23"
 
 [[id]]
 id = "OQ-114"
 file = "docs/03-core-design.md"
-line = 3731
+line = 3732
 section = "03 §23"
 
 [[id]]
 id = "OQ-03"
 file = "docs/03-core-design.md"
-line = 3732
+line = 3733
 section = "03 §23"
 
 [[id]]
 id = "OQ-138"
 file = "docs/03-core-design.md"
-line = 3733
+line = 3734
 section = "03 §23"
 
 [[id]]
 id = "OQ-162"
 file = "docs/03-core-design.md"
-line = 3734
+line = 3735
 section = "03 §23"
 
 [[id]]
 id = "OQ-110"
 file = "docs/03-core-design.md"
-line = 3738
+line = 3739
 section = "03 §23"
 
 [[id]]
@@ -8905,247 +9056,247 @@ section = "04 §1.3"
 [[id]]
 id = "A1"
 file = "docs/04-tui-design.md"
-line = 310
+line = 318
 section = "04 §3.7"
 
 [[id]]
 id = "A2"
 file = "docs/04-tui-design.md"
-line = 311
+line = 319
 section = "04 §3.7"
 
 [[id]]
 id = "A3"
 file = "docs/04-tui-design.md"
-line = 312
+line = 320
 section = "04 §3.7"
 
 [[id]]
 id = "A4"
 file = "docs/04-tui-design.md"
-line = 313
+line = 321
 section = "04 §3.7"
 
 [[id]]
 id = "I1"
 file = "docs/04-tui-design.md"
-line = 733
+line = 741
 section = "04 §6.7"
 
 [[id]]
 id = "I2"
 file = "docs/04-tui-design.md"
-line = 734
+line = 742
 section = "04 §6.7"
 
 [[id]]
 id = "I3"
 file = "docs/04-tui-design.md"
-line = 735
+line = 743
 section = "04 §6.7"
 
 [[id]]
 id = "I4"
 file = "docs/04-tui-design.md"
-line = 736
+line = 744
 section = "04 §6.7"
 
 [[id]]
 id = "I5"
 file = "docs/04-tui-design.md"
-line = 737
+line = 745
 section = "04 §6.7"
 
 [[id]]
 id = "I6"
 file = "docs/04-tui-design.md"
-line = 738
+line = 746
 section = "04 §6.7"
 
 [[id]]
 id = "I7"
 file = "docs/04-tui-design.md"
-line = 739
+line = 747
 section = "04 §6.7"
 
 [[id]]
 id = "I8"
 file = "docs/04-tui-design.md"
-line = 740
+line = 748
 section = "04 §6.7"
 
 [[id]]
 id = "KP1"
 file = "docs/04-tui-design.md"
-line = 782
+line = 791
 section = "04 §7.1"
 
 [[id]]
 id = "KP2"
 file = "docs/04-tui-design.md"
-line = 783
+line = 792
 section = "04 §7.1"
 
 [[id]]
 id = "KP3"
 file = "docs/04-tui-design.md"
-line = 784
+line = 793
 section = "04 §7.1"
 
 [[id]]
 id = "KP4"
 file = "docs/04-tui-design.md"
-line = 785
+line = 794
 section = "04 §7.1"
 
 [[id]]
 id = "KP5"
 file = "docs/04-tui-design.md"
-line = 786
+line = 795
 section = "04 §7.1"
 
 [[id]]
 id = "KP6"
 file = "docs/04-tui-design.md"
-line = 787
+line = 796
 section = "04 §7.1"
 
 [[id]]
 id = "CFW-1"
 file = "docs/04-tui-design.md"
-line = 1046
+line = 1055
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-2"
 file = "docs/04-tui-design.md"
-line = 1047
+line = 1056
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-3"
 file = "docs/04-tui-design.md"
-line = 1048
+line = 1057
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-4"
 file = "docs/04-tui-design.md"
-line = 1049
+line = 1058
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-5"
 file = "docs/04-tui-design.md"
-line = 1050
+line = 1059
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-6"
 file = "docs/04-tui-design.md"
-line = 1051
+line = 1060
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-7"
 file = "docs/04-tui-design.md"
-line = 1052
+line = 1061
 section = "04 §8.3.1"
 
 [[id]]
 id = "CFW-8"
 file = "docs/04-tui-design.md"
-line = 1053
+line = 1062
 section = "04 §8.3.1"
 
 [[id]]
 id = "C1"
 file = "docs/04-tui-design.md"
-line = 1439
+line = 1454
 section = "04 §12.1"
 
 [[id]]
 id = "C2"
 file = "docs/04-tui-design.md"
-line = 1440
+line = 1455
 section = "04 §12.1"
 
 [[id]]
 id = "C3"
 file = "docs/04-tui-design.md"
-line = 1441
+line = 1456
 section = "04 §12.1"
 
 [[id]]
 id = "C4"
 file = "docs/04-tui-design.md"
-line = 1442
+line = 1457
 section = "04 §12.1"
 
 [[id]]
 id = "OQ-33"
 file = "docs/04-tui-design.md"
-line = 2504
+line = 2519
 section = "04 §18"
 
 [[id]]
 id = "OQ-61"
 file = "docs/04-tui-design.md"
-line = 2505
+line = 2520
 section = "04 §18"
 
 [[id]]
 id = "OQ-64"
 file = "docs/04-tui-design.md"
-line = 2506
+line = 2521
 section = "04 §18"
 
 [[id]]
 id = "OQ-66"
 file = "docs/04-tui-design.md"
-line = 2507
+line = 2522
 section = "04 §18"
 
 [[id]]
 id = "OQ-68"
 file = "docs/04-tui-design.md"
-line = 2508
+line = 2523
 section = "04 §18"
 
 [[id]]
 id = "OQ-180"
 file = "docs/04-tui-design.md"
-line = 2509
+line = 2524
 section = "04 §18"
 
 [[id]]
 id = "OQ-181"
 file = "docs/04-tui-design.md"
-line = 2510
+line = 2525
 section = "04 §18"
 
 [[id]]
 id = "OQ-182"
 file = "docs/04-tui-design.md"
-line = 2511
+line = 2526
 section = "04 §18"
 
 [[id]]
 id = "OQ-183"
 file = "docs/04-tui-design.md"
-line = 2512
+line = 2527
 section = "04 §18"
 
 [[id]]
 id = "OQ-184"
 file = "docs/04-tui-design.md"
-line = 2513
+line = 2528
 section = "04 §18"
 
 [[id]]
 id = "OQ-124"
 file = "docs/04-tui-design.md"
-line = 2514
+line = 2529
 section = "04 §18"
 
 [[id]]
@@ -9877,277 +10028,277 @@ section = "07 §6"
 [[id]]
 id = "WKEY-1"
 file = "docs/07-config-extensibility.md"
-line = 789
+line = 790
 section = "07 §7.4"
 
 [[id]]
 id = "WKEY-2"
 file = "docs/07-config-extensibility.md"
-line = 790
+line = 791
 section = "07 §7.4"
 
 [[id]]
 id = "WKEY-3"
 file = "docs/07-config-extensibility.md"
-line = 791
+line = 792
 section = "07 §7.4"
 
 [[id]]
 id = "LANG-1"
 file = "docs/07-config-extensibility.md"
-line = 1269
+line = 1270
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-2"
 file = "docs/07-config-extensibility.md"
-line = 1270
+line = 1271
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-3"
 file = "docs/07-config-extensibility.md"
-line = 1271
+line = 1272
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-4"
 file = "docs/07-config-extensibility.md"
-line = 1272
+line = 1273
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-5"
 file = "docs/07-config-extensibility.md"
-line = 1273
+line = 1274
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-6"
 file = "docs/07-config-extensibility.md"
-line = 1274
+line = 1275
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-7"
 file = "docs/07-config-extensibility.md"
-line = 1275
+line = 1276
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-8"
 file = "docs/07-config-extensibility.md"
-line = 1276
+line = 1277
 section = "07 §9.6"
 
 [[id]]
 id = "LANG-9"
 file = "docs/07-config-extensibility.md"
-line = 1277
+line = 1278
 section = "07 §9.6"
 
 [[id]]
 id = "EC-1"
 file = "docs/07-config-extensibility.md"
-line = 1370
+line = 1371
 section = "07 §10.3"
 
 [[id]]
 id = "EC-2"
 file = "docs/07-config-extensibility.md"
-line = 1371
+line = 1372
 section = "07 §10.3"
 
 [[id]]
 id = "EC-3"
 file = "docs/07-config-extensibility.md"
-line = 1372
+line = 1373
 section = "07 §10.3"
 
 [[id]]
 id = "EC-4"
 file = "docs/07-config-extensibility.md"
-line = 1373
+line = 1374
 section = "07 §10.3"
 
 [[id]]
 id = "EC-5"
 file = "docs/07-config-extensibility.md"
-line = 1374
+line = 1375
 section = "07 §10.3"
 
 [[id]]
 id = "EC-6"
 file = "docs/07-config-extensibility.md"
-line = 1375
+line = 1376
 section = "07 §10.3"
 
 [[id]]
 id = "EC-7"
 file = "docs/07-config-extensibility.md"
-line = 1376
+line = 1377
 section = "07 §10.3"
 
 [[id]]
 id = "EC-8"
 file = "docs/07-config-extensibility.md"
-line = 1377
+line = 1378
 section = "07 §10.3"
 
 [[id]]
 id = "OWN-1"
 file = "docs/07-config-extensibility.md"
-line = 1693
+line = 1694
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-2"
 file = "docs/07-config-extensibility.md"
-line = 1694
+line = 1695
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-3"
 file = "docs/07-config-extensibility.md"
-line = 1695
+line = 1696
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-4"
 file = "docs/07-config-extensibility.md"
-line = 1696
+line = 1697
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-5"
 file = "docs/07-config-extensibility.md"
-line = 1697
+line = 1698
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-6"
 file = "docs/07-config-extensibility.md"
-line = 1698
+line = 1699
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-7"
 file = "docs/07-config-extensibility.md"
-line = 1699
+line = 1700
 section = "07 §12.1"
 
 [[id]]
 id = "OWN-8"
 file = "docs/07-config-extensibility.md"
-line = 1700
+line = 1701
 section = "07 §12.1"
 
 [[id]]
 id = "WSC-1"
 file = "docs/07-config-extensibility.md"
-line = 1786
+line = 1787
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-2"
 file = "docs/07-config-extensibility.md"
-line = 1787
+line = 1788
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-3"
 file = "docs/07-config-extensibility.md"
-line = 1788
+line = 1789
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-4"
 file = "docs/07-config-extensibility.md"
-line = 1789
+line = 1790
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-5"
 file = "docs/07-config-extensibility.md"
-line = 1790
+line = 1791
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-6"
 file = "docs/07-config-extensibility.md"
-line = 1791
+line = 1792
 section = "07 §12.5"
 
 [[id]]
 id = "WSC-7"
 file = "docs/07-config-extensibility.md"
-line = 1792
+line = 1793
 section = "07 §12.5"
 
 [[id]]
 id = "OQ-94"
 file = "docs/07-config-extensibility.md"
-line = 2509
+line = 2510
 section = "07 §20"
 
 [[id]]
 id = "OQ-95"
 file = "docs/07-config-extensibility.md"
-line = 2510
+line = 2511
 section = "07 §20"
 
 [[id]]
 id = "OQ-35"
 file = "docs/07-config-extensibility.md"
-line = 2511
+line = 2512
 section = "07 §20"
 
 [[id]]
 id = "OQ-96"
 file = "docs/07-config-extensibility.md"
-line = 2512
+line = 2513
 section = "07 §20"
 
 [[id]]
 id = "OQ-43"
 file = "docs/07-config-extensibility.md"
-line = 2513
+line = 2514
 section = "07 §20"
 
 [[id]]
 id = "OQ-98"
 file = "docs/07-config-extensibility.md"
-line = 2514
+line = 2515
 section = "07 §20"
 
 [[id]]
 id = "OQ-99"
 file = "docs/07-config-extensibility.md"
-line = 2515
+line = 2516
 section = "07 §20"
 
 [[id]]
 id = "OQ-141"
 file = "docs/07-config-extensibility.md"
-line = 2516
+line = 2517
 section = "07 §20"
 
 [[id]]
 id = "OQ-142"
 file = "docs/07-config-extensibility.md"
-line = 2517
+line = 2518
 section = "07 §20"
 
 [[id]]
 id = "OQ-120"
 file = "docs/07-config-extensibility.md"
-line = 2518
+line = 2519
 section = "07 §20"
 
 [[id]]
 id = "OQ-124"
 file = "docs/07-config-extensibility.md"
-line = 2519
+line = 2520
 section = "07 §20"
 
 [[id]]
