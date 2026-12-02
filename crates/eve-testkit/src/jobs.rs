@@ -11,6 +11,11 @@
 //! キューが空になるまで回し、`run_one` は 1 件 (続きなら 1 区切り) だけ回す (走査の途中の状態を決定的に作れる)。キューに
 //! 残った続きの取消しは、ほかの未実行のジョブと同じく、キューから外して `Cancelled` を積む。
 //!
+//! **`io` の直列の待ち行列** (`set_serial_io`。docs/03 §9.7.1 の試験): 本番の `io` は 1 本のワーカーで、待っているジョブを
+//! 取り消しても、ワーカーがそこへ来るまで結果が届かない。既定の `cancel` は結果をすぐ積むので、応答しないジョブの後ろに並ぶ
+//! 保存を作れない。直列にすると、`io` のジョブの取消しは印だけを立て、順番が来たときに `Cancelled` を返す。`stall_io` の間は、
+//! 先頭の `io` のジョブが応答しないものとして、`io` のジョブを 1 件も走らせない (`bg`・標準入力のジョブは走る)。
+//!
 //! 先行表示 (docs/03 §9.2.1) の試験のために、`run_jobs_until_partial` は最初に `Partial` を送ったジョブの、`Partial` より
 //! 後の結果を取り置く (読込の途中で止まっている状態を作る)。取り置いた結果は `release_held` で inbox に移し、その間の
 //! `cancel` は取り置いた結果を捨てて `Cancelled` を積む (実際のジョブが次のチャンクの区切りで取消しに気づくのと同じ)。
@@ -38,6 +43,15 @@ pub struct ManualJobSpawner {
     inbox: RefCell<VecDeque<JobOutput>>,
     /// `run_jobs_until_partial` が取り置いた結果 (先行表示の先頭より後の進捗・完了)。
     held: RefCell<Vec<JobOutput>>,
+    /// `io` のジョブの取消しの結果を、順番が来るまで積まない。
+    serial_io: Cell<bool>,
+    /// `io` のワーカーが応答しない。
+    io_stalled: Cell<bool>,
+}
+
+/// 本番で `io` の 1 本のワーカーが走らせるジョブか。
+fn on_io(kind: &JobKind) -> bool {
+    !kind.is_bg() && !matches!(kind, JobKind::OpenStdin { .. })
 }
 
 impl ManualJobSpawner {
@@ -49,7 +63,30 @@ impl ManualJobSpawner {
             queue: RefCell::default(),
             inbox: RefCell::default(),
             held: RefCell::default(),
+            serial_io: Cell::new(false),
+            io_stalled: Cell::new(false),
         })
+    }
+
+    /// `io` を、本番と同じ 1 本の直列の待ち行列として扱う (モジュールの注記)。
+    pub fn set_serial_io(&self, on: bool) {
+        self.serial_io.set(on);
+    }
+
+    /// `io` のワーカーが応答しない (`true`) / 応答が戻った (`false`)。直列として扱うので `set_serial_io(true)` も兼ねる。
+    pub fn stall_io(&self, on: bool) {
+        self.serial_io.set(true);
+        self.io_stalled.set(on);
+    }
+
+    /// 次に走らせるジョブを取り出す (`io` が応答しない間は、`io` 以外の先頭)。
+    fn take_next(&self) -> Option<Queued> {
+        let mut q = self.queue.borrow_mut();
+        if !self.io_stalled.get() {
+            return q.pop_front();
+        }
+        let at = q.iter().position(|j| !on_io(&j.req.kind))?;
+        q.remove(at)
     }
 
     /// 実行待ちのジョブの数。
@@ -71,7 +108,7 @@ impl ManualJobSpawner {
     /// 実行したら `true` (キューが空なら `false`)。
     pub fn run_one(&self) -> bool {
         // 実行中に spawn / cancel されても借用が衝突しないよう、1 件取り出してから実行する
-        let Some(Queued { req, cancel }) = self.queue.borrow_mut().pop_front() else {
+        let Some(Queued { req, cancel }) = self.take_next() else {
             return false;
         };
         let mut out = Vec::new();
@@ -95,7 +132,7 @@ impl ManualJobSpawner {
     /// `Partial` を送ったジョブがあれば `true`。
     pub fn run_jobs_until_partial(&self) -> bool {
         loop {
-            let Some(job) = self.queue.borrow_mut().pop_front() else {
+            let Some(job) = self.take_next() else {
                 return false;
             };
             let mut out = Vec::new();
@@ -180,6 +217,13 @@ impl JobSpawner for ManualJobSpawner {
             }
             return;
         }
+        // 直列の `io`: 印だけを立てる (順番が来たら `run_job` が `Cancelled` を返す)
+        if self.serial_io.get()
+            && let Some(j) = q.iter().find(|j| j.req.id == job && on_io(&j.req.kind))
+        {
+            j.cancel.cancel();
+            return;
+        }
         if let Some(pos) = q.iter().position(|j| j.req.id == job) {
             let j = q.remove(pos).expect("位置は直前に見つけた");
             j.cancel.cancel();
@@ -240,6 +284,25 @@ mod tests {
             matches!(&r[1], JobOutput { job, body: JobResult::Failed { err: JobError::Fs(_) } } if *job == b)
         );
         assert_eq!(sp.pending(), 0);
+    }
+
+    // spec: 03 §9.7.1
+    #[test]
+    fn 直列の_io_は_応答が戻るまで取消しの結果を返さない() {
+        let (sp, _fs) = setup();
+        sp.stall_io(true);
+        let a = sp.spawn(None, Revision(0), meta("/w/a.txt"));
+        let b = sp.spawn(None, Revision(0), meta("/w/a.txt"));
+        sp.cancel(b);
+        assert_eq!(sp.run_jobs(), 0);
+        assert!(sp.take_results().is_empty());
+        sp.stall_io(false);
+        assert_eq!(sp.run_jobs(), 2);
+        let r = sp.take_results();
+        assert!(matches!(&r[0], JobOutput { job, body: JobResult::Meta { .. } } if *job == a));
+        assert!(
+            matches!(&r[1], JobOutput { job, body: JobResult::Failed { err: JobError::Cancelled } } if *job == b)
+        );
     }
 
     #[test]

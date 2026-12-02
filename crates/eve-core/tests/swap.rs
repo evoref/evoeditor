@@ -337,6 +337,92 @@ fn dirty_な文書を読み取り専用に切り替えてもスワップは消�
     assert_eq!(h.fs.swap_count(), 1);
 }
 
+/// a.txt のスワップを書いた後、保存中に閉じ、同じファイルを開き直して編集し、スワップを書いた。返すのは、閉じた文書・開き直した
+/// 文書と、保存の結果 (まだ届いていない)。
+fn closed_and_reopened(
+    save_fails: bool,
+) -> (
+    Harness,
+    eve_view::DocumentId,
+    eve_view::DocumentId,
+    Vec<eve_core::JobOutput>,
+) {
+    let mut h = with_swap();
+    let a = h.doc_id();
+    h.cmd("file.save");
+    h.cmd("buffer.close");
+    h.text("d");
+    if save_fails {
+        h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
+    }
+    let saved = h.run_one_job_held();
+    h.open("/w/a.txt");
+    h.run_jobs();
+    let b = h.doc_id();
+    assert_ne!(a, b);
+    typed(&mut h, "q");
+    h.advance_ms(2000);
+    h.run_jobs();
+    let body = h.fs.swap_of(b).expect("開き直した文書のスワップ");
+    assert!(body.starts_with(b"q"));
+    (h, a, b, saved)
+}
+
+// spec: 03 §10.2 の「同じ名前を使う 2 つの文書」
+// verifies: FR-118, NFR-307
+#[test]
+fn 閉じた文書の片付けは_同じファイルを開き直した文書のスワップを消さない() {
+    for (save_fails, recovery_fails) in [(false, false), (true, false), (true, true)] {
+        let name = format!("save_fails={save_fails} recovery_fails={recovery_fails}");
+        let (mut h, a, b, saved) = closed_and_reopened(save_fails);
+        if recovery_fails {
+            h.fs.fail_next(FsOp::WriteRecovery, FsErrorKind::DiskFull);
+        }
+        h.deliver(saved);
+        for _ in 0..4 {
+            h.run_jobs();
+            h.advance_ms(10_000);
+        }
+        h.run_jobs();
+        let body = h.fs.swap_of(b).expect(&name);
+        assert!(body.starts_with(b"q"), "{name}");
+        // 退避も失敗したら、閉じた文書は無題の文書として戻り、別の名前に書く
+        assert_eq!(h.fs.swap_of(a).is_some(), recovery_fails, "{name}");
+        assert_eq!(h.fs.swap_count(), 1 + usize::from(recovery_fails), "{name}");
+        // 最後に使う文書は消す (残さない)
+        h.cmd("edit.undo");
+        h.advance_ms(0);
+        h.run_jobs();
+        assert!(h.fs.swap_of(b).is_none(), "{name}");
+        assert_eq!(h.fs.swap_count(), usize::from(recovery_fails), "{name}");
+    }
+}
+
+// spec: 03 §10.2 の「同じ名前を使う 2 つの文書」(やり直しの片付け)
+// verifies: FR-118
+#[test]
+fn 失敗した片付けのやり直しも_開き直した文書のスワップを消さない() {
+    let mut h = with_swap();
+    h.fs.fail_next(FsOp::DiscardSwap, FsErrorKind::Busy);
+    h.cmd("file.save");
+    h.run_jobs();
+    h.advance_ms(0);
+    h.run_jobs();
+    assert_eq!(h.fs.swap_count(), 1, "消せなかった");
+    h.cmd("buffer.close");
+    h.open("/w/a.txt");
+    h.run_jobs();
+    typed(&mut h, "q");
+    h.advance_ms(2000);
+    h.run_jobs();
+    let b = h.doc_id();
+    for _ in 0..3 {
+        h.advance_ms(10_000);
+        h.run_jobs();
+    }
+    assert!(h.fs.swap_of(b).is_some_and(|s| s.starts_with(b"q")));
+}
+
 #[test]
 fn 名前を付けて保存でパスが変わったら_新しい名前で書く前に旧パスのスワップを消す() {
     let mut h = with_swap();

@@ -375,11 +375,11 @@ fn held_by_other(e: &io::Error) -> bool {
 /// ENOENT なら、削除の共有を許して開かれた T が削除待ちの見込みなので `Busy` (後ろが exFAT の `DrvFs` で実測)。
 // spec: 05 §4.1 の「空の T の上への置き換え」の 1・4、05 §2.1
 fn over_empty_error(e: io::Error, path: &FsPath) -> FsError {
+    // 他のプログラムが T を開いている・削除待ちの見込み: T が保存を始めたときの状態 (無い) と同じと確かめられない
+    let busy = (FsErrorKind::Busy, Some(FsErrorDetail::TargetUncertain));
     let (kind, detail) = match e.raw_os_error() {
-        Some(libc::EACCES) => (FsErrorKind::Busy, None),
-        Some(libc::ENOENT) if path.parent().is_some_and(|d| d.as_path().is_dir()) => {
-            (FsErrorKind::Busy, None)
-        }
+        Some(libc::EACCES) => busy,
+        Some(libc::ENOENT) if path.parent().is_some_and(|d| d.as_path().is_dir()) => busy,
         Some(c)
             if [
                 libc::EPERM,
@@ -869,9 +869,14 @@ impl FileSystem for UnixFs {
 
         hooks::hit("kill_before_rename");
 
-        // 5. 置換 (終了の経路はここが済むまで待つ)
-        let _replacing = self.replacing.guard(&target_path.display());
-        let mut leftover_tmp = false;
+        // 5. 置換 (終了の経路はここが済むまで待つ)。門が閉じていれば (終了が確定した) 元のファイルに触れずに止める。状態
+        // ディレクトリに触れる後片付けの前にガードを落とす (05 §4.1 の「置換中の計数」)
+        let Some(replacing) = self.replacing.guard(&target_path.display()) else {
+            abort(None, &mut flag);
+            return Err(FsError::new(FsErrorKind::SourceFailed));
+        };
+        hooks::point("before_replace");
+        let mut leftover_tmp = None;
         let method = if existing.is_some() {
             if let Err(e) = hooked("replace", || fs::rename(&tmp, &target)) {
                 // T が無傷か (手順 0b の値と同じか) を取り直して確かめる。無傷でなければ AtomicUnsupported にしない
@@ -879,6 +884,15 @@ impl FileSystem for UnixFs {
                     (&existing, self.metadata(&target_path).ok()),
                     (Some(a), Some(b)) if same_file_state(a, &b)
                 );
+                drop(replacing);
+                // 無傷と確かめられなければ、一時ファイルは新しい内容の唯一の写しかもしれない: フラグと一緒に残し、core に
+                // 伝える (05 §4.1 手順 8、03 §9.7.1 の (a)。Windows の `ReplacedMovedToBackup` と揃える)
+                if !intact && !opts.state_file {
+                    flag.log_leftover_tmp(&tmp, &e);
+                    let mut err = rename_error(e, path, intact);
+                    err.detail = Some(FsErrorDetail::TargetUncertain);
+                    return Err(err);
+                }
                 abort(None, &mut flag);
                 return Err(rename_error(e, path, intact));
             }
@@ -889,11 +903,10 @@ impl FileSystem for UnixFs {
                 // link で T は完成している: 成功として返す。一時ファイル (T のハードリンク) は消さずに名前をログに残し、
                 // 保存中フラグを残して起動時の走査に片付けを任せる (05 §4.1「新規ファイル」。docs/review/v0.3-findings.md の SAF-40)
                 Ok(Some(e)) => {
-                    flag.log_leftover_tmp(&tmp, &e);
                     warnings.push(SaveWarning::TempNotRemoved {
                         path: FsPath::new(tmp.clone()),
                     });
-                    leftover_tmp = true;
+                    leftover_tmp = Some(e);
                 }
                 // 上書きしない移動もハードリンクも持たない FS: 空の T の上に置き換える (05 §4.1、Issue #635)
                 Err(e) if neither_move_nor_link(&e) => {
@@ -913,6 +926,7 @@ impl FileSystem for UnixFs {
                     }
                 }
                 Err(e) => {
+                    drop(replacing);
                     abort(None, &mut flag);
                     if e.kind() == io::ErrorKind::AlreadyExists {
                         let cur = self
@@ -934,6 +948,7 @@ impl FileSystem for UnixFs {
         {
             warnings.push(SaveWarning::FsyncFailed);
         }
+        drop(replacing);
 
         hooks::point("after_replace");
         // 7. 事後: 置換後の T が自分の書いたものかを確かめて new_stamp にする (rename・renameat2・link の退路のどれも同じ規則)。
@@ -944,8 +959,9 @@ impl FileSystem for UnixFs {
         let new_stamp = save_check::after_replace(&written, after.as_ref(), across_replace)
             .into_stamp(&mut warnings);
         // 8. 成功: フラグ (と同じキーに残る他の記録) を消す。一時ファイルが残ったときは自分のフラグを残す (SAF-40)
-        if !leftover_tmp {
-            flag.finish_success();
+        match leftover_tmp {
+            Some(e) => flag.log_leftover_tmp(&tmp, &e),
+            None => flag.finish_success(),
         }
         Ok(SaveReport {
             method,
@@ -1316,6 +1332,53 @@ true
         assert!(actual.is_empty(), "{actual:?}");
     }
 
+    // 置換の rename が失敗し、T が消えた・入れ替わった (無傷と確かめられない): 新しい内容の唯一の写しかもしれない一時ファイルと
+    // 保存中フラグを残し、core に伝える。状態ファイルはフラグが無いので残さない
+    // spec: 05 §4.1, 03 §9.7.1 の (a)
+    // verifies: FR-107
+    #[test]
+    fn 置換に失敗して_t_が無傷と確かめられなければ一時ファイルとフラグを残す() {
+        for replaced in [false, true] {
+            for errno in [libc::EIO, libc::EXDEV, libc::EACCES] {
+                let t = Tmp::new(&format!("uncertain{errno}{replaced}"));
+                let ufs = with_state(&t);
+                let a = t.p("a.txt");
+                fs::write(&a, b"old\n").unwrap();
+                let expect = stamp_of(&ufs, &a);
+                let target = a.clone();
+                hooks::on_point("before_replace", move || {
+                    fs::remove_file(&target).unwrap();
+                    if replaced {
+                        fs::write(&target, b"other writer\n").unwrap();
+                    }
+                });
+                let _g = hooks::inject_errno("replace", errno);
+                let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+                assert_eq!(e.detail, Some(FsErrorDetail::TargetUncertain), "{errno}");
+                assert!(e.target_suspect());
+                assert_ne!(e.kind, FsErrorKind::AtomicUnsupported, "{errno}");
+                let left = leftovers_outside_state(&t);
+                assert_eq!(left.len(), 1, "{left:?}");
+                assert_eq!(fs::read(t.p(&left[0])).unwrap(), b"new\n");
+                assert_eq!(flag_files(&t), 1);
+            }
+        }
+        let t = Tmp::new("uncertain-state");
+        let ufs = with_state(&t);
+        let a = t.p("s.toml");
+        fs::write(&a, b"old\n").unwrap();
+        let target = a.clone();
+        hooks::on_point("before_replace", move || fs::remove_file(&target).unwrap());
+        let _g = hooks::inject_errno("replace", libc::EIO);
+        let opts = SaveOptions {
+            state_file: true,
+            ..SaveOptions::user_file(Expect::Any)
+        };
+        let r = ufs.write_atomic(&FsPath::new(a), &mut Bytes(Some(b"new\n")), &opts);
+        assert!(r.is_err());
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+    }
+
     // REF-07: 上書きしない移動 (Linux は renameat2) を使えない FS では、ハードリンク + 削除で新規ファイルを作る
     #[test]
     fn 上書きしない移動が使えなければハードリンクで新規ファイルを作る() {
@@ -1454,6 +1517,8 @@ true
             let _c = hooks::inject_errno("excl_create", errno);
             let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
             assert_eq!(e.kind, kind);
+            // 開いている・削除待ちの見込みなら、core は文書を変更ありにする (03 §9.7.1 の (a) の表)
+            assert_eq!(e.target_suspect(), kind == FsErrorKind::Busy, "{errno}");
             assert!(!a.exists());
             assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
             assert_eq!(flag_count(&t), 0);
@@ -1490,7 +1555,11 @@ true
             (libc::EPERM, FsErrorKind::Other, unsupported.clone()),
             (libc::EINVAL, FsErrorKind::Other, unsupported.clone()),
             (libc::EOPNOTSUPP, FsErrorKind::Other, unsupported),
-            (libc::ENOENT, FsErrorKind::Busy, None),
+            (
+                libc::ENOENT,
+                FsErrorKind::Busy,
+                Some(FsErrorDetail::TargetUncertain),
+            ),
             (libc::ENOSPC, FsErrorKind::DiskFull, None),
             (libc::EIO, FsErrorKind::Other, None),
         ] {
@@ -1517,6 +1586,7 @@ true
         let _r = hooks::inject_errno("replace_empty", libc::EIO);
         let _u = hooks::inject_errno("unlink_empty", libc::EACCES);
         let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert!(e.target_suspect(), "T は空: 文書を変更ありにする");
         assert_eq!((e.kind, e.detail), (FsErrorKind::Other, left(false)));
         assert_eq!(fs::read(&a).unwrap(), b"");
         assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
@@ -1612,6 +1682,7 @@ true
                 *h.borrow_mut() = OpenOptions::new().write(true).open(&b).ok();
             });
             let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert!(e.target_suspect(), "T は空: 文書を変更ありにする");
             assert_eq!((e.kind, e.detail), (FsErrorKind::Other, left(true)));
             let mut f = holder.borrow_mut().take().expect("相手が開いた");
             f.write_all(b"later").unwrap();

@@ -31,6 +31,9 @@ pub struct StartupConfig {
     pub locale_files: Option<crate::io::config_reload::LocaleFiles>,
     /// `--workspace` / `-w` の値 (入力されたまま、07 §18.3)。起動 (`open_initial*`) が投入するルートの検出に渡す (03 §12.7.1)。
     pub workspace: Option<String>,
+    /// 置換中の計数 (本番の `FileSystem` と同じもの)。「保存を中止して終了」が、応答しない保存を残して終了してよいかを
+    /// 決めるのに使う (02 §4.4、03 §9.7.1 の (c))。
+    pub replacing: Option<crate::ReplacingCount>,
 }
 
 /// 起動の後に Host が Editor に知らせる事実。
@@ -107,6 +110,9 @@ impl Editor {
         }
         if let Some(w) = c.workspace {
             st.workspace.set_explicit_arg(Some(w));
+        }
+        if let Some(r) = c.replacing {
+            st.io.replacing = r;
         }
     }
 
