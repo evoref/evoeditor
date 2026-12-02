@@ -61,9 +61,14 @@ const SCOPE: [(&str, Option<&[&str]>); 5] = [
 /// `pub` の増加をレビュー項目にする crate (docs/02 §4.3 R8)。
 const REVIEWED: [&str; 2] = ["eve-view", "eve-core"];
 
-/// C2 の「追加のみ」で許す変更に当たる検査。公開フィールドだけの構造体には C3 まで `#[non_exhaustive]` を付けないので、
-/// フィールドの追加が破壊的変更として出る (docs/02 §8.4、OQ-177)。
-const C2_ADDITIONS: [&str; 1] = ["constructible_struct_adds_field"];
+/// C2 の「追加のみ」で許す変更に当たる検査。構造体には C3 まで `#[non_exhaustive]` を付けず、変種にも付けていないので、
+/// フィールドの追加が破壊的変更として出る (docs/02 §8.4、OQ-177)。最後の 1 つは、変種を途中に足すと後ろの番号がずれて出る
+/// (番号は契約に含めない。docs/09 §7.1)。
+const C2_ADDITIONS: [&str; 3] = [
+    "constructible_struct_adds_field",
+    "enum_struct_variant_field_added",
+    "enum_no_repr_variant_discriminant_changed",
+];
 
 /// `CHANGELOG.md` の見出し (docs/09 §7.1)。
 const MIGRATION_HEADING: &str = "### 外部の消費者向け移行手順";
@@ -250,7 +255,7 @@ fn semver_summary(violations: &[Violation]) -> String {
         ),
         (
             Verdict::C2Addition,
-            "構造体へのフィールドの追加 (C2 で許す追加。報告だけ)",
+            "フィールドと変種の追加 (C2 で許す追加。報告だけ)",
         ),
         (
             Verdict::OutOfScope,
@@ -304,6 +309,16 @@ pub fn run_semver(args: &[String]) -> Result<(), String> {
     let md = semver_summary(&violations);
     println!("\n{md}");
     write_out(args, &md)?;
+
+    let additions = violations
+        .iter()
+        .filter(|v| v.verdict == Verdict::C2Addition)
+        .count();
+    if additions > 0 && std::env::var_os("GITHUB_ACTIONS").is_some() {
+        println!(
+            "::warning title=公開 API の追加 (C2)::他の crate の組み立てや分解に響く追加が {additions} 件あります。計画した追加で、既定のある型 (Vec / Option / Default) かを確かめてください (docs/02 §8.4。一覧はジョブの要約)"
+        );
+    }
 
     let broken = broken_crates(&violations);
     if broken.is_empty() {
@@ -476,6 +491,12 @@ mod tests {
             (
                 "constructible_struct_adds_field",
                 "field Frame.panels in /w/frame.rs:9",
+                None,
+                Verdict::C2Addition,
+            ),
+            (
+                "enum_struct_variant_field_added",
+                "field details_first of variant OverlayModel::Confirm in /w/frame.rs:9",
                 None,
                 Verdict::C2Addition,
             ),
