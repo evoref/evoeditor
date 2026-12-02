@@ -115,6 +115,7 @@ fn ファイル内容の制御シーケンスは端末への出力に現れな�
         h.open("/w/a.txt");
         h.run_jobs();
         if h.overlay() == "dialog" {
+            h.settle_confirm();
             h.keys("r");
             h.run_jobs();
         }

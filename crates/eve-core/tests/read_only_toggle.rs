@@ -102,7 +102,7 @@ fn 解除できない理由ではコマンドが実行できない() {
     h.open("/w/bin.dat");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "バイナリの確認");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(reasons(&h), [ReadOnlyReason::Binary]);
     assert!(!matches!(

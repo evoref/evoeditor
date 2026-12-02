@@ -415,7 +415,8 @@ fn 保存を中止して終了すると_dirty_な文書を退避してから_res
         screen.contains("Enter 決定"),
         "確認ダイアログが出る: {screen}"
     );
-    // 「保存を中止して終了」: 取消しの結果を受けたら、退避してから終了する
+    // 「保存を中止して終了」: 取消しの結果を受けたら、退避してから終了する (期限で開いた確認なので、待ちが明けてから打つ)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
     e.input(key('q', Modifiers::NONE));
     e.jobs.run_jobs();
     let mut out = StepOutcome::Continue;
@@ -503,6 +504,8 @@ fn 退避先への書込が終わらないまま中止して終了すると_代�
     );
     e.input(key('s', Modifiers::CTRL));
     run(&mut e);
+    // 保存の結果で開いた確認なので、待ちが明けてから打つ (04 §8.3.1)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
     e.input(key('r', Modifiers::NONE));
     assert!(e.host.editor_mut().recovery_writing());
     e.input(key('q', Modifiers::CTRL));
@@ -605,6 +608,8 @@ fn 保存を中止して終了の退避は_readonly_の標準入力の文書も�
     assert_eq!(e.input(key('q', Modifiers::CTRL)), StepOutcome::Continue);
     e.clock.advance(eve_core::Millis(5000));
     e.host.step(&mut e.fe, HostMsg::Tick);
+    // 期限で開いた確認なので、待ちが明けてから打つ (04 §8.3.1)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
     e.input(key('q', Modifiers::NONE));
     assert_eq!(e.run_jobs(), StepOutcome::Exit(ExitCode::OK));
     assert_eq!(

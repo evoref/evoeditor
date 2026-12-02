@@ -21,6 +21,12 @@ fn text(h: &mut Harness, s: &str) {
     h.run_jobs();
 }
 
+/// 開いた後の待ち (04 §8.3.1) が明けてから、確認の文字のキーで答える。
+fn answer(h: &mut Harness, s: &str) {
+    h.answer_key(s);
+    h.run_jobs();
+}
+
 fn quit_requested(h: &Harness) -> bool {
     h.quit_code().is_some()
 }
@@ -145,7 +151,7 @@ fn 連鎖の中の保存を中止したら_破棄の印を次の終了に持ち�
         "前の連鎖の残りで続けない: {}",
         message(&mut s)
     );
-    text(&mut s, "d");
+    answer(&mut s, "d");
     assert!(!quit_requested(&s), "前の連鎖で破棄した文書も尋ね直す");
     text(&mut s, "d");
     assert!(quit_requested(&s));
@@ -181,7 +187,7 @@ fn 終了と関係の無いオーバーレイが開いていても_前の連鎖�
         "前の連鎖の残りで続けない: {}",
         message(&mut s)
     );
-    text(&mut s, "d");
+    answer(&mut s, "d");
     assert!(!quit_requested(&s), "前の連鎖で破棄した文書も尋ね直す");
 }
 
@@ -197,7 +203,7 @@ fn 保存した文書は次へ進み_保存の続きは保存した文書に属�
     assert_eq!(s.overlay(), "dialog");
     assert!(message(&mut s).starts_with("(2/2) "), "{}", message(&mut s));
 
-    text(&mut s, "d");
+    answer(&mut s, "d");
     assert!(quit_requested(&s));
 }
 

@@ -971,7 +971,7 @@ fn 新規として保持した既存のファイルは_届いた改行と文字�
     h.focus(true);
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog");
-    h.keys("k");
+    h.answer_key("k");
     assert_eq!(h.overlay(), "");
     assert!(doc(&h).disk_stamp.is_none(), "新規として保持した");
     // 比べるための本当の新しいファイル
