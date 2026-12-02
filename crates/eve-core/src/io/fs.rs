@@ -998,6 +998,22 @@ pub enum FsErrorDetail {
     /// exFAT) など)。`kind` は `Other` (`PermissionDenied` にせず、文書に書けない印を付けない)。何も書いていない
     /// (05 §4.1 の「新規ファイル」、Issue #635)。
     NewFileUnsupported,
+    /// `write_atomic` の置換が失敗し、保存先が手順 0b の状態と同じと確かめられない。`kind` は OS のエラーのまま。一時ファイル
+    /// (新しい内容) と保存中フラグを残している (05 §4.1 手順 8)。
+    TargetUncertain,
+}
+
+impl FsError {
+    /// 保存が、保存先に手を付けた後で失敗したか: 保存先が元の内容のまま (または新しい内容) と言えない (03 §9.7.1 の (a) の表)。
+    ///
+    /// spec: 03 §9.7.1
+    #[must_use]
+    pub fn target_suspect(&self) -> bool {
+        matches!(
+            self.kind,
+            FsErrorKind::InPlaceFailed { .. } | FsErrorKind::ReplacedMovedToBackup { .. }
+        ) || self.detail == Some(FsErrorDetail::TargetUncertain)
+    }
 }
 
 impl fmt::Display for FsError {

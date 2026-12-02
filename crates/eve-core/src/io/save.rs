@@ -304,6 +304,8 @@ impl EditorState {
     }
 
     /// 保存方式を指定して保存ジョブを投入する (確認の後の再投入で直接上書きにする)。
+    ///
+    /// spec: 03 §9.3, 03 §9.7.1
     pub(crate) fn start_save_with(
         &mut self,
         doc_id: DocumentId,
@@ -324,6 +326,13 @@ impl EditorState {
             self.abandon(cont.as_ref());
             return CommandResult::Rejected(RejectReason::NoTarget);
         };
+        // 「保存を中止して終了」を選んだ後は始めない (待ちを延ばし、終了の確定の後に元のファイルを置き換え得る。内容は緊急退避が
+        // 書く。03 §9.7.1 の (c))
+        if self.ui.quit_abort.is_some() {
+            let shown = path.display();
+            self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
+            return CommandResult::Rejected(RejectReason::NotAvailable);
+        }
         // 読込中 (開き直し・再読込の途中を含む) は保存しない。旧本文の保存の結果が新しい文書の保存点と照合を狂わせる
         // (保存の経路はすべてここを通る。コマンドの when 句を経ない確認の「保存」からも。docs/review/v0.3-findings.md の SAF-17)
         if doc.load_state != crate::document::LoadState::Ready {

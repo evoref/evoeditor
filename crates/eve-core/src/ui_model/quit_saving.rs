@@ -12,7 +12,8 @@
 //! の「退避先に書く間の終了」)。
 //!
 //! 「中止して終了」の待ちには上限がある (03 §9.7.1 の (c)、Issue #710): 保存と、状態ディレクトリに触れるジョブが `ABORT_GRACE`
-//! で終わらなければ、元のファイルを置き換えている最中でないことを確かめ (以後も置き換えられないよう門を閉じ) て終了する。
+//! で終わらなければ待ちを打ち切る。どちらで終わるときも、元のファイルを置き換えている最中でないことを確かめ (以後も置き換え
+//! られないよう門を閉じ) て終了する。
 
 use eve_view::{DocumentId, Effect, JobId, MessageLevel, QuitRescue, StderrLine};
 
@@ -413,15 +414,16 @@ impl EditorState {
             return;
         }
         // 応答しない状態ディレクトリの操作で `io` のワーカーが止まると、後ろの保存は取り消しても結果が届かない。期限の後は、
-        // 置換中でないことを確かめて門を閉じ、ジョブを残して終わる (応答が戻っても、元のファイルを置き換えられない)
-        if self.state_dir_busy() {
-            let due = self.now >= check_at;
-            if !due || !self.io.replacing.close_if_idle() {
-                if due && let Some(a) = self.ui.quit_abort.as_mut() {
-                    a.check_at = self.now + ABORT_POLL;
-                }
-                return;
+        // ジョブを残して終わる
+        if self.now < check_at && self.state_dir_busy() {
+            return;
+        }
+        // どの確定でも、置換中でないことを確かめて門を閉じる (応答が戻っても、確定の後に元のファイルを置き換えられない)
+        if !self.io.replacing.close_if_idle() {
+            if let Some(a) = self.ui.quit_abort.as_mut() {
+                a.check_at = self.now + ABORT_POLL;
             }
+            return;
         }
         let Some(abort) = self.ui.quit_abort.as_mut() else {
             return;

@@ -943,12 +943,12 @@ fn 進めるのを保留した終了は_ほかの確認や入力を_esc_で閉�
         }),
         ("置換の一覧を作る間", |h| {
             unmappable_b(h);
-            h.text("r");
+            h.answer_key("r");
             assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
         }),
         ("置換の一覧", |h| {
             unmappable_b(h);
-            h.text("r");
+            h.answer_key("r");
             h.run_jobs();
             assert_eq!(confirm(h), Some("save.unmappable_replace"));
         }),

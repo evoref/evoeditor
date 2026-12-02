@@ -1168,6 +1168,10 @@ impl FileSystem for MemFs {
             {
                 s.files.insert(backup.clone(), entry);
             }
+            // 置換に失敗し、元のファイルが無傷と確かめられない: 失われた場合を模す
+            if e.detail == Some(FsErrorDetail::TargetUncertain) {
+                s.files.remove(path);
+            }
             return Err(e);
         }
         // シンボリックリンクはリンク先に書く。ダングリングは確認を経た保存 (`create_link_target`) だけがリンク先を作る

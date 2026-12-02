@@ -17,6 +17,7 @@ use eve_view::{DocumentId, JobId, Revision};
 use crate::document::LoadState;
 use crate::editor::state::EditorState;
 use crate::io::pending::Pending;
+use crate::io::swap_recovery::same_path;
 use crate::time::{Millis, Tick};
 use crate::ui_model::keys;
 use crate::{FsErrorKind, FsPath, JobError, JobKind, JobResult};
@@ -187,7 +188,7 @@ impl EditorState {
                 && self.swap_obsolete(id)
                 && e.discard_retry_at.is_none_or(|t| now >= t)
             {
-                self.spawn_swap_discard(id, &mut e);
+                self.discard_or_forget(id, &mut e);
             }
             // 書いていなければ記録は要らない
             if e.on_disk {
@@ -200,10 +201,12 @@ impl EditorState {
         let cur_path = self.docs.documents.get(&id).and_then(|d| d.path.clone());
         if e.on_disk && e.path != cur_path {
             if !busy && e.discard_retry_at.is_none_or(|t| now >= t) {
-                self.spawn_swap_discard(id, &mut e);
+                self.discard_or_forget(id, &mut e);
             }
-            self.io.swap.docs.insert(id, e);
-            return;
+            if e.on_disk {
+                self.io.swap.docs.insert(id, e);
+                return;
+            }
         }
         // 書込中の Snapshot より後の変更も、気づいた時刻を記録する (完了後に最新で 1 回、期限どおりに書くため)
         let covered = e.inflight.map(|(_, r)| r).or(e.written);
@@ -235,6 +238,27 @@ impl EditorState {
             e.first_change = None;
         }
         self.io.swap.docs.insert(id, e);
+    }
+
+    /// 要らなくなった文書 `id` のスワップを消す。スワップの名前はパスから作るので、ほかの文書 (保存中に閉じた後で同じファイルを
+    /// 開き直したものなど) が同じ名前に書いていれば、消さずに自分の記録だけ捨てる (消すのは最後に使う文書)。削除を投入する
+    /// 入口はここだけ。
+    ///
+    /// spec: 03 §10.2
+    fn discard_or_forget(&mut self, id: DocumentId, e: &mut SwapDoc) {
+        let shared = e.path.as_ref().is_some_and(|p| {
+            self.io.swap.docs.iter().any(|(other, o)| {
+                *other != id && o.on_disk && o.path.as_ref().is_some_and(|q| same_path(p, q))
+            })
+        });
+        if shared {
+            *e = SwapDoc {
+                last_start: e.last_start,
+                ..SwapDoc::default()
+            };
+        } else {
+            self.spawn_swap_discard(id, e);
+        }
     }
 
     /// 文書 `id` のディスクのスワップ (書いたときのパスの名前) を消すジョブを投入する。

@@ -663,6 +663,7 @@ impl FileSystem for UnixFs {
             abort(None, &mut flag);
             return Err(FsError::new(FsErrorKind::SourceFailed));
         };
+        hooks::point("before_replace");
         let mut leftover_tmp = None;
         let method = if existing.is_some() {
             if let Err(e) = hooked("replace", || fs::rename(&tmp, &target)) {
@@ -672,6 +673,14 @@ impl FileSystem for UnixFs {
                     (Some(a), Some(b)) if same_file_state(a, &b)
                 );
                 drop(replacing);
+                // 無傷と確かめられなければ、一時ファイルは新しい内容の唯一の写しかもしれない: フラグと一緒に残し、core に
+                // 伝える (05 §4.1 手順 8、03 §9.7.1 の (a)。Windows の `ReplacedMovedToBackup` と揃える)
+                if !intact && !opts.state_file {
+                    flag.log_leftover_tmp(&tmp, &e);
+                    let mut err = rename_error(e, path, intact);
+                    err.detail = Some(FsErrorDetail::TargetUncertain);
+                    return Err(err);
+                }
                 abort(None, &mut flag);
                 return Err(rename_error(e, path, intact));
             }
@@ -1097,6 +1106,53 @@ true
         );
         let actual = ufs.list_inflight().unwrap();
         assert!(actual.is_empty(), "{actual:?}");
+    }
+
+    // 置換の rename が失敗し、T が消えた・入れ替わった (無傷と確かめられない): 新しい内容の唯一の写しかもしれない一時ファイルと
+    // 保存中フラグを残し、core に伝える。状態ファイルはフラグが無いので残さない
+    // spec: 05 §4.1, 03 §9.7.1 の (a)
+    // verifies: FR-107
+    #[test]
+    fn 置換に失敗して_t_が無傷と確かめられなければ一時ファイルとフラグを残す() {
+        for replaced in [false, true] {
+            for errno in [libc::EIO, libc::EXDEV, libc::EACCES] {
+                let t = Tmp::new(&format!("uncertain{errno}{replaced}"));
+                let ufs = with_state(&t);
+                let a = t.p("a.txt");
+                fs::write(&a, b"old\n").unwrap();
+                let expect = stamp_of(&ufs, &a);
+                let target = a.clone();
+                hooks::on_point("before_replace", move || {
+                    fs::remove_file(&target).unwrap();
+                    if replaced {
+                        fs::write(&target, b"other writer\n").unwrap();
+                    }
+                });
+                let _g = hooks::inject_errno("replace", errno);
+                let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+                assert_eq!(e.detail, Some(FsErrorDetail::TargetUncertain), "{errno}");
+                assert!(e.target_suspect());
+                assert_ne!(e.kind, FsErrorKind::AtomicUnsupported, "{errno}");
+                let left = leftovers_outside_state(&t);
+                assert_eq!(left.len(), 1, "{left:?}");
+                assert_eq!(fs::read(t.p(&left[0])).unwrap(), b"new\n");
+                assert_eq!(flag_files(&t), 1);
+            }
+        }
+        let t = Tmp::new("uncertain-state");
+        let ufs = with_state(&t);
+        let a = t.p("s.toml");
+        fs::write(&a, b"old\n").unwrap();
+        let target = a.clone();
+        hooks::on_point("before_replace", move || fs::remove_file(&target).unwrap());
+        let _g = hooks::inject_errno("replace", libc::EIO);
+        let opts = SaveOptions {
+            state_file: true,
+            ..SaveOptions::user_file(Expect::Any)
+        };
+        let r = ufs.write_atomic(&FsPath::new(a), &mut Bytes(Some(b"new\n")), &opts);
+        assert!(r.is_err());
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
     }
 
     // REF-07: 上書きしない移動 (Linux は renameat2) を使えない FS では、ハードリンク + 削除で新規ファイルを作る

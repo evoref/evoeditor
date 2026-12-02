@@ -700,10 +700,16 @@ fn 保存を中止して終了の退避は_readonly_の標準入力の文書も�
 fn 置換を始めるのと門を閉じるのが競っても_どちらか一方だけが勝つ() {
     for _ in 0..200 {
         let c = eve_core::ReplacingCount::default();
+        // 同時に始める (スレッドを起こす時間の差で、いつも同じ側が先に着かないように)
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
         let worker = {
-            let c = c.clone();
-            std::thread::spawn(move || c.guard("a.txt"))
+            let (c, start) = (c.clone(), std::sync::Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                c.guard("a.txt")
+            })
         };
+        start.wait();
         let closed = c.close_if_idle();
         let guard = worker.join().expect("パニックしない");
         // ガードを取って返したスレッドは持ったまま終わるので、門が閉じたのは取れなかったときだけ

@@ -766,6 +766,7 @@ mod tests {
     struct CancelledMidSave {
         cancel: CancelToken,
         kind: FsErrorKind,
+        detail: Option<crate::FsErrorDetail>,
     }
     impl FileSystem for CancelledMidSave {
         fn metadata(&self, _: &FsPath) -> Result<FileMeta, FsError> {
@@ -784,17 +785,22 @@ mod tests {
             _: &SaveOptions,
         ) -> Result<SaveReport, FsError> {
             self.cancel.cancel();
-            Err(FsError::new(self.kind.clone()))
+            Err(FsError {
+                kind: self.kind.clone(),
+                detail: self.detail.clone(),
+                source: None,
+            })
         }
     }
 
-    fn save_cancelled_mid(kind: FsErrorKind) -> JobResult {
+    fn save_cancelled_mid(kind: FsErrorKind, detail: Option<crate::FsErrorDetail>) -> JobResult {
         let cancel = CancelToken::new();
         let p = JobPorts {
             stdin: None,
             fs: Arc::new(CancelledMidSave {
                 cancel: cancel.clone(),
                 kind,
+                detail,
             }),
             clock: Arc::new(StubClock),
             paths: Arc::new(StubPaths),
@@ -826,25 +832,35 @@ mod tests {
     #[test]
     fn 置換を始めた後の失敗は_取消しが届いていても失敗のまま返す() {
         let backup = FsPath::from("/.a.eve-bak-1");
-        let r = save_cancelled_mid(FsErrorKind::ReplacedMovedToBackup {
+        let moved = FsErrorKind::ReplacedMovedToBackup {
             backup: backup.clone(),
-        });
+        };
+        let r = save_cancelled_mid(moved, None);
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if e.kind == FsErrorKind::ReplacedMovedToBackup { backup: backup.clone() }),
             "{r:?}"
         );
-        let r = save_cancelled_mid(FsErrorKind::InPlaceFailed { backup: None });
+        let r = save_cancelled_mid(FsErrorKind::InPlaceFailed { backup: None }, None);
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if matches!(e.kind, FsErrorKind::InPlaceFailed { .. })),
+            "{r:?}"
+        );
+        // 置換に失敗し、元のファイルが無傷と確かめられない (03 §9.7.1 の (a) の表)
+        let r = save_cancelled_mid(
+            FsErrorKind::Other,
+            Some(crate::FsErrorDetail::TargetUncertain),
+        );
+        assert!(
+            matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.target_suspect()),
             "{r:?}"
         );
     }
 
     #[test]
     fn 何も書いていない失敗は_取消しが届いていれば取消しとして返す() {
-        let r = save_cancelled_mid(FsErrorKind::Conflict { current: None });
+        let r = save_cancelled_mid(FsErrorKind::Conflict { current: None }, None);
         assert!(
             matches!(
                 r,

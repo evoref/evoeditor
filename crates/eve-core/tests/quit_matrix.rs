@@ -14,6 +14,7 @@
 //! - (I6) 閉じた文書の内容 (退避用の公開物にだけある) を失わずに終わる: 終了のときに公開物が残っているなら退避を伴い、終了が
 //!   確定した後にどの結果が (失敗でも) 届いても、公開物は残り、もう一度終了しない。
 //! - (I7) 「破棄」と答えずに閉じた文書の内容は、保存先・退避先・公開物・開き直した文書のどれかにある (03 §9.7.1、Issue #708)。
+//! - (I8) 閉じた文書の控えがあるなら、その文書の保存か退避先への書込が終わっていない (03 §9.7.1 の「控えの不変条件」)。
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -343,6 +344,11 @@ impl Machine {
 
     fn check(&mut self) {
         self.check_copies();
+        assert!(
+            self.h.editor.state().closing_consistent(),
+            "(I8) 放されない控えがある: {:?}",
+            self.trace
+        );
         match self.quit() {
             Some(QuitRescue::None) => {
                 // 文書の番号は連番 (この試験で開く文書は多くて 32 個)
@@ -411,12 +417,14 @@ impl Machine {
                     self.check();
                 }
                 ("dialog", Some("unsaved" | "stdin_loading")) => self.step(Input::KeyD),
-                // 読込中の標準入力の文書の `Esc` は、照合の待ちより先に読むのをやめるかを尋ねる (04 §7.5)。別の文書を表示して
-                // 待ちを止める
+                // 読込中の標準入力の文書の `Esc` は、照合の待ちより先に読むのをやめるかを尋ねる (04 §7.5)。別の文書があれば、
+                // それを表示して待ちを止める (1 つだけなら待ちは無く、確認を閉じれば次の `app.quit` が効く)
                 ("dialog", Some("stdin_stop")) => {
                     self.step(Input::Esc);
-                    self.step(Input::Next);
-                    self.step(Input::Esc);
+                    if self.h.editor.state().documents_len() > 1 {
+                        self.step(Input::Next);
+                        self.step(Input::Esc);
+                    }
                 }
                 _ => self.step(Input::Esc),
             }
@@ -858,6 +866,22 @@ fn どの状態でも_長さ_2_の入力の列で_尋ねずに終了せず_終�
 #[test]
 fn どの状態でも_長さ_2_の入力の列で_尋ねずに終了せず_終了できる_その_4() {
     sweep(PARTS - 1);
+}
+
+// spec: 03 §9.7, 04 §7.5 (乱数の列で見つかった: 読込中の標準入力の文書だけになり、読むのをやめるかの確認が出ている)
+// verifies: FR-107
+#[test]
+fn 読込中の標準入力の文書だけでも終了できる() {
+    for io in [Io::Stalled, Io::Responds] {
+        let mut m = Machine::new(with_stdin(), "標準入力の読込中");
+        for i in [Input::Close, Input::KeyD, Input::Esc] {
+            m.step(i);
+        }
+        let st = m.h.editor.state();
+        assert_eq!(st.documents_len(), 1);
+        assert_eq!(st.confirm_name(), Some("stdin_stop"));
+        m.assert_can_quit(io);
+    }
 }
 
 proptest! {

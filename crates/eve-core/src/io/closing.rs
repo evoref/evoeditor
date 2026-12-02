@@ -8,7 +8,6 @@
 
 use eve_view::{DocumentId, EditorEvent, MessageLevel};
 
-use crate::FsErrorKind;
 use crate::document::Document;
 use crate::editor::state::EditorState;
 use crate::io::error_keys::reason_label;
@@ -34,10 +33,7 @@ fn target_suspect(r: &JobResult) -> bool {
         return false;
     };
     match err {
-        JobError::Fs(e) => matches!(
-            e.kind,
-            FsErrorKind::InPlaceFailed { .. } | FsErrorKind::ReplacedMovedToBackup { .. }
-        ),
+        JobError::Fs(e) => e.target_suspect(),
         // どの段で止まったかが分からない
         JobError::Panic | JobError::OutOfMemory { .. } => true,
         // 何も書いていない。新しい種類は、ここで扱いを決める (ワイルドカードを使わない)
@@ -89,8 +85,10 @@ impl EditorState {
             self.forget_closing(doc);
             return;
         }
-        // 失敗: 退避先への書込が終わるまで、公開物は緊急退避に残す
+        // 失敗: 退避先への書込が終わるまで、公開物は緊急退避に残す。公開物を作れなければ、退避の失敗と同じに開き直す (黙って
+        // 戻ると、控えと内容が誰にも扱われないまま残る)
         let Some(snapshot) = self.rescue_snapshot(doc, SnapshotScope::Any) else {
+            self.reopen_closed(doc, path, "no snapshot");
             return;
         };
         let job = self.jobs.spawn(
@@ -134,6 +132,21 @@ impl EditorState {
         false
     }
 
+    /// 控えがあるなら、その文書の保存か退避先への書込が終わっていない (試験用。03 §9.7.1 の「控えの不変条件」)。「保存を中止
+    /// して終了」を選んだ後は、緊急退避のために残す。
+    #[doc(hidden)]
+    pub fn closing_consistent(&self) -> bool {
+        self.ui.quit_abort.is_some()
+            || self.io.closing.keys().all(|doc| {
+                self.io.pending.values().any(|p| {
+                matches!(
+                    p,
+                    Pending::Save { doc: d, .. } | Pending::WriteRecovery { doc: d, .. } if d == doc
+                )
+            })
+            })
+    }
+
     fn forget_closing(&mut self, doc: DocumentId) {
         self.io.closing.remove(&doc);
         self.mark_snapshot_update(doc);
@@ -152,6 +165,8 @@ impl EditorState {
             return;
         };
         doc.clear_save_point();
+        // 読込は閉じたときにやめている (読込中のまま戻すと、編集も保存もできない)
+        doc.load_state = crate::document::LoadState::Ready;
         let taken = self.docs.documents.values().any(|d| {
             (d.path.is_some() && d.path == doc.path)
                 || d.identity_ref().same_file(doc.identity_ref())

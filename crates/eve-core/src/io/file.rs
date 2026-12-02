@@ -180,9 +180,12 @@ impl EditorState {
                 _ => {}
             }
         }
-        if let Some(closed) = self.docs.documents.remove(&doc) {
+        if let Some(mut closed) = self.docs.documents.remove(&doc) {
             // 変更なしの文書も控える (保存の失敗で元のファイルを信じられなくなることがある。03 §9.7.1)
             if saving {
+                // 保存を始めた文書は読み終えている。再読込・開き直しの途中なら、読込は下でやめるので旧本文が内容 (読込中のまま
+                // だと公開物を作れない)
+                closed.load_state = crate::document::LoadState::Ready;
                 let unsaved = closed.is_dirty() || closed.stdin_unsaved();
                 let closing = crate::io::closing::ClosingDoc {
                     doc: closed,
