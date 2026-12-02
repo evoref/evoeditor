@@ -11,9 +11,9 @@ use crate::document::Document;
 use super::Affinity;
 use super::WrapSettings;
 use super::cursor_in_rows;
+use super::units::MarkKind;
 use super::units::Unit;
 use super::units::is_plain_wide;
-use super::units::is_whitespace_mark;
 use super::units::line_content;
 use super::units::long_index;
 use super::units::long_units;
@@ -264,6 +264,16 @@ impl RowStyles {
             bracket_match: roles.get("ui.bracket_match"),
         }
     }
+
+    /// 種類 `kind` の Span の、重ねる前のスタイル (03 §14.5 の一番下)。
+    // spec: 03 §13.2, 03 §14.5
+    fn base(&self, kind: MarkKind) -> Style {
+        match kind {
+            MarkKind::Text => self.text,
+            MarkKind::Tab | MarkKind::IdeographicSpace => self.whitespace,
+            MarkKind::ControlChar => self.control_char,
+        }
+    }
 }
 
 /// 折り返した論理行のうち、作る表示行 1 本 (単位の範囲、継続行のずらし、行内の表示行の番号、最後の表示行か)。
@@ -366,20 +376,13 @@ pub(super) fn build_row(
         }
         let mut c = u.col - base + shift;
         let mut buf = [0u8; 4];
-        for (text, w, symbol) in u.parts(&mut buf) {
+        for (text, w, kind) in u.parts(&mut buf) {
             let (w, c0) = (w as usize, c);
             c += w;
             if w == 0 {
                 continue;
             }
-            let base = if !symbol {
-                marks.styles.text
-            } else if is_whitespace_mark(text) {
-                marks.styles.whitespace
-            } else {
-                marks.styles.control_char
-            };
-            let style = over(base, decor);
+            let style = over(marks.styles.base(kind), decor);
             if c0 >= win_end {
                 clipped_right = true;
                 break 'units;

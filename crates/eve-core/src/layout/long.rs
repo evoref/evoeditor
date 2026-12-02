@@ -176,7 +176,9 @@ impl CharWidth {
         {
             return usize::from(w);
         }
-        super::unit_slow(g, 0, col, self.tab, self.esc, true, &self.cfg).width
+        // 幅は空白の可視化の値に依らない
+        let show = eve_config::ShowWhitespace::Minimal;
+        super::unit_slow(g, 0, col, self.tab, self.esc, show, &self.cfg).width
     }
 
     /// 一般の経路: その char だけを 1 書記素とした幅 (`unit_slow` と同じ値)。
@@ -801,6 +803,7 @@ impl ColIndex {
 mod tests {
     use super::super::{unit_slow, units_with};
     use super::*;
+    use eve_config::ShowWhitespace;
     use eve_text::Text;
 
     fn rule() -> CharWidth {
@@ -809,7 +812,7 @@ mod tests {
 
     /// 通常の行の経路 (`units_with`) の各単位の (バイト位置, 表示列, 幅)。
     fn by_units(s: &str, r: &CharWidth) -> Vec<(usize, usize, usize)> {
-        units_with(s, r.esc, true, &r.cfg)
+        units_with(s, r.esc, ShowWhitespace::Minimal, &r.cfg)
             .iter()
             .map(|u| (u.byte, u.col, u.width))
             .collect()
@@ -842,7 +845,7 @@ mod tests {
                     let Some(c) = char::from_u32(v) else { continue };
                     let g = c.to_string();
                     for col in [0, 3] {
-                        let u = unit_slow(&g, 0, col, r.tab, esc, true, &cfg);
+                        let u = unit_slow(&g, 0, col, r.tab, esc, ShowWhitespace::Minimal, &cfg);
                         assert_eq!(r.of(c, col), u.width, "U+{v:04X} col {col}");
                     }
                 }
@@ -918,7 +921,7 @@ mod tests {
         let r = rule();
         let ix = ColIndex::build(&t, ls, ls + s.len(), r.clone());
         let (points, _, _) = ix.built_state();
-        let units = units_with(&s, r.esc, true, &r.cfg);
+        let units = units_with(&s, r.esc, ShowWhitespace::Minimal, &r.cfg);
         assert!(points.len() >= BLOCK * 3 / STEP);
         let starts: std::collections::HashSet<usize> = units.iter().map(|u| u.byte).collect();
         assert!(points.iter().all(|p| starts.contains(&p.byte)));
@@ -1678,7 +1681,11 @@ mod tests {
             }
             let mut d = Document::from_text(Text::from(format!("{}\nnext", x.line).as_str()), fmt);
             d.display.tab_width = x.tab;
-            d.display.show_whitespace = x.ws;
+            d.display.show_whitespace = if x.ws {
+                ShowWhitespace::Minimal
+            } else {
+                ShowWhitespace::Off
+            };
             d.display.ambiguous_wide = x.ambiguous_wide;
             d
         }
