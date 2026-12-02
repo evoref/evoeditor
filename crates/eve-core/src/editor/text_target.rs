@@ -68,8 +68,8 @@ impl EditorState {
 
     /// 経路 `from` で今届いた文字の行き先。状態は変えない (`&mut` は、入力欄があるかの判定を `input_mut` と共有するため)。
     ///
-    /// 確認・ヘルプ・検索バーのボタンの間の貼り付けの一部が下の本文へ入るのは、M38 の前からの振る舞い
-    /// (`tests/text_target.rs` の表で固定している)。
+    /// オーバーレイ・検索バーにフォーカスがある間は、入力欄が無ければ下の本文へ入れない (04 §6.6 の「行き先の無いペースト」)。
+    /// 経路と状態の組ごとの行き先は `tests/text_target.rs` の表で固定している。
     ///
     /// spec: 02 §7.2, 04 §6.6
     pub(crate) fn text_target(&mut self, from: TextSource) -> TextTarget {
@@ -80,14 +80,10 @@ impl EditorState {
             }
             InputFocus::Overlay if self.is_dialog() => match from {
                 TextSource::Typed => TextTarget::Dialog,
-                TextSource::Paste => TextTarget::Discard,
-                TextSource::ClipboardReply => TextTarget::Editor,
+                TextSource::Paste | TextSource::ClipboardReply => TextTarget::Discard,
             },
             // 入力欄の無い面 (ヘルプ・検索バーのボタン)
-            InputFocus::Overlay | InputFocus::SearchBar => match from {
-                TextSource::Typed => TextTarget::Discard,
-                TextSource::Paste | TextSource::ClipboardReply => TextTarget::Editor,
-            },
+            InputFocus::Overlay | InputFocus::SearchBar => TextTarget::Discard,
         }
     }
 }
