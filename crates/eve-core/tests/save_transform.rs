@@ -436,7 +436,7 @@ fn 確認の後の投入し直しでは二度当てない() {
     let rev = revision(&h);
     let (_, body, _) = dialog(&h).expect("保存の失敗の確認");
     assert!(body.contains(KEPT), "{body}");
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xa\n");
     assert_eq!(revision(&h), rev, "もう一度は変換しない");
@@ -464,7 +464,7 @@ fn 別名で保存へ移ったら前のパスの値で当てた変換のまま�
     save(&mut h);
     let rev = revision(&h);
     // 別名で保存 (既定) → 名前の入力 (markdown は末尾の空白を除かない言語だが、判定し直さない)
-    h.keys("a");
+    h.answer_key("a");
     assert_eq!(h.overlay(), "prompt");
     h.text("/w/b.md");
     h.keys("enter");
@@ -522,7 +522,7 @@ fn 書けずに終わっても変換は本文に残り_1_回の_undo_で戻り_�
     save(&mut h);
     let (_, body, _) = dialog(&h).expect("保存の失敗の確認");
     assert!(body.contains(KEPT), "{body}");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     let m = message(&mut h);
     assert!(m.starts_with("退避先"), "{m}");
@@ -632,7 +632,7 @@ fn 区分_d_の確認の承認を変換の後に引き継ぎ_busy_の再試行�
     // 変換の後の Busy: 保存の失敗の確認
     let (_, body, _) = dialog(&h).expect("保存の失敗の確認");
     assert!(body.contains(KEPT), "{body}");
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert!(dialog(&h).is_none(), "区分 D の確認を出し直さない");
     assert!(!h.is_dirty());
@@ -935,7 +935,7 @@ fn 表現不能の確認で_utf_8_で保存しても二度当てない() {
     let rev = revision(&h);
     let (title, _, _) = dialog(&h).expect("表現不能の確認");
     assert_ne!(title, "");
-    h.keys("u");
+    h.answer_key("u");
     h.run_jobs();
     assert_eq!(revision(&h), rev, "もう一度は変換しない");
     assert_eq!(disk(&h, PATH), "a\n\u{1F600}");
@@ -963,7 +963,7 @@ fn 読み取り専用を解除して保存する流れでは解除の後に当�
     h.run_jobs();
     assert_eq!(h.doc_text(), "xa", "解除の後なのでかける");
     // Busy の再試行: 読み取り専用の解除の確認は出し直さない (承認を引き継ぐ)
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert!(dialog(&h).is_none());
     assert_eq!(disk(&h, PATH), "xa");
@@ -1075,7 +1075,7 @@ fn つながりの確認で_このまま保存しても二度当てない() {
     h.run_jobs();
     let (title, _, _) = dialog(&h).expect("つながりの確認");
     assert!(title.contains("開き直す"), "{title}");
-    h.text("s");
+    h.answer_key("s");
     h.run_jobs();
     assert_eq!(transforms(&h), 1, "もう一度は変換しない");
     assert_eq!(
@@ -1095,7 +1095,7 @@ fn 直接上書き_ハードリンク_バックアップなし_置換の後の�
     h.clear_log();
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::AtomicUnsupported);
     save(&mut h);
-    h.text("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xa\n");
     assert_eq!(transforms(&h), 1);
@@ -1114,11 +1114,11 @@ fn 直接上書き_ハードリンク_バックアップなし_置換の後の�
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::AtomicUnsupported);
     h.fs.fail_next(FsOp::WriteInPlace, FsErrorKind::BackupFailed);
     save(&mut h);
-    h.text("o");
+    h.answer_key("o");
     h.run_jobs();
     let (title, _, _) = dialog(&h).expect("バックアップなしの確認");
     assert!(title.contains("バックアップ"), "{title}");
-    h.text("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xa\n");
     assert_eq!(transforms(&h), 1);
@@ -1129,7 +1129,7 @@ fn 直接上書き_ハードリンク_バックアップなし_置換の後の�
     h.clear_log();
     save(&mut h);
     assert!(dialog(&h).is_some(), "ハードリンクの確認");
-    h.text("b");
+    h.answer_key("b");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xa\n");
     assert_eq!(transforms(&h), 1);
@@ -1140,10 +1140,10 @@ fn 直接上書き_ハードリンク_バックアップなし_置換の後の�
     h.clear_log();
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     let (_, _, _) = dialog(&h).expect("置換の一覧の確認");
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(transforms(&h), 1, "置換の後の投入し直しで変換しない");
     let saved = h.fs.read(PATH).expect("ある");
@@ -1166,7 +1166,7 @@ fn 保存のジョブを待つ間は印を変えず_再試行で後から打っ�
     h.cmd("file.save");
     h.run_jobs();
     // Busy の再試行: 同じ連鎖なので、新しい空白には変換を当てない
-    h.text("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xa  ");
 }
@@ -1190,7 +1190,7 @@ fn 保存の間の編集で出し直した未保存の確認の保存は新し�
         "保存の間の編集で dirty なので終了しない"
     );
     assert_eq!(h.overlay(), "dialog", "未保存の確認を出し直す");
-    h.text("s");
+    h.answer_key("s");
     h.run_jobs();
     assert_eq!(
         disk(&h, PATH),

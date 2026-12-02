@@ -114,8 +114,12 @@ impl Machine {
         })
     }
 
-    /// 確認の文字のキー。未保存の確認 (読込中の標準入力のものを含む) の「破棄」なら、答えた文書を覚える。
+    /// 確認の文字のキー。未保存の確認 (読込中の標準入力のものを含む) の「破棄」なら、答えた文書を覚える。非同期に開いた
+    /// 確認の待ち (04 §8.3.1) で打鍵が捨てられて網羅が減らないように、確認が出ていれば待ちが明けてから打つ。
     fn key(&mut self, s: &str) {
+        if self.h.editor.state().confirm_name().is_some() {
+            self.h.advance_ms(eve_core::CONFIRM_KEY_WAIT_MS.0);
+        }
         let st = self.h.editor.state();
         if s == "d" && matches!(st.confirm_name(), Some("unsaved" | "stdin_loading")) {
             let doc = self.h.doc_id();
@@ -489,7 +493,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = unmappable();
         h.cmd("file.save");
         h.run_jobs();
-        h.text("r");
+        h.answer_key("r");
         assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
         h
     }),
@@ -498,7 +502,7 @@ const STATES: &[(&str, Build)] = &[
         h.cmd("app.quit");
         h.text("s");
         h.run_jobs();
-        h.text("r");
+        h.answer_key("r");
         assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
         h
     }),
@@ -507,7 +511,7 @@ const STATES: &[(&str, Build)] = &[
         h.cmd("app.quit");
         h.text("s");
         h.run_jobs();
-        h.text("r");
+        h.answer_key("r");
         h.run_jobs();
         assert_eq!(
             h.editor.state().confirm_name(),
@@ -581,7 +585,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = two_edited();
         h.cmd("file.save");
         fail_save(&mut h);
-        h.text("r");
+        h.answer_key("r");
         assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
         h
     }),
@@ -589,7 +593,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = two_edited();
         h.cmd("file.save");
         fail_save(&mut h);
-        h.text("r");
+        h.answer_key("r");
         h.cmd("app.quit");
         h
     }),
@@ -606,7 +610,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = two_edited();
         h.cmd("file.save");
         fail_save(&mut h);
-        h.text("r");
+        h.answer_key("r");
         h.open(B);
         h.cmd("file.save");
         assert_eq!(h.pending_jobs(), 2);
@@ -616,7 +620,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = two_edited();
         h.cmd("file.save");
         fail_save(&mut h);
-        h.text("r");
+        h.answer_key("r");
         h.cmd("buffer.close");
         h.text("d");
         assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
@@ -628,7 +632,7 @@ const STATES: &[(&str, Build)] = &[
             let mut h = two_edited();
             h.cmd("file.save");
             fail_save(&mut h);
-            h.text("r");
+            h.answer_key("r");
             h.cmd("buffer.close");
             h.text("d");
             h.open(B);
@@ -652,7 +656,7 @@ const STATES: &[(&str, Build)] = &[
         let mut h = two_edited().with_file("/w/b.bin", b"a\0b\0c\0\x01\x02");
         h.open("/w/b.bin");
         h.run_jobs();
-        h.text("e");
+        h.answer_key("e");
         assert_eq!(h.overlay(), "prompt");
         h
     }),

@@ -69,7 +69,7 @@ fn replacing() -> Harness {
     h.text("\u{1F600}");
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
     h.clear_log();
     h
@@ -81,7 +81,7 @@ fn writing_recovery() -> Harness {
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "退避先への書込を待つ");
     h.clear_log();
     h
@@ -224,7 +224,7 @@ fn 応答しない退避の書込の後に始めた保存があっても_中止�
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     // 退避の書込は終わらない。b.txt の保存はその後ろに並ぶ
     let _stuck = h.run_one_job_held();
     h.open(B);
@@ -306,7 +306,7 @@ fn 退避先に書けたら終了を続け_書けなかったら終了をやめ�
     assert_eq!(h.fs.recovery_written().len(), 1);
     assert!(h.messages().iter().any(|m| m == "info.save.to_recovery"));
     assert_eq!(confirm(&h), Some("unsaved"));
-    h.text("d");
+    h.answer_key("d");
     assert_eq!(rescue(&h), Some(QuitRescue::None));
     // 書けなかった: 失敗を示し、終了はやめる
     let mut h = writing_recovery();
@@ -452,7 +452,7 @@ fn 全保存は_退避先への書込を待つ文書を飛ばす() {
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     h.cmd("file.save_all");
     assert_eq!(h.pending_jobs(), 2, "a.txt の 2 つ目の保存を始めない");
     h.run_jobs();
@@ -503,7 +503,7 @@ fn ほかの文書を退避先に書く間の_app_save_and_quit_は_保存して
     h.cmd("file.save");
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     let recovery = h.run_one_job_held();
     h.open(B);
     h.cmd("app.save_and_quit");
@@ -552,7 +552,7 @@ fn 開くときの確認や文字コードの入力がパレットに置き換�
     for encoding in [false, true] {
         let mut h = asking_binary();
         if encoding {
-            h.text("e");
+            h.answer_key("e");
         }
         h.clear_log();
         h.cmd("ui.palette_open");
@@ -580,7 +580,7 @@ fn 保存を待つ終了の_2_回目の要求は_開くときの文字コード�
     h.cmd("app.quit");
     h.open("/w/b.bin");
     h.run_jobs();
-    h.text("e");
+    h.answer_key("e");
     assert_eq!(h.overlay(), "prompt");
     h.cmd("app.quit");
     h.advance_ms(6000);
@@ -688,7 +688,7 @@ fn 保存の連鎖の確認と入力の間の終了の要求は無視して_先�
         ("開くときの確認", asking_binary),
         ("開くときの文字コードの入力", || {
             let mut h = asking_binary();
-            h.text("e");
+            h.answer_key("e");
             assert_eq!(h.overlay(), "prompt");
             h
         }),
@@ -776,7 +776,7 @@ fn 終了を待つ保存の_1_件を中止したら_ほかの保存の完了で�
     assert_eq!((h.overlay(), rescue(&h)), ("", None));
     // 退避先に保存 (終了は、書き終えても進まない)
     let mut h = quitting_one_failed();
-    h.text("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.fs.recovery_written().len(), 1);
     assert_eq!((h.overlay(), rescue(&h)), ("", None));
@@ -1047,7 +1047,7 @@ fn 終了を運ぶ確認がほかの文書の確認に置き換わったら_終�
     assert!(m.contains(B), "後の失敗の確認: {m}");
     assert!(h.editor.state().quit_carried());
     // b.txt を別名で保存すると、置き換わった a.txt を尋ね直す
-    h.text("a");
+    h.answer_key("a");
     h.text("/w/n.txt");
     h.keys("enter");
     h.run_jobs();

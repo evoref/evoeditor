@@ -204,7 +204,7 @@ const JP: &str = "日本語のテキストエディタです。これは文章�
 fn reopen_as(h: &mut Harness, enc: &str) {
     // 開くときの確認 (バイナリ・不正バイトなど) が出ていれば、読み取り専用で開く
     if h.overlay() == "dialog" {
-        h.keys("r");
+        h.answer_key("r");
         h.run_jobs();
     }
     h.cmd_with(

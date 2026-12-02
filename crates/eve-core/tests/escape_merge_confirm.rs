@@ -32,6 +32,12 @@ fn press(h: &mut Harness, k: &str) {
     h.run_jobs();
 }
 
+/// 開いた後の待ち (04 §8.3.1) が明けてから、確認の文字のキーで答える。
+fn answer(h: &mut Harness, s: &str) {
+    h.answer_key(s);
+    h.run_jobs();
+}
+
 fn esc(h: &mut Harness) {
     h.keys("esc");
     h.run_jobs();
@@ -338,7 +344,7 @@ fn このまま保存で書き_開き直すとつながった文字として読�
     let mut s = sjis_joined();
     save(&mut s);
     assert_merge_confirm(&mut s);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_eq!(s.overlay(), "", "{:?}", s.messages());
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), joined_bytes(""));
     assert!(!doc(&s).is_dirty(), "保存点はその Revision");
@@ -362,7 +368,7 @@ fn このまま保存で書き_開き直すとつながった文字として読�
 fn このまま保存の完了のメッセージは開き直すと変わる件数を言う() {
     let mut s = sjis_joined();
     save(&mut s);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     let f = s.frame();
     let text = cell_text(&f.messages.current.as_ref().unwrap().text);
     assert_eq!(
@@ -377,12 +383,12 @@ fn 承認の後の失敗からの再試行と別名で保存では確認を繰�
     let mut s = sjis_joined();
     save(&mut s);
     s.fs.fail_next(eve_testkit::FsOp::WriteAtomic, eve_core::FsErrorKind::Busy);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_eq!(s.overlay(), "dialog", "保存の失敗の選択");
     let (title, ..) = dialog(&mut s);
     assert_ne!(title, "開き直すと文字が変わる箇所");
     // 再試行
-    press(&mut s, "t");
+    answer(&mut s, "t");
     assert_eq!(s.overlay(), "", "{:?}", s.messages());
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), joined_bytes(""));
     assert_eq!(last_message(&s).as_deref(), Some("info.save.escape_merged"));
@@ -391,8 +397,8 @@ fn 承認の後の失敗からの再試行と別名で保存では確認を繰�
     let mut s = sjis_joined();
     save(&mut s);
     s.fs.fail_next(eve_testkit::FsOp::WriteAtomic, eve_core::FsErrorKind::Busy);
-    press(&mut s, "s");
-    press(&mut s, "a");
+    answer(&mut s, "s");
+    answer(&mut s, "a");
     assert_eq!(s.overlay(), "prompt");
     s.text("/w/b.txt");
     s.keys("enter");
@@ -412,14 +418,14 @@ fn 保存の待ちの間に編集していたら承認を覚えずにもう一�
     s.text("w");
     s.run_jobs();
     assert_merge_confirm(&mut s);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_merge_confirm(&mut s);
     assert_eq!(
         s.fs.read("/w/a.txt").unwrap(),
         before,
         "承認を使わずに今の Snapshot で保存し直し、もう一度確認する"
     );
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_eq!(s.overlay(), "", "{:?}", s.messages());
     assert_eq!(
         s.fs.read("/w/a.txt").unwrap(),
@@ -433,7 +439,7 @@ fn つながりが変わったらもう一度確認する() {
     let mut s = sjis_joined();
     save(&mut s);
     s.fs.fail_next(eve_testkit::FsOp::WriteAtomic, eve_core::FsErrorKind::Busy);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     esc(&mut s);
     assert_eq!(s.overlay(), "");
     // 2 つ目のつながりを足す (`<0x81>` を複製して `@` の前に置く)
@@ -459,11 +465,11 @@ fn 直接上書きでも書く前に確認し_承認を引き継いで直接上�
     assert_merge_confirm(&mut s);
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), before, "何も書かない");
     assert_eq!(s.fs.paths(), paths, "一時ファイルも作らない");
-    press(&mut s, "s");
+    answer(&mut s, "s");
     let (title, ..) = dialog(&mut s);
     assert_eq!(title, "ハードリンクのファイル");
     s.clear_log();
-    press(&mut s, "k");
+    answer(&mut s, "k");
     assert_eq!(s.overlay(), "", "{:?}", s.messages());
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), joined_bytes(""));
     assert_eq!(
@@ -482,7 +488,7 @@ fn 直接上書きのジョブのつながりで_このまま保存_しても直
     let before = s.fs.read("/w/a.txt").unwrap();
     let paths = s.fs.paths();
     save(&mut s);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     // ハードリンクの確認で「リンクを保って直接上書き」。投入した直接上書きのジョブは実行せずに、結果を作って渡す
     let CommandResult::Pending(job) = s.answer(0) else {
         panic!("直接上書きの保存を投入する")
@@ -515,7 +521,7 @@ fn 直接上書きのジョブのつながりで_このまま保存_しても直
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), before, "何も書かない");
     assert_eq!(s.fs.paths(), paths, "バックアップも作らない");
     s.clear_log();
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_eq!(s.overlay(), "", "{:?}", s.messages());
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), joined_bytes(""));
     assert_eq!(
@@ -567,7 +573,7 @@ fn 承認がある文書は全保存で保存する() {
     let mut s = sjis_joined();
     save(&mut s);
     s.fs.fail_next(eve_testkit::FsOp::WriteAtomic, eve_core::FsErrorKind::Busy);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     esc(&mut s);
     assert!(doc(&s).is_dirty());
     run(&mut s, "file.save_all", Args::new());
@@ -619,7 +625,7 @@ fn 終了の前の保存で_このまま保存_を選ぶと書いて終了する
     run(&mut s, "app.quit", Args::new());
     press(&mut s, "s");
     assert_merge_confirm(&mut s);
-    press(&mut s, "s");
+    answer(&mut s, "s");
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), joined_bytes(""));
     assert_eq!(quit_effect(&s), Some((0, QuitRescue::None, Vec::new())));
 }
