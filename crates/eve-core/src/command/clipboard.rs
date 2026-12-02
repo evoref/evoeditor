@@ -55,6 +55,7 @@ use eve_view::{
 
 use crate::command::{CommandCtx, CommandResult, RejectReason};
 use crate::editor::state::EditorState;
+use crate::editor::text_target::{TextSource, TextTarget};
 use crate::ui_model::keys;
 
 /// `Inline` にする上限 (これ未満は core が文字列化する)。
@@ -314,30 +315,45 @@ impl EditorState {
 
     /// `InputEvent::ClipboardContent` の応答。最後の要求の token と違えば捨てる。届いた時点の Selection に貼り付ける。
     /// 読み取れなかった (`None`) ときは内部レジスタの内容を貼り付ける (05 §8.1)。本文へは内部レジスタと照合して入れる
-    /// (03 §8.3.1。`edit::paste_text`)。
+    /// (03 §8.3.1。`edit::paste_text`)。行き先は `text_target`。
+    ///
+    /// spec: 03 §12.6, 04 §6.6
     pub fn on_clipboard_content(&mut self, token: ClipboardToken, text: Option<String>) {
         if self.clipboard.token != Some(token) {
             return;
         }
         self.clipboard.token = None;
-        // 入力欄 (プロンプト・パレット・検索バー) が出ていれば、そこへ最初の行だけを貼り付ける (04 §6.6)。
-        // 入力欄は文書ではないので照合せず、届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)
-        if self.input_mut_available() {
-            let t = match text {
-                Some(t) => t,
-                None => {
-                    self.notify_clipboard_fallback(ClipboardFallbackReason::ReadFailed);
-                    match &self.clipboard.register {
-                        Some(src) => src.to_text(),
-                        None => return,
-                    }
-                }
-            };
-            let line = t.lines().next().unwrap_or("").to_owned();
-            self.prompt_paste(&line);
-            self.notify_field_paste(&t);
-            return;
+        match self.text_target(TextSource::ClipboardReply) {
+            TextTarget::Editor => self.paste_reply_into_editor(text),
+            TextTarget::Field => self.paste_reply_into_field(text),
+            TextTarget::Dialog | TextTarget::Discard => {}
         }
+    }
+
+    /// 貼り付けの応答を、入力欄 (プロンプト・パレット・検索バー) へ最初の行だけ入れる (04 §6.6)。入力欄は文書ではないので
+    /// 照合せず、届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)。
+    ///
+    /// spec: 04 §6.6, 03 §8.3.1
+    fn paste_reply_into_field(&mut self, text: Option<String>) {
+        let t = match text {
+            Some(t) => t,
+            None => {
+                self.notify_clipboard_fallback(ClipboardFallbackReason::ReadFailed);
+                match &self.clipboard.register {
+                    Some(src) => src.to_text(),
+                    None => return,
+                }
+            }
+        };
+        let line = t.lines().next().unwrap_or("").to_owned();
+        self.prompt_paste(&line);
+        self.notify_field_paste(&t);
+    }
+
+    /// 貼り付けの応答を、フォーカスのペインの本文へ入れる (編集できなければ理由を知らせて捨てる)。
+    ///
+    /// spec: 03 §12.6, 03 §8.3.1
+    fn paste_reply_into_editor(&mut self, text: Option<String>) {
         let editable = self
             .active_document()
             .and_then(|d| self.docs.documents.get(&d))
