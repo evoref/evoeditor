@@ -224,8 +224,10 @@ fn 名前を差し替え続けてもリンクの先を読まない() {
     fs::write(secret.join(CFG), b"secret").unwrap();
     fs::write(d.join(CFG), b"x").unwrap();
     let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // 差し替えた周の数 (読む側が先に終わると、差し替えと重ならず試験にならない)
+    let laps = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
     let worker = {
-        let (d, secret, stop) = (d.clone(), secret.clone(), stop.clone());
+        let (d, secret, stop, laps) = (d.clone(), secret.clone(), stop.clone(), laps.clone());
         // 試験だけの差し替えのスレッド
         #[allow(clippy::disallowed_methods)]
         std::thread::spawn(move || {
@@ -243,11 +245,19 @@ fn 名前を差し替え続けてもリンクの先を読まない() {
                 }
                 let _ = fs::remove_file(d.join(CFG));
                 let _ = fs::write(d.join(CFG), b"x");
+                laps.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
             made_link
         })
     };
-    for _ in 0..300 {
+    // 300 回以上、かつ差し替えが 50 周を超えるまで読む (混んだ機械でスレッドの開始が遅れても重なるように。上限 30 秒)
+    let started = std::time::Instant::now();
+    let mut reads = 0;
+    while reads < 300
+        || (laps.load(std::sync::atomic::Ordering::Relaxed) < 50
+            && started.elapsed() < std::time::Duration::from_secs(30))
+    {
+        reads += 1;
         if let Ok(CheckedRead::Read { bytes }) = try_rc(&d, CFG, NO_SAFE) {
             assert_ne!(bytes, b"secret", "リンクの先を読んだ");
         }
@@ -546,7 +556,10 @@ fn chmod(p: &Path, mode: u32) {
 #[cfg(unix)]
 fn euid() -> u32 {
     use std::os::unix::fs::MetadataExt;
-    let d = std::env::temp_dir().join(format!("eve-owner-uid-{}", std::process::id()));
+    // 名前は呼ぶたびに変える (`cargo test` では同じプロセスの試験が並行に呼び、互いのディレクトリを消し合う)
+    static SEQ: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let d = std::env::temp_dir().join(format!("eve-owner-uid-{}-{n}", std::process::id()));
     fs::create_dir_all(&d).unwrap();
     let uid = fs::metadata(&d).unwrap().uid();
     let _ = fs::remove_dir_all(&d);
