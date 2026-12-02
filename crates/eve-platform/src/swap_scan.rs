@@ -112,7 +112,7 @@ pub(crate) fn process_alive(pid: u32, started_at: Option<FileTime>) -> bool {
 }
 
 /// 自分のプロセスが書いたものか (pid と起動時刻が一致する)。
-fn is_mine(pid: u32, started_at: Option<FileTime>) -> bool {
+pub(crate) fn is_mine(pid: u32, started_at: Option<FileTime>) -> bool {
     if pid != std::process::id() {
         return false;
     }

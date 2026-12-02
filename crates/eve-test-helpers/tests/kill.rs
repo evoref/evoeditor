@@ -314,6 +314,15 @@ fn 空のファイルの上への置き換えの中断では空の_t_と完全�
     let tmp = r.tmp.expect("一時ファイルの場所");
     assert_eq!(fs::read(tmp.as_path()).unwrap(), NEW, "完全な新しい内容");
     assert_eq!(e.flags(), 1, "報告した記録は残す");
+    // 起動時の走査でも、空の T を「フォルダの中身が見えている証拠」として記録を消さず、唯一の写しかもしれないと示す (Issue #704)
+    let l = e.scan();
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert_eq!((l[0].kind, l[0].target_empty), (LeftoverKind::Tmp, true));
+    assert_eq!(l[0].tmp.as_ref(), Some(&tmp));
+    assert_eq!(e.flags(), 1);
+    // 一時ファイルを消した後は、空の T が在るのでフラグも片付く
+    e.act(&l[0], LeftoverOp::DeleteTmp).expect("消せる");
+    assert_eq!(e.flags(), 0);
 }
 
 // 置き換えの後の中断では T は完全で、一時ファイルは無い。報告せずにフラグを片付ける
@@ -507,14 +516,21 @@ impl Env {
             kind,
         };
         let mut out = Vec::new();
-        assert!(run_job(req, &ports, &CancelToken::new(), &mut |r| out.push(r)).is_done());
+        let cancel = CancelToken::new();
+        // 区切って譲るジョブ (`LeftoverScan`) は続きを最後まで回す
+        let mut next = Some(req);
+        while let Some(req) = next {
+            let (id, doc, base) = (req.id, req.doc, req.base);
+            let step = run_job(req, &ports, &cancel, &mut |r| out.push(r));
+            next = step.requeue(id, doc, base, &cancel, &mut |r| out.push(r));
+        }
         out.pop().expect("結果がある").body
     }
 
-    /// 起動時の走査 (`RecoveryScan`) が作る置換途中の痕跡の提案。
+    /// 起動時の走査 (`LeftoverScan`) が作る置換途中の痕跡の提案。
     fn scan(&self) -> Vec<Leftover> {
-        match self.run(JobKind::RecoveryScan) {
-            JobResult::RecoveryFound { leftovers, .. } => leftovers,
+        match self.run(JobKind::LeftoverScan { walk: None }) {
+            JobResult::LeftoversFound { leftovers } => leftovers,
             other => panic!("{other:?}"),
         }
     }

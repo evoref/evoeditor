@@ -1022,3 +1022,72 @@ fn 状態ディレクトリに触れないジョブだけなら_応答しない�
     assert_eq!(h.pending_jobs(), 1, "保存先の確かめ (metadata)");
     assert!(!h.editor.state_dir_busy());
 }
+
+/// 起動時の痕跡の走査が途中 (記録 2 件) で、変更ありの a.txt の保存が待ち、「保存を中止して終了」を選んだ状態。`stalled` なら、
+/// 走査が `io` を占めたまま応答しない。
+fn aborting_during_leftover_scan(stalled: bool) -> Harness {
+    let mut h = Harness::builder()
+        .defer_start()
+        .file(A, TEXT.as_bytes())
+        .build();
+    h.serial_io();
+    for i in 1..=2 {
+        let target = format!("/mnt/x/{i}.txt");
+        h.fs.add_inflight(eve_core::InflightRecord {
+            tmp: Some(FsPath::from(format!("{target}.eve-tmp").as_str())),
+            target: FsPath::from(target.as_str()),
+            pid: 100,
+            started_at: None,
+            method: eve_core::SaveMethod::Atomic,
+            backup: None,
+            backup_recorded: false,
+            backup_complete: false,
+            flag: FsPath::from(format!("/s/inflight/{i}.toml").as_str()),
+            malformed: false,
+        });
+    }
+    h.editor.open_initial(Some(A), false);
+    while h.pending_jobs() > 1 {
+        assert!(h.run_one_job());
+    }
+    assert!(h.run_one_job(), "記録の列挙");
+    assert_eq!(h.pending_jobs(), 1, "走査の続き");
+    assert!(h.editor.state_dir_busy(), "区切って譲る間も、終わるまで真");
+    h.text("x");
+    h.stall_io(stalled);
+    save(&mut h);
+    quit(&mut h);
+    quit(&mut h);
+    assert_eq!(confirm(&h), Some("quit_saving"));
+    h.answer(1);
+    assert_eq!(rescue(&h), None, "保存の取消しの結果を待つ");
+    h
+}
+
+// 走査は利用者のボリュームも調べる。応答していれば次の区切りで終わらせ、残りの T を待たず、代替の退避先にも回さない
+// spec: 03 §9.7.1 の (b)・(c)
+// verifies: FR-107
+#[test]
+fn 痕跡の走査の途中で中止して終了すると_次の区切りで走査をやめて終わる() {
+    let mut h = aborting_during_leftover_scan(false);
+    assert_eq!(h.pending_jobs(), 2, "走査の続きと保存");
+    assert!(h.run_one_job());
+    assert!(h.run_one_job());
+    assert_eq!(h.pending_jobs(), 0, "走査の続きを積まない");
+    assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
+    assert!(!h.editor.state_dir_busy(), "状態ディレクトリに退避する");
+    assert_eq!(h.fs.inflight_records().len(), 2, "次の起動でまた調べる");
+}
+
+// spec: 03 §9.7.1 の (b)・(c)
+// verifies: FR-107
+#[test]
+fn 痕跡の走査が応答しないまま中止して終了しても_2_秒で抜けて代替の退避先に回る() {
+    let mut h = aborting_during_leftover_scan(true);
+    h.run_jobs();
+    h.advance_ms(1999);
+    assert_eq!(rescue(&h), None);
+    h.advance_ms(1);
+    assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
+    assert!(h.editor.state_dir_busy());
+}
