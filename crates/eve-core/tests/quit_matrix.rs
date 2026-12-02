@@ -20,8 +20,9 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eve_core::{Args, DocumentId, FsErrorKind, JobOutput, JobResult, OpenOptions, StdinKind};
+use eve_testkit::helpers::cell_text;
 use eve_testkit::{FakeStdin, FsOp, Harness};
-use eve_view::{Effect, JobId, QuitRescue, Revision};
+use eve_view::{Answer, Effect, JobId, OverlayModel, Query, QuitRescue, Revision};
 use proptest::prelude::*;
 
 const A: &str = "/w/a.txt";
@@ -87,6 +88,10 @@ struct Machine {
     /// 今の終了の試みの中で「破棄」と答えた文書と、そのときの Revision。
     discarded: Vec<(DocumentId, Revision)>,
     trace: Vec<String>,
+    /// 終了が確定した時点の (I1) を確かめた。
+    quit_judged: bool,
+    /// 最後の未保存の確認の本文と、それが尋ねている文書。
+    asked: Option<(String, DocumentId)>,
     /// 変更ありの文書の、最後に見た本文 (閉じた後は、ディスクに写しができるまで覚える。(I7))。
     texts: BTreeMap<DocumentId, String>,
     /// 文字を打った (保存を始めた後の編集は、「破棄」と答えて閉じれば残らない)。
@@ -102,14 +107,6 @@ enum Io {
     Responds,
 }
 
-/// 先頭の 2 つのジョブを走らせ、後のジョブの結果から渡す。
-fn run_reversed(h: &mut Harness) {
-    let first = h.run_one_job_held();
-    let second = h.run_one_job_held();
-    h.deliver(second);
-    h.deliver(first);
-}
-
 impl Machine {
     fn new(mut h: Harness, name: &str) -> Machine {
         h.serial_io();
@@ -117,6 +114,8 @@ impl Machine {
             h,
             discarded: Vec::new(),
             trace: vec![name.to_owned()],
+            quit_judged: false,
+            asked: None,
             texts: BTreeMap::new(),
             typed: false,
         };
@@ -131,25 +130,76 @@ impl Machine {
         })
     }
 
-    /// 確認の文字のキー。未保存の確認 (読込中の標準入力のものを含む) の「破棄」なら、答えた文書を覚える。非同期に開いた
+    /// 未保存の確認 (読込中の標準入力のものを含む) が尋ねている文書。表示中の文書とは限らない (保存の連鎖は保存した文書に
+    /// 属する。03 §9.8 の不変条件 3) ので、利用者が読む確認の本文の名前から決める。名前と違う文書を閉じれば (I1)・(I7) に
+    /// 反する。確認の間に名前を付けて保存が終わると、文書のパスだけが変わる (本文は前の名前のまま) ので、確認が出たときに
+    /// 決めた文書を覚える。
+    fn asked_doc(&mut self) -> Option<DocumentId> {
+        let name = self.h.editor.state().confirm_name()?;
+        if name == "stdin_loading" {
+            // 本文に名前を出さない。読込中の標準入力の文書は 1 つだけ
+            return (0..32).map(DocumentId).find(|id| {
+                let d = self.h.editor.state().document(*id);
+                d.is_some_and(|d| d.stdin.is_some())
+            });
+        }
+        if !matches!(name, "unsaved" | "unsaved_close" | "unsaved_reopen") {
+            return None;
+        }
+        let message = self
+            .h
+            .frame()
+            .overlays
+            .iter()
+            .find_map(|o| match o {
+                OverlayModel::Confirm { message, .. } => Some(cell_text(message)),
+                _ => None,
+            })
+            .expect("確認の本文");
+        // 終了の連鎖の「(何件目/総数) 」を外す
+        let body = match message.split_once(") ") {
+            Some((n, rest)) if n.starts_with('(') => rest,
+            _ => &message,
+        };
+        let Ok(Answer::Documents(docs)) = self.h.query(&Query::Documents) else {
+            panic!("文書の一覧");
+        };
+        let named: Vec<DocumentId> = docs
+            .iter()
+            .filter(|d| {
+                let label = d.path.as_ref().or(d.untitled_name.as_ref());
+                label.is_some_and(|l| body.starts_with(&format!("{l} ")))
+            })
+            .map(|d| d.doc)
+            .collect();
+        let doc = match (named.as_slice(), &self.asked) {
+            ([doc], _) => *doc,
+            ([], Some((shown, doc))) if *shown == message => *doc,
+            _ => panic!("{message:?} の文書 {named:?}: {:?}", self.trace),
+        };
+        self.asked = Some((message, doc));
+        Some(doc)
+    }
+
+    /// 確認の文字のキー。未保存の確認 (読込中の標準入力のものを含む) の「破棄」なら、尋ねられた文書を覚える。非同期に開いた
     /// 確認の待ち (04 §8.3.1) で打鍵が捨てられて網羅が減らないように、確認が出ていれば待ちが明けてから打つ。
     fn key(&mut self, s: &str) {
         if self.h.editor.state().confirm_name().is_some() {
             self.h.advance_ms(eve_core::CONFIRM_KEY_WAIT_MS.0);
         }
+        let asked = self.asked_doc();
         let st = self.h.editor.state();
-        if s == "d" && matches!(st.confirm_name(), Some("unsaved" | "stdin_loading")) {
-            let doc = self.h.doc_id();
+        if let ("d", Some("unsaved" | "stdin_loading"), Some(doc)) = (s, st.confirm_name(), asked) {
             let rev = st.document(doc).expect("確認中の文書").revision();
             self.discarded.push((doc, rev));
         }
-        if s == "s" && st.confirm_name() == Some("unsaved") {
-            self.asked_to_save();
+        if let ("s", Some(doc)) = (s, asked) {
+            self.asked_to_save(doc);
         }
-        let doc = self.h.doc_id();
         self.typed |= self.h.overlay().is_empty();
         self.h.text(s);
         if s == "d"
+            && let Some(doc) = asked
             && self.h.editor.state().document(doc).is_none()
             && (self.typed || self.h.editor.emergency_snapshot(doc).is_none())
         {
@@ -158,14 +208,23 @@ impl Machine {
         }
     }
 
-    /// 表示中の文書の保存を求める: 「破棄」の答えは無効になる (03 §9.8)。
-    fn asked_to_save(&mut self) {
-        let doc = self.h.doc_id();
+    /// 文書 `doc` の保存を求める: 「破棄」の答えは無効になる (03 §9.8)。
+    fn asked_to_save(&mut self, doc: DocumentId) {
         self.discarded.retain(|(d, _)| *d != doc);
     }
 
+    /// 先頭の 2 つのジョブを走らせ、後のジョブの結果から渡す。結果の間でも検査する (先の結果で終了が確定したら、後の結果は
+    /// 終了の後に届いたもの)。
+    fn run_reversed(&mut self) {
+        let first = self.h.run_one_job_held();
+        let second = self.h.run_one_job_held();
+        self.h.deliver(second);
+        self.check();
+        self.h.deliver(first);
+    }
+
     /// 書込がすべて失敗するようにして `f` を行う。
-    fn failing(&mut self, f: impl FnOnce(&mut Harness)) {
+    fn failing(&mut self, f: impl FnOnce(&mut Machine)) {
         for _ in 0..2 {
             self.h
                 .fs
@@ -174,7 +233,7 @@ impl Machine {
                 .fs
                 .fail_next(FsOp::WriteRecovery, FsErrorKind::DiskFull);
         }
-        f(&mut self.h);
+        f(self);
         self.h.fs.clear_fail_next();
     }
 
@@ -200,8 +259,8 @@ impl Machine {
                 self.trace
             );
         }
-        self.failing(|h| {
-            h.run_jobs_once();
+        self.failing(|m| {
+            m.h.run_jobs_once();
         });
         assert_eq!(
             self.closed_snapshots(),
@@ -244,13 +303,13 @@ impl Machine {
             }
             Input::Save => {
                 if before.1.is_empty() {
-                    self.asked_to_save();
+                    self.asked_to_save(self.h.doc_id());
                 }
                 self.h.cmd("file.save");
             }
             Input::SaveAs => {
                 if before.1.is_empty() {
-                    self.asked_to_save();
+                    self.asked_to_save(self.h.doc_id());
                 }
                 let args = Args::new().with_str("path", "/w/new.txt");
                 self.h.cmd_with("file.save_as", args);
@@ -267,11 +326,11 @@ impl Machine {
             Input::JobOk => {
                 self.h.run_one_job();
             }
-            Input::JobFail => self.failing(|h| {
-                h.run_one_job();
+            Input::JobFail => self.failing(|m| {
+                m.h.run_one_job();
             }),
-            Input::JobsReversed => run_reversed(&mut self.h),
-            Input::JobsReversedFail => self.failing(run_reversed),
+            Input::JobsReversed => self.run_reversed(),
+            Input::JobsReversedFail => self.failing(Machine::run_reversed),
             Input::Next => {
                 self.h.cmd("buffer.next");
             }
@@ -343,6 +402,7 @@ impl Machine {
     }
 
     fn check(&mut self) {
+        self.asked_doc();
         self.check_copies();
         assert!(
             self.h.editor.state().closing_consistent(),
@@ -350,7 +410,9 @@ impl Machine {
             self.trace
         );
         match self.quit() {
-            Some(QuitRescue::None) => {
+            // 終了が確定した時点で 1 回だけ (後から届いた結果で文書が変わっても、終了は済んでいる)
+            Some(QuitRescue::None) if !self.quit_judged => {
+                self.quit_judged = true;
                 // 文書の番号は連番 (この試験で開く文書は多くて 32 個)
                 for id in (0..32).map(DocumentId) {
                     let Some(d) = self.h.editor.state().document(id) else {
@@ -882,6 +944,82 @@ fn 読込中の標準入力の文書だけでも終了できる() {
         assert_eq!(st.confirm_name(), Some("stdin_stop"));
         m.assert_can_quit(io);
     }
+}
+
+// spec: 03 §9.8 の不変条件 3 (夜間の乱数の列で見つかった、Issue #728: 保存の後の確認は、表示中の文書ではなく保存した文書に
+// ついて尋ねる。答えは、確認が名指しする文書に当たる)
+// verifies: FR-107
+#[test]
+fn 閉じる前の保存の間に編集して別の文書を表示しても_確認が名指しする文書に答えが当たる() {
+    for edit in [Input::KeyD, Input::KeyS, Input::KeyR] {
+        for answer in [Input::KeyD, Input::KeyS, Input::Esc] {
+            let mut h = two_edited();
+            let a = h.doc_id();
+            h.cmd("buffer.close");
+            h.text("s");
+            let mut m = Machine::new(h, "Saving (閉じる)");
+            for i in [edit, Input::Next, Input::JobOk] {
+                m.step(i);
+            }
+            let b = m.h.doc_id();
+            assert_ne!(a, b, "b.txt を表示中");
+            assert_eq!(m.h.editor.state().confirm_name(), Some("unsaved_close"));
+            assert_eq!(m.asked_doc(), Some(a), "確認は a.txt と名指しする");
+            let typed = m.texts[&a].clone();
+            m.step(answer);
+            if answer == Input::KeyS {
+                m.step(Input::JobOk);
+            }
+            let st = m.h.editor.state();
+            let at = format!("{edit:?} {answer:?}");
+            assert_eq!(
+                st.document(a).is_some(),
+                answer == Input::Esc,
+                "a.txt: {at}"
+            );
+            let other = st.document(b).expect("b.txt は開いたまま");
+            assert!(
+                other.is_dirty() && other.to_string_lossy() == "ybbb",
+                "{at}"
+            );
+            let saved = if answer == Input::KeyS {
+                typed.as_str()
+            } else {
+                "xaaa"
+            };
+            assert_eq!(m.h.fs.read(A).as_deref(), Some(saved.as_bytes()), "{at}");
+            m.assert_can_quit(Io::Responds);
+        }
+    }
+}
+
+// spec: 03 §9.8 (乱数の列で見つかった、Issue #728: 「破棄」と答えた読込中の標準入力の結果が、終了の確定の後に届く)
+// verifies: FR-107
+#[test]
+fn 破棄と答えた標準入力の結果が終了の確定の後に届いても_尋ねずに終了したことにならない() {
+    let mut m = Machine::new(with_stdin(), "標準入力の読込中");
+    for i in [Input::Next, Input::Quit] {
+        m.step(i);
+    }
+    assert_eq!(m.h.editor.state().confirm_name(), Some("stdin_loading"));
+    for i in [Input::KeyD, Input::KeyS, Input::JobsReversed] {
+        m.step(i);
+    }
+    assert_eq!(m.quit(), Some(QuitRescue::None));
+    // 標準入力の結果が保存の結果より先なら、読み終えた内容について尋ね直す (終了しない)
+    let mut m = Machine::new(with_stdin(), "標準入力の読込中");
+    m.step(Input::Next);
+    let stdin = m.h.doc_id();
+    for i in [Input::Quit, Input::KeyD, Input::KeyS, Input::JobOk] {
+        m.step(i);
+    }
+    let read = m.h.editor.state().document(stdin).expect("標準入力の文書");
+    assert!(read.is_dirty(), "読み終えた");
+    m.step(Input::JobOk);
+    assert_eq!(m.quit(), None);
+    assert_eq!(m.h.editor.state().confirm_name(), Some("unsaved"));
+    assert_eq!(m.asked_doc(), Some(stdin));
+    m.assert_can_quit(Io::Responds);
 }
 
 proptest! {
