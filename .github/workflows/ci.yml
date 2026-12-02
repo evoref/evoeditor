@@ -327,6 +327,94 @@ jobs:
           shared-key: msrv
       - run: cargo +"$MSRV" check --workspace --all-features --locked
 
+  # 公開 API の互換のゲート (docs/09 §7.1、OQ-157、v0.6): cargo semver-checks で PR の宛先の先頭と比べる。
+  # docs/12 §4.1 の範囲の破壊的変更は、同じ PR で CHANGELOG.md に移行手順を足したときだけ通す (本体は cargo xtask api-semver)。
+  # rustdoc の JSON の形は Rust の版で変わるので、stable ではなく MSRV (Cargo.toml の rust-version) で走らせる
+  # (新しい stable が出た日に、このゲートが止まらないように)。MSRV を上げる PR で、道具の版も確かめる。
+  semver-checks:
+    name: semver-checks
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # PR の merge commit と、その 1 つ目の親 (宛先の先頭)
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Rust (rust-version)
+        run: |
+          v=$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)
+          test -n "$v"
+          rustup toolchain install "$v" --profile minimal --no-self-update && rustup default "$v"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: semver-checks
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-semver-checks@0.51.0
+      - name: cargo xtask api-semver
+        env:
+          # リリースの PR (同じリポジトリの develop → main) は、版の上げ幅で判定する
+          RELEASE: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'develop' && github.event.pull_request.base.ref == 'main' }}
+        run: |
+          base=$(git rev-parse HEAD^1)
+          if [ "$RELEASE" = "true" ]; then
+            cargo xtask api-semver --base "$base" --release --out target/api-semver.md
+          else
+            cargo xtask api-semver --base "$base" --out target/api-semver.md
+          fi
+      - name: 要約
+        if: always()
+        run: |
+          if [ -f target/api-semver.md ]; then
+            cat target/api-semver.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # 公開 API の差分の報告 (docs/09 §7 R8、v0.6): cargo public-api の一覧を PR の宛先の先頭と比べ、ジョブの要約に出す。
+  # 差分では失敗しない (必須のチェックにしない)。nightly は rustdoc の JSON のためだけに使い、日付で固定する (製品のビルドには使わない)。
+  # cargo-public-api は公式のバイナリが無く、install-action の一覧にも無いので、cargo-quickinstall のバイナリをチェックサムを固定して使う。
+  public-api:
+    name: public-api
+    if: github.event_name == 'pull_request'
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PUBLIC_API_VERSION: "0.52.0"
+      PUBLIC_API_SHA256: "8bd3795967f0db84184bf5a9923b959eb1b37d7d2ce4683aed7347d0afac1eaa"
+      PUBLIC_API_NIGHTLY: "nightly-2026-11-20"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Rust (stable と、日付で固定した nightly)
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+          rustup toolchain install "$PUBLIC_API_NIGHTLY" --profile minimal --no-self-update
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: public-api
+      - name: cargo-public-api を入れる (SHA-256 を検証)
+        run: |
+          set -euo pipefail
+          name="cargo-public-api-${PUBLIC_API_VERSION}"
+          dir=$(mktemp -d)
+          curl -sSfL -o "$dir/a.tar.gz" "https://github.com/cargo-bins/cargo-quickinstall/releases/download/${name}/${name}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${PUBLIC_API_SHA256}  $dir/a.tar.gz" | sha256sum -c -
+          tar -xzf "$dir/a.tar.gz" -C "$dir" cargo-public-api
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: cargo xtask api-diff
+        run: cargo xtask api-diff --base "$(git rev-parse HEAD^1)" --toolchain "$PUBLIC_API_NIGHTLY" --out target/api-diff.md
+      - name: 要約
+        if: always()
+        run: |
+          if [ -f target/api-diff.md ]; then
+            cat target/api-diff.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   # DCO: PR の全コミットに Signed-off-by があること (docs/11 §9.4、OQ-154)。
   # 対象外 (ジョブの if で飛ばす。飛ばしたジョブは必須のチェックとして成功扱い):
   #   (a) 昇格と取り込みの PR (develop → main、main → develop) の merge commit

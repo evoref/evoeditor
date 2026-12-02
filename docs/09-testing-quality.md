@@ -468,6 +468,8 @@ CI ランナーの wall-clock は変動が大きい (共有 VM) ため、絶対�
 | `test` (表示名 `test (windows)` / `test (linux)`) | **マトリクス** §6.4 | `cargo nextest run` + `cargo test --doc`。シナリオ (v0.1 は Rust の Harness。各 crate の `tests/` に置く、§3.4) も nextest で実行する。`CONTRACT_VERSION` の定数があることの検査もここ |
 | `test-min-features` (v0.2。**未作成**: AI / LSP / syntax の feature がまだ無いので、外すものが無い。その feature を入れる版で足す) | ubuntu | `--no-default-features` (AI/LSP/syntax を外した v0.1 相当のビルドが壊れていない) |
 | `msrv` (v0.2) | ubuntu | `cargo +<rust-version> check --workspace --all-features --locked` (`Cargo.lock` 使用。版は `Cargo.toml` の `rust-version` から読む)。v0.1 は `rust-version` を `Cargo.toml` に書き、リリース前に手で確かめる。**実装 (2026-11-03)**: `ci.yml` の `msrv` ジョブ (`check` の後) |
+| `semver-checks` (v0.6 の M37) | ubuntu | **公開 API の互換のゲート** (§7.1)。PR だけで走る。`cargo xtask api-semver --base <PR の merge commit の 1 つ目の親>` が、対象の crate を 1 つずつ `cargo semver-checks --baseline-rev` に掛ける (crates.io に公開していないので、基準は git のコミット)。リリースの PR (`develop` → `main`) では `--release` を付ける。rustdoc の JSON の形は Rust の版で変わるので、stable ではなく `rust-version` (MSRV) のツールチェーンで走らせる (新しい stable が出た日にゲートが止まらないように)。**MSRV を上げる PR では、このジョブが通ることを確かめ、要れば `cargo-semver-checks` の版も上げる** |
+| `public-api` (v0.6 の M37) | ubuntu | **公開 API の差分の報告** (§7 R8)。PR だけで走る。`cargo xtask api-diff` が、`cargo public-api` の一覧 (自動実装と derive の実装は除く) を PR の宛先の先頭と PR の両方で作り、差をジョブの要約に出す。`eve-view` / `eve-core` に足した行があれば注記 (notice) も出す。差分では失敗しない (道具が動かないときは失敗する)。**必須のチェックにしない**。nightly は rustdoc の JSON のためだけに使い、日付で固定する (製品のビルドと試験には使わない)。MSRV が固定した nightly の版を超えるときは、同じ PR で日付も進める |
 | `e2e` | windows | L5 (`--features test-hooks,bench-trace`、nextest profile `e2e`、retries=2。ConPTY の 10 シナリオ、§3.6。`bench-trace` はフレーム時刻 (4) と退避の各段の時刻 (8) の記録に使う) |
 | `e2e (linux)` | linux | L5 の Linux (`openpty`、v0.2 の M7)。`e2e` と同じ 3 本 (通常・`test-hooks`・`bench-trace`) を回す。Unix のシグナルの試験を含む (§3.6 の「Linux の実装」)。merge の後に 2 段目の必須に加える |
 | `build-release-smoke` | windows | `cargo build --release` (LTO、配布ビルドと同じ feature) が壊れていないこと + BM-205 のサイズを artifact に。**配布ビルドにテスト専用の経路が無いことの機械的な確認**: (1) `cargo tree -e features` (配布ビルドの feature) に `test-hooks` / `bench-trace` / `headless` が現れない、(2) 生成した `evoeditor.exe` の文字列に test-hooks と bench-trace の目印 (`EVE_TEST_HOOK`・`internal.debug_panic`・`--bench-`・`EVE_TRACE_FILE`・`EVE_TRACE_FORMAT`) が無い、(3) `evoeditor --bench-exit-after-first-frame` が未知のオプションとして終了コード 2 で終わる (§10.3)、(4) CRT を静的にリンクしている (`+crt-static`、11 §1 の `.cargo/config.toml`): `dumpbin /dependents` の出力に `VCRUNTIME*.dll`・`MSVCP*.dll`・`api-ms-win-crt-*` が無い (05 §16.4 の確かめ方 (c) の自動化) |
@@ -486,7 +488,7 @@ CI ランナーの wall-clock は変動が大きい (共有 VM) ため、絶対�
 
 **必須のステータスチェックの段階的な追加**: ブランチ保護 (11 §9.1) の必須のチェックには **存在するジョブだけ** を指定する (存在しないチェックを必須にすると、どの PR も merge できなくなる)。**最初の必須セット** (M1 のタスク (0) で CI を置いた時点で存在するジョブ。ブランチ保護に書く **表示名そのもの** で、11 §9.1 の固定名と一致させる): `check` / `fmt` / `clippy (windows)` / `clippy (linux)` / `test (windows)` / `test (linux)` / `deps` / `dco` / `gitleaks` / `pr-source`。**2 段目** として、ジョブを足す PR (例: `e2e`・`build-release-smoke`・`docs-tables`・`check-themes`・`i18n`、`docs.yml` の生成リファレンスの検査 (§6.1。v0.3)) では、その PR が merge された直後に同じ担当者がブランチ保護の必須のチェックに加える (PR の説明に「必須に加えるジョブの表示名」を書き、チェックリストで確かめる。各ジョブを足すマイルストーンは 08 §2.2 の「CI・夜間 (v0.1)」の行、提案、OQ-172)。ジョブ名を変える PR も同じ手順で必須の名前を差し替える。
 
-**道具の導入**: `cargo nextest` などの CI の道具は `taiki-e/install-action` (コミット SHA 固定、§6.5) で版を固定して入れる (`cargo install` でビルドしない)。**insta**: CI では `INSTA_UPDATE=no` を設定し (スナップショットを書き換えない)、テストの後にワークスペースに `*.snap.new` が 1 つでもあれば失敗にする (受け入れていないスナップショットの変化を見逃さない。`accept` は人間、11 §4)。
+**道具の導入**: `cargo nextest` などの CI の道具は `taiki-e/install-action` (コミット SHA 固定、§6.5) で版を固定して入れる (`cargo install` でビルドしない)。その一覧に無い道具は、配布元のバイナリを版と SHA-256 で固定して取得する (`gitleaks` と、v0.6 の M37 の `cargo-public-api`。後者は公式のバイナリが無いので `cargo-quickinstall` のものを使う)。**insta**: CI では `INSTA_UPDATE=no` を設定し (スナップショットを書き換えない)、テストの後にワークスペースに `*.snap.new` が 1 つでもあれば失敗にする (受け入れていないスナップショットの変化を見逃さない。`accept` は人間、11 §4)。
 
 キャッシュ: `Swatinem/rust-cache`。`CARGO_INCREMENTAL=0`、`CARGO_PROFILE_DEV_DEBUG=0` (CI の速度)。`rust-toolchain.toml` で stable を固定しない (CI で stable / MSRV を明示する)。nextest の設定 (profile `default` / `ci` / `e2e`、`retries`、`slow-timeout`) はリポジトリ直下の `.config/nextest.toml` に置く。`ci.yml` のジョブにはパスのフィルタを付けない (docs だけ・コードだけの PR でも全ジョブが走る)。必須のステータスチェックにするジョブ名の固定は 11 §9.1。
 
@@ -567,7 +569,7 @@ CI ランナーの wall-clock は変動が大きい (共有 VM) ため、絶対�
 | R5 `unsafe` は `eve-platform` / `eve-tui` の FFI 部分のみに限定 (`#![forbid(unsafe_code)]` を他 crate に付与) | 他 crate の `lib.rs` 先頭に `#![forbid(unsafe_code)]` が存在することを `xtask` が検査。`eve-platform`/`eve-tui` では `#![deny(unsafe_op_in_unsafe_fn)]` + `cargo geiger` の数を記録し、増加時はレビューで理由確認 (NFR-704) | 失敗 / 情報 |
 | R6 新規外部依存は ADR または依存追加チェックリスト (02 §13.0) を通す。推移的依存の総数と C を含む依存の有無を CI で監視する (NFR-207) | (1) `Cargo.lock` の差分で新規 package を検出 → PR テンプレートの「依存追加チェックリスト」が埋まっていなければ bot コメントで要求 (2) `cargo deny check licenses` (ADR-0018 の許可リスト。05 §17.1 の注意点を反映。**公開リポジトリでも GPL / AGPL / LGPL を禁止** し、公開 crate を外部の消費者が静的リンクできる状態を保つ、§7.1) (3) `cargo deny check sources` (crates.io のみ) (4) `cargo deny check bans` で `multiple-versions = "warn"` と `wildcards = "deny"` | (2)(3)(4) は失敗、(1) はレビュー必須ラベル。依存数は BM-B02 (C を含む依存 0 は失敗、総数は報告) |
 | R7 `eve-ai` は `std::fs` (自身の監査ログ書込を除く) / `std::process` を使わない。ファイル内容は core から受け取る (v1.L) | R3 と同じ clippy `disallowed_*` を `eve-ai/clippy.toml` に | v1.L から失敗 |
-| R8 公開 API の増加を検知する: `cargo public-api` の差分を CI に出し、`eve-view` / `eve-core` の `pub` の増加はレビュー項目にする (v0.6 から。それまでは `pub(crate)` を既定とする規約のみ) | v0.6 から `cargo public-api` の差分を PR に報告し、`pub` の増加をレビュー (§8.4)。v0.1〜v0.5 は `pub(crate)` 既定の規約をレビューで確認 | 報告 + レビュー |
+| R8 公開 API の増加を検知する: `cargo public-api` の差分を CI に出し、`eve-view` / `eve-core` の `pub` の増加はレビュー項目にする (v0.6 から。それまでは `pub(crate)` を既定とする規約のみ) | v0.6 から `cargo public-api` の差分を PR に報告し (§6.2 の `public-api` ジョブの要約。対象は 12 §4.1 の 5 crate)、`pub` の増加をレビュー (§8.4)。v0.1〜v0.5 は `pub(crate)` 既定の規約をレビューで確認 | 報告 + レビュー |
 | R9 frontend crate の PR は `eve-core` / `eve-view` / `eve-config` のファイルを変更しない。必要なら型の追加を PR の説明で先に合意する。CI は変更ファイル集合と PR ラベル (`area:tui` 等) の整合を検査する | §6.2 `area-check` ジョブ (v0.2): frontend のラベルの PR の変更ファイル集合に上の 3 crate があれば失敗。v0.1 はレビュー (§8.4) で確かめる | 失敗 (レビュー必須) |
 | R10 (案) `eve-encoding` の normal 依存は `encoding_rs` と `chardetng` のみ | `xtask check-deps`: `eve-encoding` の直接の normal 依存集合 ⊆ {`encoding_rs`, `chardetng`} (dev 依存は対象外) | 失敗 |
 | R11 (案) `std::thread::spawn` を使ってよいのは `eve-host` のみ (例外は 02 §9.1 の表のスレッド)。作業スレッドは `JobSpawner` の固定 2 本 | clippy `disallowed_methods` に `std::thread::spawn` / `std::thread::Builder::spawn` を全 crate で設定し、`eve-host` と許可リスト (`deps-policy.toml` に crate とファイルを列挙: `eve-tui` の入力スレッド、`eve-platform` のクリップボードの所有者ウィンドウのスレッド (Windows)・緊急の端末復元 (`emergency_restore`) の使い捨てスレッド・セッション終了通知・ファイル監視。02 §4.3 R11 / §9.1 の表と同じ集合) だけ `#[allow]` を認める。`xtask check-deps` が許可リスト外の `#[allow(clippy::disallowed_methods)]` を字句走査で検出 | 失敗 |
@@ -581,14 +583,22 @@ CI ランナーの wall-clock は変動が大きい (共有 VM) ため、絶対�
 
 | 観点 | 公開リポジトリの CI |
 |---|---|
-| 公開 API の互換 | `cargo semver-checks` を 12 §4.1 の範囲 (`eve-host` / `eve-view` / `eve-config` / `eve-core` の `Editor` ファサード / `eve-testkit`) に適用 (**v0.1 リリースから報告、v0.6 からゲート**、OQ-157。本書で開始時期を書くのはここだけ。`0.y` の間は `y` 上げで破壊的変更を許すが、破壊的変更は **CHANGELOG の「外部の消費者向け移行手順」** を必須にし、契約版は直近 2 版の並行期間を置く。12 §4.2、OQ-157)。範囲外の公開 API は「安定性の保証なし」と crate 文書に明記 (`eve-core` の内部モジュールは `pub(crate)` か `#[doc(hidden)]`)。`CONTRACT_VERSION` の増分が変更と同じ PR にある |
+| 公開 API の互換 | `cargo semver-checks` を 12 §4.1 の範囲 (`eve-host` / `eve-view` / `eve-config` / `eve-core` の `Editor` ファサード / `eve-testkit`) に適用 (**v0.1 リリースから報告、v0.6 からゲート**、OQ-157。本書で開始時期を書くのはここだけ。`0.y` の間は `y` 上げで破壊的変更を許すが、破壊的変更は **CHANGELOG の「外部の消費者向け移行手順」** を必須にし、契約版は直近 2 版の並行期間を置く。12 §4.2、OQ-157)。ゲートの判定は表の下の「`cargo semver-checks` のゲートの判定」。範囲外の公開 API は「安定性の保証なし」と crate 文書に明記 (`eve-core` の内部モジュールは `pub(crate)` か `#[doc(hidden)]`)。C3 からは `CONTRACT_VERSION` の増分が変更と同じ PR にある (C3 までは 0 に固定、02 §8.4) |
 | 契約の不足 | 外部の消費者から来た **契約変更要求** (Issue) を 02 §8.4 の手続きで処理し、TUI とヘッドレス参照レンダラを同じ PR で更新して公開 crate の新版として出す。1 つの消費者の都合で公開 API に破壊的変更を入れない |
 | ライセンス検査 | `cargo deny` (許可リストの正本は 05 §17.1 の表。GPL / AGPL / LGPL 禁止 = 12 §3.6 の「公開リポジトリ」の層) |
 | 署名・配布物 | minisign、TUI のアーカイブ (§9) |
 | 秘密情報 | 無し (minisign の署名はメンテナの手元。§6.5) |
 | 共通の規則 | 11 の運用 (タスク単位、`spec:` / `verifies:`、シナリオ DSL、既にあるスナップショットの書き換えは人間) をそのまま適用。`xtask` の処理本体は公開 crate から使えるようにする |
 
-v0.1 の公開側で用意するのは `eve-view` の型の規則 (`#[non_exhaustive]`・`CONTRACT_VERSION` の定数) と `HeadlessFrontend` の ASCII Frame のテストで、契約版 1 の固定 (02 §8.4 C3) は v0.1 のゲートにしない (ADR-0039)。`cargo semver-checks` は上の表のとおり v0.1 リリースから報告する。
+v0.1 の公開側で用意するのは `eve-view` の型の規則 (`#[non_exhaustive]`・`CONTRACT_VERSION` の定数) と `HeadlessFrontend` の ASCII Frame のテストで、契約版 1 の固定 (02 §8.4 C3) は v0.1 のゲートにしない (ADR-0039)。`cargo semver-checks` は上の表のとおり v0.1 リリースから報告するとしていたが、CI には置いていなかった。v0.6 の M37 でゲートとして入れた (§6.2 の `semver-checks`)。
+
+**`cargo semver-checks` のゲートの判定** (v0.6 の M37。本体は `xtask/src/public_api.rs`):
+
+- **作業の PR** (`develop` 宛て): 基準は PR の宛先の先頭。`develop` の版は次のリリースまで直近のリリースの版のまま (11 §9.1) なので、版の上げ幅ではなく「破壊的でない変更 (`--release-type minor`)」に収まるかを見る。基準を最後のタグにしないのは、1 度認めた破壊的変更で、後のすべての PR が失敗しないようにするため。
+- **破壊的変更を入れる PR の通し方**: `CHANGELOG.md` の Unreleased の見出し `### 外部の消費者向け移行手順` の下に、破壊的変更のある crate の名を書いた箇条書きの行 (例 `- eve-config: …`) を **その PR で足す** (前からある行は数えない)。足せば通る。`eve-view` の変更では、これに加えて `contract-change` のラベル (`area-check`、11 §8.3) と 02 §8.4 の手続きが要る。ラベルだけでは通さない (追加だけの変更にも付くラベルなので、破壊的変更の合図にならない)。
+- **リリースの PR** (`develop` → `main`): 基準は `main` の先頭 (直近のリリース)。版の上げ幅で判定する: `0.y` の `y` 上げは破壊的変更を許し、パッチ版は移行手順があっても失敗にする (パッチ版に破壊的変更を入れない)。
+- **報告にとどめるもの** (失敗にせず、ジョブの要約に出す): (1) 公開フィールドだけの構造体へのフィールドの追加 (`constructible_struct_adds_field`)。C2 で許す追加だが、構造体に `#[non_exhaustive]` を付けるのは C3 (02 §8.4、OQ-177) なので、道具は破壊的変更と数える。C3 で付けたら外す。フィールドの型が `Vec` / `Option` / `Default` 付きかは、`public-api` の差分でレビューする。(2) 12 §4.1 の範囲の外。`eve-core` は `Editor`、`eve-host` は `Frontend` / `Host` / `HostMsg` の名が違反の項目に現れるものだけをゲートに掛ける (引数や戻り値の型だけの変更は、その型の名で出るので報告にとどまる)。
+- **見ないもの**: 既定で無効の feature (`test-hooks` など)、`#[doc(hidden)]` の項目 (`eve_view::unstable` など、OQ-178)、意味だけの変更。`cargo semver-checks` は違反の一部しか見つけられないので、レビュー (§8.4) は省かない。
 
 ---
 
