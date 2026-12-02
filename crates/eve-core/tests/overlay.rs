@@ -284,7 +284,7 @@ fn 開くプロンプト() {
     assert_eq!(input.cursor, 4);
     keys(&mut s, "home");
     keys(&mut s, "end");
-    // 貼り付けの改行は取り除く
+    // 貼り付けは最初の行だけ (04 §6.6)
     s.editor
         .handle_input(s.window(), InputEvent::Paste("x\ny".into()));
     let f = s.frame();
@@ -297,7 +297,7 @@ fn 開くプロンプト() {
             .iter()
             .map(|c| c.text.as_str())
             .collect::<String>(),
-        "/w/a.txtxy"
+        "/w/a.txtx"
     );
     // 作り直して a.txt を開く
     keys(&mut s, "esc");

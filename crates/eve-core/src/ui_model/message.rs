@@ -241,9 +241,27 @@ impl EditorState {
         let hidden = self.message_is_alert();
         self.push_background_message(MessageLevel::Error, key, text, None);
         if hidden {
-            self.ui.unread = self.ui.unread.saturating_add(1);
-            self.mark_dirty_render();
+            self.count_hidden_message();
         }
+    }
+
+    /// 貼り付けを捨てた知らせ (情報)。表示中の警告・エラーは置き換えず、履歴にだけ積んで未読に数える。
+    ///
+    /// spec: 04 §6.6, 04 §8.9
+    pub(crate) fn show_info_keeping_alert(&mut self, key: &str) {
+        let hidden = self.message_is_alert();
+        self.show_background_message(MessageLevel::Info, key, &[]);
+        if hidden {
+            self.count_hidden_message();
+        }
+    }
+
+    /// 表示せずに履歴にだけ積んだ知らせを、未読に数える。
+    ///
+    /// spec: 04 §8.9
+    fn count_hidden_message(&mut self) {
+        self.ui.unread = self.ui.unread.saturating_add(1);
+        self.mark_dirty_render();
     }
 
     /// `show_background_message` に付記 `suffix` (無ければ付けない) を足したもの。表示中のメッセージが警告・エラーなら

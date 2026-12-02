@@ -450,20 +450,18 @@ impl Editor {
             }
             InputEvent::Paste(s) => {
                 self.state.dismiss_message_on_key(false);
-                self.state.dismiss_error_on_command();
                 // チョードの保留中の貼り付けは、保留を破棄して本文を入れる
                 self.keymap.clear_pending();
                 match self.state.text_target(TextSource::Paste) {
                     TextTarget::Editor => {
-                        crate::command::edit::paste_text(&mut self.state, Some(&s));
+                        self.state.dismiss_error_on_command();
+                        self.state.paste_into_editor(Some(&s));
                     }
-                    TextTarget::Field => {
-                        // 入力欄には届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)
-                        self.state.prompt_paste(&s);
-                        self.state.notify_field_paste(&s);
-                    }
+                    TextTarget::Field => self.state.paste_into_field(&s),
                     // 確認ダイアログでは貼り付けを捨てる (選択肢が実行されないように)
-                    TextTarget::Dialog | TextTarget::Discard => {}
+                    TextTarget::Dialog | TextTarget::Discard => {
+                        self.state.notify_paste_discarded(Some(&s));
+                    }
                 }
             }
             InputEvent::Mouse(m) => {

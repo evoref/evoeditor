@@ -324,14 +324,29 @@ impl EditorState {
         }
         self.clipboard.token = None;
         match self.text_target(TextSource::ClipboardReply) {
-            TextTarget::Editor => self.paste_reply_into_editor(text),
+            TextTarget::Editor => self.paste_into_editor(text.as_deref()),
             TextTarget::Field => self.paste_reply_into_field(text),
-            TextTarget::Dialog | TextTarget::Discard => {}
+            TextTarget::Dialog | TextTarget::Discard => {
+                self.notify_paste_discarded(text.as_deref());
+            }
         }
     }
 
-    /// 貼り付けの応答を、入力欄 (プロンプト・パレット・検索バー) へ最初の行だけ入れる (04 §6.6)。入力欄は文書ではないので
-    /// 照合せず、届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)。
+    /// 貼り付けを捨てたことを知らせる (`info.paste.discarded`)。`text` は届いた文字列 (読めなかったときは `None` で、内部レジスタを
+    /// 貼るはずだった)。捨てたものが無ければ知らせない。
+    ///
+    /// spec: 04 §6.6, 04 §8.9
+    pub(crate) fn notify_paste_discarded(&mut self, text: Option<&str>) {
+        let nothing = match text {
+            Some(t) => t.is_empty(),
+            None => self.clipboard.register.is_none(),
+        };
+        if !nothing {
+            self.show_info_keeping_alert(keys::INFO_PASTE_DISCARDED);
+        }
+    }
+
+    /// 貼り付けの応答を、入力欄 (プロンプト・パレット・検索バー) へ入れる。読めなかったときは内部レジスタを使う。
     ///
     /// spec: 04 §6.6, 03 §8.3.1
     fn paste_reply_into_field(&mut self, text: Option<String>) {
@@ -345,15 +360,32 @@ impl EditorState {
                 }
             }
         };
-        let line = t.lines().next().unwrap_or("").to_owned();
-        self.prompt_paste(&line);
-        self.notify_field_paste(&t);
+        self.paste_into_field(&t);
     }
 
-    /// 貼り付けの応答を、フォーカスのペインの本文へ入れる (編集できなければ理由を知らせて捨てる)。
+    /// 貼り付け (`InputEvent::Paste` と `edit.paste` の応答) を、フォーカスのある入力欄へ最初の行だけ入れ、残りを捨てたら
+    /// 知らせる。入力欄は文書ではないので照合せず、届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)。最初の行が空なら欄を
+    /// 変えない (欄内全選択の欄を消さない)。費用は、最初の行と、その後に続く改行の長さに比例する (検索欄の照合を除く)。
     ///
-    /// spec: 03 §12.6, 03 §8.3.1
-    fn paste_reply_into_editor(&mut self, text: Option<String>) {
+    /// spec: 04 §6.6, 03 §8.3.1
+    pub(crate) fn paste_into_field(&mut self, arrived: &str) {
+        const EOL: [char; 2] = ['\r', '\n'];
+        let (line, rest) = arrived.split_at(arrived.find(EOL).unwrap_or(arrived.len()));
+        if !line.is_empty() {
+            self.field_insert(line);
+            self.notify_field_paste(arrived);
+        }
+        // 捨てたのが改行だけ (行ごとのコピーの末尾) なら知らせない
+        if rest.contains(|c| !EOL.contains(&c)) {
+            self.show_info_keeping_alert(keys::INFO_PASTE_FIRST_LINE_ONLY);
+        }
+    }
+
+    /// 貼り付けを、フォーカスのペインの本文へ入れる (編集できなければ理由を知らせて捨てる)。`text` は届いた文字列
+    /// (読めなかったときは `None` で、内部レジスタを使う)。
+    ///
+    /// spec: 03 §12.6, 03 §8.3.1, 04 §6.6
+    pub(crate) fn paste_into_editor(&mut self, text: Option<&str>) {
         let editable = self
             .active_document()
             .and_then(|d| self.docs.documents.get(&d))
@@ -365,7 +397,7 @@ impl EditorState {
         if text.is_none() {
             self.notify_clipboard_fallback(ClipboardFallbackReason::ReadFailed);
         }
-        crate::command::edit::paste_text(self, text.as_deref());
+        crate::command::edit::paste_text(self, text);
     }
 
     /// 内部レジスタ (貼り付けの照合に使う、03 §8.3.1)。
@@ -376,7 +408,7 @@ impl EditorState {
     /// 検索欄への貼り付けが、内部レジスタ由来の `<0xNN>` を含むときに知らせる (`info.paste.search_notation`、
     /// 03 §8.3.1 の「入力欄」・04 §15.2)。欄には届いた文字列のまま入っている。文言が検索の説明なので、置換欄・
     /// プロンプト・パレットの欄では出さない。
-    pub(crate) fn notify_field_paste(&mut self, arrived: &str) {
+    fn notify_field_paste(&mut self, arrived: &str) {
         let in_search_field = self.ui.overlay.is_none()
             && self
                 .find
