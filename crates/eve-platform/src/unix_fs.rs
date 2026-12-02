@@ -371,11 +371,15 @@ fn held_by_other(e: &io::Error) -> bool {
 }
 
 /// 第 3 の退路の失敗 (何も残っていない) の写像。空の T の作成と、その上への rename に使う。`PermissionDenied` に写すと文書に
-/// 書けない印が付くので、EACCES は `Busy`、EPERM などの「FS が受け付けない」値は `NewFileUnsupported` にする。
+/// 書けない印が付くので、EACCES は `Busy`、EPERM などの「FS が受け付けない」値は `NewFileUnsupported` にする。フォルダが在るのに
+/// ENOENT なら、削除の共有を許して開かれた T が削除待ちの見込みなので `Busy` (後ろが exFAT の `DrvFs` で実測)。
 // spec: 05 §4.1 の「空の T の上への置き換え」の 1・4、05 §2.1
 fn over_empty_error(e: io::Error, path: &FsPath) -> FsError {
     let (kind, detail) = match e.raw_os_error() {
         Some(libc::EACCES) => (FsErrorKind::Busy, None),
+        Some(libc::ENOENT) if path.parent().is_some_and(|d| d.as_path().is_dir()) => {
+            (FsErrorKind::Busy, None)
+        }
         Some(c)
             if [
                 libc::EPERM,
@@ -1437,6 +1441,8 @@ true
     fn 第_3_の退路の空のファイルを作れなければ_失敗を写して何も残さない() {
         for (errno, kind) in [
             (libc::EACCES, FsErrorKind::Busy),
+            // 削除待ちの T (削除の共有を許して開かれたまま消された。後ろが exFAT の DrvFs で実測)
+            (libc::ENOENT, FsErrorKind::Busy),
             (libc::EPERM, FsErrorKind::Other),
             (libc::ENOSPC, FsErrorKind::DiskFull),
             (libc::EROFS, FsErrorKind::ReadOnlyFs),
@@ -1484,6 +1490,7 @@ true
             (libc::EPERM, FsErrorKind::Other, unsupported.clone()),
             (libc::EINVAL, FsErrorKind::Other, unsupported.clone()),
             (libc::EOPNOTSUPP, FsErrorKind::Other, unsupported),
+            (libc::ENOENT, FsErrorKind::Busy, None),
             (libc::ENOSPC, FsErrorKind::DiskFull, None),
             (libc::EIO, FsErrorKind::Other, None),
         ] {
