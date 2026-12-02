@@ -149,8 +149,11 @@ pub enum JobKind {
     /// 起動時の退避ディレクトリの走査 (02 §9.3 の `RecoveryScan`。メインスレッドでは列挙しない)。
     RecoveryScan,
     /// 起動時の置換途中の痕跡の走査 (05 §4.6)。利用者のボリュームを調べるので、応答しない共有で退避・スワップの案内を遅らせない
-    /// ように `RecoveryScan` と分け、その後に積む。
-    LeftoverScan,
+    /// ように `RecoveryScan` と分け、その後に積む。記録を列挙した後と T 1 つごとに区切って譲る (`JobStep::Continue`)。
+    LeftoverScan {
+        /// 途中の状態。最初の投入は `None`。
+        walk: Option<Box<crate::LeftoverWalk>>,
+    },
     /// 前回起動した版の記録を読み、今の版 `current` と比べて書き直す (FR-518、07 §18.8)。
     LastVersion {
         /// 今の版 (`CARGO_PKG_VERSION` の形の文字列)。
@@ -387,7 +390,7 @@ pub enum JobKind {
     },
 }
 
-/// 1 回の `run_job` の終わり方 (02 §9.3)。区切って譲るジョブ (`WorkspaceScan`・`WorkspaceSearch`・`ReadEditorConfig`) は、1 区切りを終えると終端の結果を送らずに
+/// 1 回の `run_job` の終わり方 (02 §9.3)。区切って譲るジョブ (`WorkspaceScan`・`WorkspaceSearch`・`ReadEditorConfig`・`LeftoverScan`) は、1 区切りを終えると終端の結果を送らずに
 /// 続きを返し、ワーカーのレーンが **同じ `JobId`・同じ `CancelToken` のまま** 自分のキューの末尾へ積む (間に投入された
 /// ジョブが先に走る)。ほかのジョブは `Done` だけを返す。
 #[derive(Debug)]

@@ -471,13 +471,20 @@ impl Env {
             kind,
         };
         let mut out = Vec::new();
-        assert!(run_job(req, &ports, &CancelToken::new(), &mut |r| out.push(r)).is_done());
+        let cancel = CancelToken::new();
+        // 区切って譲るジョブ (`LeftoverScan`) は続きを最後まで回す
+        let mut next = Some(req);
+        while let Some(req) = next {
+            let (id, doc, base) = (req.id, req.doc, req.base);
+            let step = run_job(req, &ports, &cancel, &mut |r| out.push(r));
+            next = step.requeue(id, doc, base, &cancel, &mut |r| out.push(r));
+        }
         out.pop().expect("結果がある").body
     }
 
     /// 起動時の走査 (`LeftoverScan`) が作る置換途中の痕跡の提案。
     fn scan(&self) -> Vec<Leftover> {
-        match self.run(JobKind::LeftoverScan) {
+        match self.run(JobKind::LeftoverScan { walk: None }) {
             JobResult::LeftoversFound { leftovers } => leftovers,
             other => panic!("{other:?}"),
         }

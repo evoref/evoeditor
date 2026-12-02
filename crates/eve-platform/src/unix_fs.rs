@@ -483,13 +483,14 @@ impl FileSystem for UnixFs {
         };
         hooks::hit("kill_after_tmp_alloc");
         // 中断の後片付け: 一時ファイルを消せた (または既に無い) ときだけ保存中フラグを消す。消せなければフラグを残し、
-        // 次の起動の走査が一時ファイルを見つけられるようにする (05 §4.1 手順 8、§4.6 の「記録の一時ファイルが実在しない
-        // 記録は消す」。Windows の save.rs は不在でもフラグを残す。docs/review/v0.3-findings.md の SAF-10)
+        // 次の起動の走査が一時ファイルを見つけられるようにする (05 §4.1 手順 8、docs/review/v0.3-findings.md の SAF-10)。
+        // 「既に無い」は、T が在ってフォルダの中身が見えているときだけ信じる (外れたボリュームも ENOENT を返す。Issue #704)
         let abort = |file: Option<File>, flag: &mut FlagGuard| {
             drop(file);
             match hooked("unlink_tmp", || fs::remove_file(&tmp)) {
                 // 消せなければフラグを残し、名前をログに残す (05 §4.1 手順 8)
                 Err(e) if e.kind() != io::ErrorKind::NotFound => flag.log_leftover_tmp(&tmp, &e),
+                Err(_) if !target.is_file() => {}
                 _ => flag.remove(),
             }
         };
@@ -1033,6 +1034,31 @@ true
             .filter(|e| e.path().extension().is_some_and(|x| x == "toml"))
             .collect();
         assert_eq!(flags.len(), 1, "フラグは残る");
+    }
+
+    // Issue #704: 保存中にボリュームが外れると、一時ファイルの削除も ENOENT になる。T が見えなければフラグを残す (05 §4.1 手順 8)
+    #[test]
+    fn 後片付けの削除が_enoent_なら_t_が見えるときだけフラグを消す() {
+        for t_seen in [true, false] {
+            let t = Tmp::new(&format!("unlink-enoent-{t_seen}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let (point, expect) = if t_seen {
+                fs::write(&a, b"old\n").unwrap();
+                ("replace", stamp_of(&ufs, &a))
+            } else {
+                ("rename_noreplace", Expect::Absent)
+            };
+            let _r = hooks::inject_errno(point, libc::EIO);
+            let _u = hooks::inject_errno("unlink_tmp", libc::ENOENT);
+            save(&ufs, &a, b"new\n", expect).unwrap_err();
+            let flags = fs::read_dir(t.p("state").join("recovery").join("inflight"))
+                .unwrap()
+                .flatten()
+                .flat_map(|k| fs::read_dir(k.path()).unwrap().flatten())
+                .count();
+            assert_eq!(flags, usize::from(!t_seen), "t_seen={t_seen}");
+        }
     }
 
     // SAF-23: 置換の rename が EXDEV / ENOTSUP で、取り直した T が無傷なら AtomicUnsupported (core が確認の後に直接上書きへ進む、

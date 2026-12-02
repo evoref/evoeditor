@@ -479,7 +479,8 @@ trait FileSystem: Send + Sync {
     fn inflight_for(&self, path: &FsPath) -> Result<Vec<InflightRecord>, FsError>; // v0.1: 1 パス分の保存中フラグ (recovery/inflight/<hash(path)>/ の中の <pid>-<seq>.toml。保存ジョブごとに 1 件、<seq> はプロセス内の通し番号、05 §7.5) だけを読む。
                                                                              // 開くジョブが **開くたびに 1 回** 呼ぶ (存在するファイルでも NotFound でも。03 §9.2)。キーは開くパスと、
                                                                              // シンボリックリンクならリンク先の 2 つまで (同じなら 1 つ。キーの作り方は下表「保存中フラグのキー」)。ディレクトリを列挙しないので O(1)
-                                                                             // (読むのは高々 2 つの小さなディレクトリ)。フラグのディレクトリが無ければ空の Vec
+                                                                             // (読むのは高々 2 つの小さなディレクトリ)。フラグのディレクトリが無ければ空の Vec。書いた他のプロセスが動いていて、
+                                                                             // 痕跡が確かに無い Atomic / NewFile の記録は含めない (v0.6、05 §4.6)
     fn write_recovery(&self, doc: &DocSnapshot) -> Result<FsPath, FsError>; // v0.1: 「退避先に保存」(JobKind::WriteRecovery)。実装が出力先を新しく作り、緊急退避と同じ形式で書いて、書いたディレクトリを返す:
                                                                              // state_dir/recovery/rescue/<UTC timestamp>-<pid>[-<n>]/ を所有者のみで作り (名前の形の定義は 05 §7.5 の「退避ディレクトリの名前の形」)、
                                                                              // 本文 (<n>-<basename>.txt) と manifest.toml (reason = "user_save"、created_at) を書く。state_dir を使えなければ代替の退避先
@@ -493,7 +494,7 @@ trait FileSystem: Send + Sync {
     fn rename_no_replace(&self, from: &FsPath, to: &FsPath) -> Result<(), FsError>; // v0.2: from を to の名前に変える。to が在れば失敗する (置き換えない)。同じボリュームだけ。M6e の「退避名を元の名前に戻す」(05 §4.6)。
                                                                              // Unix の退路 (link + unlink) で link の後に from を消せなかったときは Err を返す。to は作られ、from も残る (呼び側は to の有無で確かめる。SAF-40)
     fn list_orphan_backups(&self) -> Result<Vec<OrphanBackup>, FsError>;     // v0.2: state_dir/backup/ 直下の in-place の事前バックアップ (*.bak / *.bak.tmp、05 §7.5)。名前の pid が動いているもの・サブディレクトリ・
-                                                                             // 形に合わない名前は含めない。どのフラグが記録したかは見ない (照合は core)。OrphanBackup { path, pid, partial (.bak.tmp か), len }
+                                                                             // 形に合わない名前は含めない。.bak.tmp は、読めないフラグ・その写しを記録したフラグが同じキーにあれば含めない (v0.6、05 §4.6)。.bak はどのフラグが記録したかを見ない (照合は core)。OrphanBackup { path, pid, partial (.bak.tmp か), len }
     // ── スワップ (v0.2、FR-118、03 §10.2。置き場所と形式は 05 §7.5。実装が置き場所を決める) ──
     fn write_swap(&self, doc: &DocSnapshot) -> Result<(), FsError>;          // 文書のスワップを書く (所有者のみ)。実装していない Port は Unsupported で、core はそのセッションのスワップを止める
     fn discard_swap(&self, doc: DocumentId, path: Option<&FsPath>) -> Result<(), FsError>; // その文書のスワップを消す (保存成功で clean・正常終了など、03 §10.2)
@@ -725,7 +726,7 @@ enum FsErrorDetail {
 | `Atomic` / `NewFile` | 有り | — | 報告しない (`None`。T は完全: 置換・作成の前の版か後の版のどちらか) | — |
 | `NewFile` | 無し | — | `{ NewFile, backup: None, tmp, complete: false }` | `msg.open.interrupted_new` (「保存が完了していません。ファイルは作成されていません」。新規作成の途中で中断した痕跡) |
 
-**報告した記録を消す時機 (v0.1)**: 「報告する」行の記録は開くジョブが消さないので、そのままでは同じファイルを開くたびに同じ警告が出る。v0.1 は、**同じ保存先 T への保存が成功したとき** に消す: 保存の成功の後片付け (`write_atomic` / `write_in_place` が自分のフラグを消す段、05 §4.1 手順 7 / §4.4) で、Port は同じキーのディレクトリ (`recovery/inflight/<hash(T)>/`) に残る **自分の今回の記録以外の記録** (他の pid と、同じ pid の前の保存の記録) も消す (一時ファイル・バックアップは消さない。ただし記録された一時ファイル・退避名 (`.eve-tmp-*` / `.eve-bak-*`) が実在する記録は消さずに残す。T がある間は上の表で報告しない行になるので警告は繰り返さない。05 §4.1 手順 7)。T が完全な新しい内容になったので、前の中断の痕跡は T の状態を説明しなくなるため。案内で示したバックアップ・退避名のファイルは残り、利用者が手で扱う。v0.1 は pid の生存確認をしないので、他のインスタンスが同じ T を保存中ならその記録も消えるが (中断したときの痕跡を失う)、同じファイルを 2 つのインスタンスで同時に保存する場合に限られるので許容する (生存確認で除くのは v0.2、05 §5.3)。
+**報告した記録を消す時機 (v0.1)**: 「報告する」行の記録は開くジョブが消さないので、そのままでは同じファイルを開くたびに同じ警告が出る。v0.1 は、**同じ保存先 T への保存が成功したとき** に消す: 保存の成功の後片付け (`write_atomic` / `write_in_place` が自分のフラグを消す段、05 §4.1 手順 7 / §4.4) で、Port は同じキーのディレクトリ (`recovery/inflight/<hash(T)>/`) に残る **自分の今回の記録以外の記録** (他の pid と、同じ pid の前の保存の記録) も消す (一時ファイル・バックアップは消さない。ただし記録された一時ファイル・退避名 (`.eve-tmp-*` / `.eve-bak-*`) が実在する記録は消さずに残す。T がある間は上の表で報告しない行になるので警告は繰り返さない。05 §4.1 手順 7)。T が完全な新しい内容になったので、前の中断の痕跡は T の状態を説明しなくなるため。案内で示したバックアップ・退避名のファイルは残り、利用者が手で扱う。書いた他のプロセスが動いている記録は消さない (v0.6。05 §4.1 手順 7・§5.3)。
 
 `tmp` はどの行も `InflightRecord.tmp` のうち実在するもの (無ければ `None`)。1 つのパスに報告する記録が複数あれば、表の上の行に当たるものを 1 つ返す (「上書きの可能性あり」の行は `Atomic` / `NewFile` の行より上なので、不正な組合せの `Atomic` / `NewFile` の記録はそちらで扱う)。
 
@@ -1660,7 +1661,7 @@ struct JobRequest {
 fn run_job(req: JobRequest, ports: &JobPorts, cancel: &CancelToken, emit: &mut dyn FnMut(JobOutput)) -> JobStep;
     // 依頼は値で受け取る (v0.5 の M31 の段 4 で `&JobRequest` から改めた): 積み直しの状態 (WorkspaceWalk) を複製せずに続きへ移し、
     // 解放するジョブ (ReleaseCandidates) の一覧を run_job の中 (= ワーカーのスレッド) で手放すため
-enum JobStep { Done, Continue(JobKind) }  // v0.5 の M31 で足す (03 §12.7.2): 区切って譲るジョブ (WorkspaceScan / WorkspaceSearch、v0.5 の M33 の段 6 から io の ReadEditorConfig も) は、1 区切りを終えると
+enum JobStep { Done, Continue(JobKind) }  // v0.5 の M31 で足す (03 §12.7.2): 区切って譲るジョブ (WorkspaceScan / WorkspaceSearch、v0.5 の M33 の段 6 から io の ReadEditorConfig も、v0.6 から io の LeftoverScan も) は、1 区切りを終えると
     // 終端の結果を送らずに続きの JobKind (積み直しの状態を持つ) を返す。ワーカーのレーンはそれを **同じ JobId・同じ CancelToken のまま** 自分のキューの
     // 末尾へ積む (間に投入されたジョブが先に走る。JobSpawner::cancel は続きにも効き、取り消されていれば続きを積まずに Failed { Cancelled } を送る)。
     // ManualJobSpawner も同じく続きを自分のキューの末尾に積み、run_jobs() はキューが空になるまで、run_one() は 1 区切りだけ回す (走査の途中の状態を
@@ -1749,8 +1750,9 @@ enum JobKind {                     // Port は持たない (run_job が JobPorts
     RecoveryScan,                                                     // io。起動時に 1 回 (open_initial が投入する、§5.4)。FileSystem::list_recovery_dirs (§4.5) で前回までの退避を探す。
                                                                       // スワップ (list_swaps) も集める。
                                                                       // JobRequest の doc は None (文書に属さない。base は使わない。結果の採否は文書に依らない)
-    LeftoverScan,                                                     // io (v0.6、Issue #704。v0.5 までは RecoveryScan の一部)。起動時に 1 回、RecoveryScan の後に積む。置換途中の痕跡
-                                                                      // (list_inflight・list_orphan_backups、05 §4.6) を集める。利用者のボリュームを調べるので、応答しない共有で退避・スワップの案内を遅らせないように分ける。doc は None
+    LeftoverScan { walk: Option<Box<LeftoverWalk>> },                 // io (v0.6、Issue #704。v0.5 までは RecoveryScan の一部)。起動時に 1 回、RecoveryScan の後に積む。置換途中の痕跡
+                                                                      // (list_orphan_backups・list_inflight、05 §4.6) を集める。利用者のボリュームを調べるので、応答しない共有で退避・スワップの案内を遅らせないように分ける。doc は None。
+                                                                      // 記録を列挙した後と T 1 つごとに区切って譲る (JobStep::Continue。walk に途中の状態を持つ。最初の投入は None)。区切りごとに記録を列挙し直し、古い一覧を根拠に消さない
     LeftoverAct { leftover: Box<Leftover>, op: LeftoverOp },         // io (v0.2)。置換途中の痕跡の提案への答え (退避名を戻す・消す、05 §4.6)
     LastVersion { current: String },                                  // io (v0.2)。前回起動した版の記録 (last_version.toml) を読んで今の版と比べ、書き直す (FR-518、07 §18.8)
     ReadConfig { files: Vec<FsPath>, keymap: Option<FsPath>, locales: Option<(FsPath, Locale)> },        // io (v0.2)。config.reload の設定ファイルとキーマップの読込 (07 §6)
@@ -1957,7 +1959,7 @@ enum JobError {                    // #[non_exhaustive]
 | `ReplaceAll` / `ConvertEol` | `ReplaceAllDone` / `ConvertEolDone` / `Failed` | 破棄し、現在の Snapshot で 1 回だけ再要求する。再要求の結果も古ければ適用せず `msg.search.replace_stale` / `msg.eol.convert_stale` を出す (入力が続いている) | 破棄 | 破棄 (検索バーを閉じた・同じ種別の新しい要求が来た) | 03 §12.5 / §8.4 |
 | `TextTransform` (v0.5 の M34。テキスト変換 FR-214 だけ) | `TextTransformDone` / `Failed` | 破棄し、投入したときの対象の範囲 (`ranges`) をその後の ChangeSet で写像した範囲で、現在の Snapshot から 1 回だけ再要求する (今の選択は読まない)。写像した範囲が消えていれば (1 つでも) `msg.transform.target_gone`。再要求の結果も古ければ適用せず `msg.transform.stale`。`Failed` は `msg.transform.failed`。待つ間にその文書の再読込 (`Origin::Reload`) を始めたら、その時点でキャンセルして `msg.transform.target_gone` | 破棄 | 破棄 (同じ文書に新しい変換を頼んだ・再読込を始めた) | 03 §15.8 / §17.2 |
 | `WriteRecovery` | `RecoveryWritten` / `Failed` | **採用** (書いた場所を `info.save.to_recovery` で示すだけで、文書の状態 (`saved`・dirty・format) は変えない)。`Failed` も採用して `msg.save.recovery_failed` を示す | **採用** (同じメッセージを示す。書いた事実と場所は文書が無くても利用者に要る) | キャンセル済み: **採用** (書いた事実は取り消せない。左の列と同じ)。ジョブ表に無い: 破棄 (終端の後) | 03 §9.7 (e) |
-| `LeftoverScan` (v0.6) | `LeftoversFound` / `Failed` | **採用** (ディスク側の情報)。提案はスワップの提案の後に 1 件ずつ出す (05 §4.6)。`Failed` は何も示さない | **採用** (同上) | 破棄 (キャンセルしないので通常は起きない) | 03 §10.3 |
+| `LeftoverScan` (v0.6) | `LeftoversFound` / `Failed` | **採用** (ディスク側の情報)。提案はスワップの提案の後に 1 件ずつ出す (05 §4.6)。`Failed` は何も示さない | **採用** (同上) | 破棄 (取り消すのは終了のときだけ。途中で取り消すと続きを積まず `Failed { Cancelled }`) | 03 §10.3 |
 | `RecoveryScan` | `RecoveryFound` / `Failed` | **採用** (ディスク側の情報で、文書の Revision に依らない)。`dirs` が空でなければ起動時の退避の案内 (04 §15.2) を 1 回示す。v0.1 の案内は退避の中身 (manifest・本文) を読まず、名前と場所だけで決める (形式の版も見ない。形式不明・新しい版の形式の案内は v0.2 の復旧 UI、§11.2.1)。キーは、`kind = Emergency` の退避 (代替の退避先のものを含む) が 1 件以上あれば `msg.recovery.found`、`Rescue` だけなら `msg.recovery.found_rescue`。`{dir}` はそのキーの kind の退避のうち名前の UTC timestamp が最も新しい 1 件のディレクトリ **自身** の絶対パス (緊急退避は `recovery/` 直下、「退避先に保存」は `recovery/rescue/` の中、代替の退避先 (`alternate = true`) はさらに別の場所で、親が揃わないため親は示さない)。`{count}` は `dirs` の全件数 (両方の kind と代替の退避先を含む)。`Failed` は `warn!` ログだけで、利用者には示さない (案内は補助で、起動を妨げない) | **採用** (同上。走査は文書と無関係) | 破棄 (キャンセルしないので通常は起きない) | 03 §10.1 |
 - **開く**: core はまず Document を `Loading` 状態で作成し (パスだけを持つ)、`metadata` → `canonicalize` → `FileId` による二重オープン判定 → 読込をすべて **`io` ジョブ内** で行う (ADR-0020)。メインスレッドでは `stat` もしない。
 - **大きいファイルの読込**: ワーカーがチャンク単位でデコードし、進捗 (10 Hz 以下) を返す。core は開く操作から 50 ms 以内に進捗を表示し、読込中も入力に応答し、キャンセルを受け付ける (NFR-104、FR-122)。読込中は Document を `Loading` として扱う。先頭部分を読み取り専用で先に表示する `Partial` は v0.4 の M25 (`load_state` に値を足す。読込が 200 ms を過ぎても終わらないときだけ、ジョブが固定の先頭を `JobResult::Partial` で送る。03 §9.2.1)。標準入力 (`evoeditor -`、v0.4 の M25) は `JobKind::OpenStdin` を専用のワーカーで読む (03 §9.2.2)。16 MiB 以下はハッシュも同じジョブで計算する (§4.5)。読込用の事前確保は `try_reserve` (§11.2.2)。

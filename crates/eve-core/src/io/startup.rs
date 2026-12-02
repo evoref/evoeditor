@@ -199,9 +199,11 @@ impl EditorState {
             .jobs
             .spawn(None, eve_view::Revision::INITIAL, JobKind::RecoveryScan);
         self.io.pending.insert(job, Pending::RecoveryScan);
-        let job = self
-            .jobs
-            .spawn(None, eve_view::Revision::INITIAL, JobKind::LeftoverScan);
+        let job = self.jobs.spawn(
+            None,
+            eve_view::Revision::INITIAL,
+            JobKind::LeftoverScan { walk: None },
+        );
         self.io.pending.insert(job, Pending::LeftoverScan);
     }
 

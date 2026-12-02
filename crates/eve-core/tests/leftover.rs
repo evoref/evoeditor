@@ -1,7 +1,9 @@
 //! 置換途中の痕跡の起動時の走査 (docs/05 §4.6「起動時の提案の規則」、03 §10.3 手順 1b)。
-//! `MemFs` に保存中フラグと痕跡のファイルを積み、起動時の `RecoveryScan` が作る提案を確かめる。
+//! `MemFs` に保存中フラグと痕跡のファイルを積み、起動時の `LeftoverScan` が作る提案を確かめる。
 
-use eve_core::{FileTime, FsPath, InflightRecord, Leftover, LeftoverKind, SaveMethod};
+use eve_core::{
+    FileSystem, FileTime, FsPath, InflightRecord, JobResult, Leftover, LeftoverKind, SaveMethod,
+};
 use eve_testkit::{Harness, Unplugged};
 
 /// 起動していない Harness (走査は `start` で起こす)。
@@ -363,4 +365,212 @@ fn フラグを列挙できなければ書込途中の事前バックアップ�
     start(&mut s);
     let left = s.fs.orphan_backup_paths();
     assert!(left.is_empty(), "{left:?}");
+}
+
+// ---- 区切って譲る (05 §4.6「フラグを消すのは『確かに無い』と分かるときだけ」の 5、Issue #704) ----
+
+/// 起動し、走査のはじめの区切り (記録の列挙) だけを終えた状態にする。残っているジョブは走査の続きだけ。
+fn begin_scan(h: &mut Harness, open: Option<&str>) {
+    h.editor.open_initial(open, false);
+    while h.pending_jobs() > 1 {
+        assert!(h.run_one_job());
+    }
+    // 走査は最後に積むので、残りの 1 つは走査。はじめの区切りを走らせる
+    assert!(h.run_one_job());
+    assert_eq!(h.pending_jobs(), 1, "続きが積まれている");
+}
+
+// 応答しない共有の記録があっても、次の区切りの前に保存・読込が走る
+#[test]
+fn 走査の区切りの間に積んだ保存が先に走る() {
+    let mut s = Harness::builder()
+        .defer_start()
+        .file("/w/doc.txt", b"abc")
+        .build();
+    for i in 1..=2 {
+        record(&s, SaveMethod::Atomic, &format!("/w/{i}.txt"), i, 10);
+        s.fs.add_file(&format!("/w/{i}.txt.eve-bak-{i}"), b"old");
+    }
+    begin_scan(&mut s, Some("/w/doc.txt"));
+    s.text("x");
+    s.cmd("file.save");
+    while s.fs.read("/w/doc.txt").as_deref() != Some(b"xabc") {
+        assert!(s.run_one_job(), "保存が終わらない");
+    }
+    assert!(s.editor.leftovers().is_empty(), "走査はまだ途中");
+    assert!(s.pending_jobs() > 0);
+    s.run_jobs();
+    assert_eq!(s.editor.leftovers().len(), 2);
+}
+
+// T 1 つごとに譲る: 区切りは、記録の列挙・T ごと・最後の見直し
+#[test]
+fn 走査は_t_1_つごとに区切る() {
+    let mut s = env();
+    for i in 1..=3 {
+        record(&s, SaveMethod::Atomic, &format!("/w/{i}.txt"), i, 10);
+    }
+    begin_scan(&mut s, None);
+    let mut steps = 0;
+    while s.run_one_job() {
+        steps += 1;
+    }
+    assert_eq!(steps, 3 + 1);
+}
+
+// 譲っている間に同じ名前のフラグの中身が変わったら、古い一覧を根拠に消さない
+#[test]
+fn 区切りの間に変わったフラグは古い一覧で消さない() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"saved");
+    let old = record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    begin_scan(&mut s, None);
+    // 痕跡の無い記録が消え、同じ名前で別の記録 (一時ファイルが残っている) ができた
+    s.fs.remove_file(&old.flag).unwrap();
+    s.fs.add_file("/w/a.txt.eve-tmp-9", b"new");
+    s.fs.add_inflight(InflightRecord {
+        tmp: Some(FsPath::from("/w/a.txt.eve-tmp-9")),
+        ..old
+    });
+    s.run_jobs();
+    assert_eq!(s.fs.inflight_records().len(), 1);
+}
+
+// 譲っている間に列挙できなくなったら何も消さない
+#[test]
+fn 区切りの間に列挙できなくなったら消さない() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"saved");
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    begin_scan(&mut s, None);
+    s.fs.set_inflight_unreadable(true);
+    s.run_jobs();
+    assert_eq!(s.fs.inflight_records().len(), 1);
+}
+
+// 上限で消すときも、最後に見直して、変わった記録を消さない・数えない
+#[test]
+fn 上限の片付けは最後に見直した記録だけを数える() {
+    let mut s = env();
+    let recs: Vec<_> = (1..=66_u32)
+        .map(|i| {
+            let t = format!("/gone/{i}.txt");
+            record(&s, SaveMethod::Atomic, &t, i, i64::from(i))
+        })
+        .collect();
+    begin_scan(&mut s, None);
+    for _ in &recs {
+        assert!(s.run_one_job());
+    }
+    // 全部を「分からない」と数えた後に、いちばん古い記録が別の中身になり、2 番目が消えた
+    s.fs.remove_file(&recs[0].flag).unwrap();
+    s.fs.remove_file(&recs[1].flag).unwrap();
+    s.fs.add_inflight(InflightRecord {
+        pid: 101,
+        ..recs[0].clone()
+    });
+    s.run_jobs();
+    let left = s.fs.inflight_records();
+    assert_eq!(left.len(), 65, "残りは 64 件ちょうどなので消さない");
+    assert!(left.iter().any(|r| r.pid == 101));
+}
+
+// 譲っている間に T ができた・退避名が無くなった提案は出さない (前提が変わった。フラグは残り、次の起動でまた調べる)
+#[test]
+fn 区切りの間に前提が変わった提案は出さない() {
+    for change in ["t", "bak", "none"] {
+        let mut s = env();
+        record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+        s.fs.add_file("/w/a.txt.eve-bak-1", b"old");
+        begin_scan(&mut s, None);
+        assert!(s.run_one_job());
+        match change {
+            "t" => s.fs.add_file("/w/a.txt", b"new"),
+            "bak" => s.fs.remove(&FsPath::from("/w/a.txt.eve-bak-1")),
+            _ => {}
+        }
+        s.run_jobs();
+        let l = s.editor.leftovers();
+        assert_eq!(l.len(), usize::from(change == "none"), "{change}: {l:?}");
+        assert_eq!(s.fs.inflight_records().len(), 1, "{change}");
+    }
+}
+
+// 途中の取消し (終了): 続きを積まず、分からない記録を消さない
+#[test]
+fn 途中で取り消したら続きを走らせず何も消さない() {
+    let mut s = env();
+    for i in 1..=70_u32 {
+        let t = format!("/gone/{i}.txt");
+        record(&s, SaveMethod::Atomic, &t, i, i64::from(i));
+    }
+    begin_scan(&mut s, None);
+    assert!(s.run_one_job());
+    s.cancel_jobs();
+    s.run_jobs();
+    assert_eq!(s.pending_jobs(), 0);
+    assert_eq!(s.editor.leftovers(), []);
+    assert_eq!(s.fs.inflight_records().len(), 70);
+}
+
+// 退避・スワップの案内 (RecoveryScan) を、利用者のボリュームを調べる走査より先に終える
+#[test]
+fn 痕跡の走査は退避の走査の後に終わる() {
+    let mut s = env();
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    s.editor.open_initial(None, false);
+    let mut order = Vec::new();
+    s.run_jobs_with(|o| match &o.body {
+        JobResult::RecoveryFound { .. } => order.push("recovery"),
+        JobResult::LeftoversFound { .. } => order.push("leftovers"),
+        _ => {}
+    });
+    assert_eq!(order, ["recovery", "leftovers"]);
+}
+
+// 上限で消す順は、フラグのファイルの更新時刻 (保存の時刻) が書いたプロセスの起動時刻より先
+#[test]
+fn 上限で消す順はフラグの更新時刻による() {
+    let mut s = env();
+    // 起動時刻は 1 番が最も古く、フラグの更新時刻は 1 番が最も新しい
+    for i in (1..=65_u32).rev() {
+        let t = format!("/gone/{i}.txt");
+        let r = record(&s, SaveMethod::Atomic, &t, i, i64::from(i));
+        s.fs.set_file(&r.flag, b"flag");
+    }
+    start(&mut s);
+    let left = s.fs.inflight_records();
+    assert_eq!(left.len(), 64);
+    let has = |i: u32| {
+        left.iter()
+            .any(|r| r.target == FsPath::from(format!("/gone/{i}.txt").as_str()))
+    };
+    assert!(has(1) && !has(65), "更新時刻の最も古い 65 番を消す");
+}
+
+// 05 §4.6 の 3: 報告しない直接上書きの記録は、一時名が無い (`backup/` ごと無くてもよい) ときに消し、調べられなければ残す
+#[test]
+fn 直接上書きの記録は一時名が確かに無いときだけ消す() {
+    for (how, left) in [
+        (None, 0),
+        (Some(Unplugged::EmptyFolder), 0),
+        (Some(Unplugged::NoFolder), 0),
+        (Some(Unplugged::IoError), 1),
+    ] {
+        let mut s = env();
+        s.fs.add_file("/w/a.txt", b"old");
+        s.fs.add_file("/b/other.bak", b"x");
+        s.fs.add_inflight(InflightRecord {
+            tmp: None,
+            backup: Some(FsPath::from("/b/x.bak")),
+            backup_recorded: true,
+            ..make(SaveMethod::InPlace, "/w/a.txt", 1, 10)
+        });
+        if let Some(how) = how {
+            s.fs.unplug("/b", how);
+        }
+        s.editor.open_initial(Some("/w/a.txt"), false);
+        s.run_jobs();
+        assert_eq!(s.fs.inflight_records().len(), left, "{how:?}");
+    }
 }

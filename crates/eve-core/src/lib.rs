@@ -77,7 +77,7 @@ pub use io::languages::{
     LANGUAGE_FILE_MAX_BYTES, LANGUAGE_FILES_MAX, LANGUAGES_PREFIX, read_language_dir,
 };
 pub use io::last_version::{LAST_VERSION_FILE, LastVersionOutcome};
-pub use io::leftover::{Leftover, LeftoverKind, LeftoverOp};
+pub use io::leftover::{Leftover, LeftoverKind, LeftoverOp, LeftoverWalk};
 pub use io::paths::Paths;
 pub use io::replacing::{ReplacingCount, ReplacingGuard};
 pub use io::rescue::{RescueError, RescueOutcome, RescueReason, RescueWriter};

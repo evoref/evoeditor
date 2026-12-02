@@ -5,16 +5,19 @@
 //! 痕跡が確かに残っていない記録のフラグと、どのフラグにも記録されていない書込途中の事前バックアップ (`*.bak.tmp`) はここで片付ける。
 //! 保存先のボリュームが外れているかもしれない記録のフラグは残し、件数の上限 (`KEEP_LIMIT`) で古いものから消す (Issue #704)。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::OsString;
 use std::path::Component;
 
 use crate::io::fs::{
-    FileKind, FileSystem, FileTime, FsError, FsErrorDetail, FsErrorKind, InflightRecord, SaveMethod,
+    FileKind, FileSystem, FileTime, FsError, FsErrorDetail, FsErrorKind, InflightRecord,
+    OrphanBackup, SaveMethod,
 };
 use crate::io::fspath::FsPath;
 use crate::io::presence::{FolderSeen, Presence, presence, record_is_spent};
+use crate::jobs::{JobKind, JobOutput, JobPorts, JobResult, JobStep};
 use crate::time::{Clock, Millis};
+use eve_view::JobId;
 
 /// 提案の種類 (05 §4.6)。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +42,9 @@ pub(crate) const KEEP_LIMIT: usize = 64;
 /// 保存先を調べるのに失敗し、これ以上かかったら、応答しないボリュームとみなして、同じボリュームのほかの保存先をその走査では
 /// 調べない (05 §4.6「フラグを消す条件」の 5)。
 const SLOW_PROBE: Millis = Millis(500);
+
+/// 保存先を調べるのに失敗した時間の合計がこれを超えたら、残りの保存先はその走査では調べない (同上)。
+const SLOW_TOTAL: Millis = Millis(2000);
 
 /// 提案への答えのうち、ディスクを変える操作 (`JobKind::LeftoverAct`)。「別バッファで開く」は文書を開くだけなので含めない。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -94,39 +100,116 @@ fn volume_key(p: &FsPath) -> OsString {
     }
 }
 
-/// `list_inflight` と `list_orphan_backups` を読み、提案を新しい順に返す。片付けも行う (ジョブ内)。
-// spec: 05 §4.6, 03 §10.3
-pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
-    // 記録を列挙できなければ、どのバックアップが記録されているかも分からないので、何も消さない
-    let Ok(records) = fs.list_inflight() else {
-        return Vec::new();
-    };
-    cleanup_partial_backups(fs, &records);
+/// `LeftoverScan` を 1 区切り進める (05 §4.6「フラグを消すのは『確かに無い』と分かるときだけ」の 5)。記録を列挙した後と T 1 つごとに、
+/// 途中の状態を持った `JobKind::LeftoverScan` を `JobStep::Continue` で返して譲る (間に積んだ保存・読込が先に走る。
+/// 取り消されていればレーンが続きを積まない、02 §9.3)。終われば `JobResult::LeftoversFound` を送る。
+// spec: 05 §4.6, 02 §9.3, 03 §10.3
+pub(crate) fn run_leftover_step(
+    job: JobId,
+    mut walk: Option<Box<LeftoverWalk>>,
+    ports: &JobPorts,
+    emit: &mut dyn FnMut(JobOutput),
+) -> JobStep {
+    match LeftoverWalk::step(&mut walk, &*ports.fs, &*ports.clock) {
+        Some(leftovers) => {
+            emit(JobOutput {
+                job,
+                body: JobResult::LeftoversFound { leftovers },
+            });
+            JobStep::Done
+        }
+        None => JobStep::Continue(JobKind::LeftoverScan { walk }),
+    }
+}
 
-    // T ごとにまとめる。解析できないフラグ・直接上書きの記録は提案の対象にしない (開くときの警告に任せ、フラグは残す)
-    let mut groups: Vec<(String, Vec<&InflightRecord>)> = Vec::new();
-    for r in records
-        .iter()
-        .filter(|r| !r.malformed && r.method != SaveMethod::InPlace)
-    {
-        let key = group_key(&r.target);
-        match groups.iter_mut().find(|(k, _)| *k == key) {
-            Some((_, v)) => v.push(r),
-            None => groups.push((key, vec![r])),
+/// `LeftoverScan` の途中の状態 (T 1 つごとに区切って譲る)。
+#[derive(Clone, Debug)]
+pub struct LeftoverWalk {
+    /// まだ調べていない T ごとの記録。列挙したときのものなので、調べた後に `still_recorded` で見直す。
+    groups: VecDeque<Vec<InflightRecord>>,
+    found: Vec<Leftover>,
+    kept: Kept,
+    /// 調べるのに失敗して `SLOW_PROBE` 以上かかったボリューム。
+    stalled: BTreeSet<OsString>,
+    /// 調べるのに失敗した時間の合計。
+    lost: Millis,
+}
+
+/// 同じ中身で今も在る記録だけを残す。列挙できなければ `None` (古い一覧を根拠に消さない)。
+// spec: 05 §4.6
+fn still_recorded(fs: &dyn FileSystem, recs: &[InflightRecord]) -> Option<Vec<InflightRecord>> {
+    let now = fs.list_inflight().ok()?;
+    Some(recs.iter().filter(|r| now.contains(r)).cloned().collect())
+}
+
+impl LeftoverWalk {
+    /// 1 区切り進める。終わったら提案を返し、続きがあれば `walk` に状態を残して `None`。
+    fn step(
+        walk: &mut Option<Box<LeftoverWalk>>,
+        fs: &dyn FileSystem,
+        clock: &dyn Clock,
+    ) -> Option<Vec<Leftover>> {
+        let Some(w) = walk else {
+            let begun = LeftoverWalk::begin(fs).filter(|w| !w.groups.is_empty());
+            *walk = begun.map(Box::new);
+            return walk.is_none().then(Vec::new);
+        };
+        match w.groups.pop_front() {
+            Some(recs) => {
+                w.visit(fs, clock, &recs);
+                None
+            }
+            None => walk.take().map(|w| w.finish(fs)),
         }
     }
 
-    let mut out = Vec::new();
-    let mut kept = Kept::default();
-    let mut stalled: BTreeSet<OsString> = BTreeSet::new();
-    for (_, recs) in groups {
+    /// 記録を列挙して T ごとにまとめ、書込途中の事前バックアップを片付ける。列挙できなければ、どのバックアップが記録されているかも
+    /// 分からないので、何もしない (`None`)。
+    fn begin(fs: &dyn FileSystem) -> Option<LeftoverWalk> {
+        // 事前バックアップを先に列挙する: 逆の順だと、書いたプロセスが間で終わったときに、フラグは「動いている」として除かれ、
+        // 写しだけが孤児に見える
+        let orphans = fs.list_orphan_backups().unwrap_or_default();
+        let records = fs.list_inflight().ok()?;
+        cleanup_partial_backups(fs, &orphans, &records);
+
+        // T ごとにまとめる。解析できないフラグ・直接上書きの記録は提案の対象にしない (開くときの警告に任せ、フラグは残す)
+        let mut groups: Vec<(String, Vec<InflightRecord>)> = Vec::new();
+        for r in records
+            .into_iter()
+            .filter(|r| !r.malformed && r.method != SaveMethod::InPlace)
+        {
+            let key = group_key(&r.target);
+            match groups.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, v)) => v.push(r),
+                None => groups.push((key, vec![r])),
+            }
+        }
+        Some(LeftoverWalk {
+            groups: groups.into_iter().map(|(_, v)| v).collect(),
+            found: Vec::new(),
+            kept: Kept::default(),
+            stalled: BTreeSet::new(),
+            lost: Millis(0),
+        })
+    }
+
+    /// 1 つの T (と、その記録) を調べる。
+    fn visit(&mut self, fs: &dyn FileSystem, clock: &dyn Clock, recs: &[InflightRecord]) {
+        // 応答しないボリュームで待ち過ぎた: 残りは調べずにフラグを残す
+        if self.lost > SLOW_TOTAL {
+            self.kept.add_all(recs);
+            for g in std::mem::take(&mut self.groups) {
+                self.kept.add_all(&g);
+            }
+            return;
+        }
         let target = recs[0].target.clone();
         // 先に T だけを調べる。T のフォルダが無い・調べられない (外れたドライブ・ネットワークの不通など) ときは、同じフォルダの
         // 痕跡も分からないので、調べも提案もせず、フラグを残す
         let volume = volume_key(&target);
-        if stalled.contains(&volume) {
-            kept.add_all(&recs);
-            continue;
+        if self.stalled.contains(&volume) {
+            self.kept.add_all(recs);
+            return;
         }
         let begun = clock.now();
         let t_meta = fs.metadata(&target);
@@ -140,15 +223,26 @@ pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
                 false
             }
             Err(_) => {
-                if clock.now().saturating_sub(begun) >= SLOW_PROBE {
-                    stalled.insert(volume);
+                let took = clock.now().saturating_sub(begun);
+                self.lost = Millis(self.lost.0.saturating_add(took.0));
+                if took >= SLOW_PROBE {
+                    self.stalled.insert(volume);
                 }
-                kept.add_all(&recs);
-                continue;
+                self.kept.add_all(recs);
+                return;
             }
         };
-        let Some(mut t) = Traces::collect(fs, &recs, folder, &mut kept) else {
-            continue;
+        // 譲っている間・T を調べている間に、保存・提案への答え・他のインスタンスがフラグを変え得る
+        let Some(now) = still_recorded(fs, recs) else {
+            self.kept.add_all(recs);
+            return;
+        };
+        if now.is_empty() {
+            return;
+        }
+        let recs: Vec<&InflightRecord> = now.iter().collect();
+        let Some(mut t) = Traces::collect(fs, &recs, folder, &mut self.kept) else {
+            return;
         };
         // T のハードリンクとして残った新規ファイルの一時ファイル (退路で link の後に消せなかった) は、確認なしで消す
         // (提案の規則 2。docs/review/v0.3-findings.md の SAF-40)。消した後は記録ごとに痕跡を見直す (別の記録の tmp を隠さない)
@@ -163,9 +257,9 @@ pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
                 }
             }
             if removed {
-                match Traces::collect(fs, &recs, folder, &mut kept) {
+                match Traces::collect(fs, &recs, folder, &mut self.kept) {
                     Some(n) => t = n,
-                    None => continue,
+                    None => return,
                 }
             }
         }
@@ -175,9 +269,9 @@ pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
             && identical(fs, &b, &target)
             && fs.remove_file(&b).is_ok()
         {
-            match Traces::collect(fs, &recs, folder, &mut kept) {
+            match Traces::collect(fs, &recs, folder, &mut self.kept) {
                 Some(n) => t = n,
-                None => continue,
+                None => return,
             }
         }
         let Traces {
@@ -194,6 +288,7 @@ pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
             flags: flags.clone(),
             recorded_at,
         };
+        let out = &mut self.found;
         match (t_exists, bak, tmp) {
             (false, Some(b), Some(t)) => out.push(mk(LeftoverKind::BakAndTmp, Some(b), Some(t))),
             (false, Some(b), None) => out.push(mk(LeftoverKind::Bak, Some(b), None)),
@@ -207,22 +302,51 @@ pub(crate) fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
             (_, None, None) => {}
         }
     }
-    kept.trim(fs);
-    // 新しい順 (記録時刻の無いものは最後)
-    out.sort_by_key(|l| std::cmp::Reverse(l.recorded_at.map(|t| (t.secs, t.nanos))));
-    out
+
+    /// 残す記録の件数を上限に収め、提案を新しい順に返す。どちらも、譲っている間に変わったものを除いてから決める。
+    fn finish(mut self, fs: &dyn FileSystem) -> Vec<Leftover> {
+        // 記録を見直せなければ何も消さず、提案もしない (フラグは残るので、次の起動でまた調べる)
+        let Ok(now) = fs.list_inflight() else {
+            return Vec::new();
+        };
+        self.kept.0.retain(|_, r| now.contains(r));
+        self.kept.trim(fs);
+        let mut out = self.found;
+        out.retain(|l| {
+            now.iter().any(|r| l.flags.contains(&r.flag))
+                && !self.stalled.contains(&volume_key(&l.target))
+                && still_holds(fs, l)
+        });
+        // 新しい順 (記録時刻の無いものは最後)
+        out.sort_by_key(|l| std::cmp::Reverse(l.recorded_at.map(|t| (t.secs, t.nanos))));
+        out
+    }
+}
+
+/// 提案の前提 (示す痕跡が在る、T の有無が種類と合う) が今も成り立つか。
+fn still_holds(fs: &dyn FileSystem, l: &Leftover) -> bool {
+    let t_matches = match l.kind {
+        LeftoverKind::Bak | LeftoverKind::BakAndTmp => !exists(fs, &l.target),
+        LeftoverKind::StaleBak => exists(fs, &l.target),
+        LeftoverKind::Tmp => true,
+    };
+    t_matches
+        && [&l.bak, &l.tmp]
+            .into_iter()
+            .flatten()
+            .all(|p| exists(fs, p))
 }
 
 /// 痕跡が在るとも、確かに無いとも言えない記録 (フラグを残す)。鍵はフラグ。
-#[derive(Default)]
-struct Kept(BTreeMap<FsPath, Option<FileTime>>);
+#[derive(Clone, Debug, Default)]
+struct Kept(BTreeMap<FsPath, InflightRecord>);
 
 impl Kept {
     fn add(&mut self, r: &InflightRecord) {
-        self.0.insert(r.flag.clone(), r.started_at);
+        self.0.insert(r.flag.clone(), r.clone());
     }
 
-    fn add_all(&mut self, recs: &[&InflightRecord]) {
+    fn add_all(&mut self, recs: &[InflightRecord]) {
         for r in recs {
             self.add(r);
         }
@@ -239,8 +363,8 @@ impl Kept {
         let mut flags: Vec<(Option<(i64, u32)>, FsPath)> = self
             .0
             .into_iter()
-            .map(|(flag, started)| {
-                let at = fs.metadata(&flag).map(|m| m.mtime).ok().or(started);
+            .map(|(flag, r)| {
+                let at = fs.metadata(&flag).map(|m| m.mtime).ok().or(r.started_at);
                 (at.map(|t| (t.secs, t.nanos)), flag)
             })
             .collect();
@@ -369,10 +493,11 @@ pub(crate) fn act(fs: &dyn FileSystem, l: &Leftover, op: LeftoverOp) -> Result<(
 
 /// どのフラグにも記録されていない書込途中の事前バックアップ (`*.bak.tmp`、書いたプロセスは動いていない) を消す。
 /// 完全な写し (`*.bak`) は消さない (写しの元の T が名前から分からないため、残す)。
-fn cleanup_partial_backups(fs: &dyn FileSystem, records: &[InflightRecord]) {
-    let Ok(orphans) = fs.list_orphan_backups() else {
-        return;
-    };
+fn cleanup_partial_backups(
+    fs: &dyn FileSystem,
+    orphans: &[OrphanBackup],
+    records: &[InflightRecord],
+) {
     let referenced: BTreeSet<String> = records
         .iter()
         .filter_map(|r| r.backup.as_ref())
@@ -394,6 +519,16 @@ mod tests {
     use crate::time::Tick;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// 走査を区切らずに最後まで回す。
+    fn scan(fs: &dyn FileSystem, clock: &dyn Clock) -> Vec<Leftover> {
+        let mut walk = None;
+        loop {
+            if let Some(found) = LeftoverWalk::step(&mut walk, fs, clock) {
+                return found;
+            }
+        }
+    }
 
     /// 止まった時計。
     struct Still;
@@ -607,7 +742,12 @@ mod tests {
 
     /// 同じフォルダの T 3 つと別のフォルダの T 1 つを走査したときに、調べたパスの数。
     fn probes_with_cost(cost: u64) -> usize {
-        let records = ["/n/a.txt", "/n/b.txt", "/n/c.txt", "/local/d.txt"]
+        probes(&["/n/a.txt", "/n/b.txt", "/n/c.txt", "/local/d.txt"], cost)
+    }
+
+    /// `targets` を走査したときに、調べたパスの数。
+    fn probes(targets: &[&str], cost: u64) -> usize {
+        let records = targets
             .iter()
             .enumerate()
             .map(|(i, t)| InflightRecord {
@@ -631,6 +771,15 @@ mod tests {
     fn 応答しないボリュームは_1_回だけ調べ_すぐ失敗するなら全部調べる() {
         assert_eq!(probes_with_cost(SLOW_PROBE.0), 2, "ボリュームごとに 1 回");
         assert_eq!(probes_with_cost(1), 4, "T だけを 1 回ずつ");
+    }
+
+    // Issue #704: ボリュームを見分けられない (Unix の別のフォルダ) ときも、待ちの合計を抑える
+    #[test]
+    fn 失敗の待ちの合計が上限を超えたら残りを調べない() {
+        let folders = ["/m/1/a", "/m/2/a", "/m/3/a", "/m/4/a"];
+        assert_eq!(probes(&folders, SLOW_TOTAL.0 + 1), 1);
+        let half = SLOW_TOTAL.0 / 2;
+        assert_eq!(probes(&folders, half), 3, "合計が上限ちょうどなら続ける");
     }
 
     #[test]

@@ -27,7 +27,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 
 use crate::fs::{WinFs, map_io_error};
 use crate::hooks;
-use crate::inflight::FlagGuard;
+use crate::inflight::{FlagGuard, may_remain};
 use crate::path::simplify_verbatim;
 use crate::save_check::{self, IdAcrossReplace, Written};
 use crate::sys::{
@@ -425,10 +425,10 @@ impl WinFs {
         let after = self.metadata(&target_path).ok();
         let new_stamp = save_check::after_replace(&written, after.as_ref(), across_replace)
             .into_stamp(&mut warnings);
-        // 退避名を消せたらフラグを消す。消せなければフラグを残す (v0.2 の起動時の走査の手掛かり)
+        // 退避名を消せたらフラグを消す。消せない・在るか調べられないときはフラグを残す (v0.2 の起動時の走査の手掛かり、05 §4.6)
         let mut bak_gone = true;
         if let Some(bak) = backup
-            && bak.exists()
+            && may_remain(&bak)
             && !delete(&bak)
         {
             bak_gone = false;

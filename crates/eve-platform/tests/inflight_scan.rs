@@ -214,6 +214,16 @@ fn 読めないフラグのあるキーの書込途中の写しは孤児にし�
     )
     .unwrap();
     assert_eq!(e.fs.list_orphan_backups().unwrap().len(), 1);
+    // その写しを記録したフラグがあれば返さない
+    let last = e
+        .state
+        .join("backup")
+        .join(format!("{key}-20261030T010204Z-{DEAD_PID}.bak"));
+    let last = last.display().to_string().replace('\\', "\\\\");
+    let body = flag_body(&e.root.join("a.txt"), DEAD_PID, "in_place");
+    fs::write(&flag, format!("{body}backup = \"{last}\"\n")).unwrap();
+    let actual = e.fs.list_orphan_backups().unwrap();
+    assert!(actual.is_empty(), "{actual:?}");
 }
 
 // 外れたボリュームの見え方と `FsError` の写像 (05 §4.6 の 1): フォルダごと無い = ParentMissing、空のフォルダ = 詳細なし
