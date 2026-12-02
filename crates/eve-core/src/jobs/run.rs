@@ -126,7 +126,9 @@ pub fn run_job(
         JobKind::RecoveryScan => JobResult::RecoveryFound {
             dirs: ports.fs.list_recovery_dirs().unwrap_or_default(),
             swaps: ports.fs.list_swaps().unwrap_or_default(),
-            leftovers: crate::io::leftover::scan(&*ports.fs),
+        },
+        JobKind::LeftoverScan => JobResult::LeftoversFound {
+            leftovers: crate::io::leftover::scan(&*ports.fs, &*ports.clock),
         },
         JobKind::WorkspaceRoot {
             explicit,

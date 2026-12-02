@@ -183,7 +183,9 @@ impl EditorState {
 // ---- (v0.3 の M14、STR-B1 で io/ から移した) ----
 impl EditorState {
     /// 起動時に退避ディレクトリを走査するジョブを投入する (`open_initial` が呼ぶ)。前回起動した版の記録 (FR-518) の
-    /// ジョブを先に積む (`io` は直列なので、退避の案内のほうが後に出て、メッセージ行に残る)。
+    /// ジョブを先に積む (`io` は直列なので、退避の案内のほうが後に出て、メッセージ行に残る)。置換途中の痕跡の走査は最後に積む
+    /// (利用者のボリュームを調べるので、応答しない共有が退避・スワップの案内を遅らせない。スワップの提案が先、05 §4.6)。
+    // spec: 02 §9.3, 05 §4.6
     pub(crate) fn start_recovery_scan(&mut self) {
         let job = self.jobs.spawn(
             None,
@@ -197,21 +199,21 @@ impl EditorState {
             .jobs
             .spawn(None, eve_view::Revision::INITIAL, JobKind::RecoveryScan);
         self.io.pending.insert(job, Pending::RecoveryScan);
+        let job = self
+            .jobs
+            .spawn(None, eve_view::Revision::INITIAL, JobKind::LeftoverScan);
+        self.io.pending.insert(job, Pending::LeftoverScan);
     }
 
     /// 退避が残っていれば場所を案内する (`msg.recovery.found` / `found_rescue`、02 §9.3。中身は読まない)。
     /// 案内するのは最も新しい退避 (名前の `<UTC timestamp>-<pid>[-<n>]` の順)。「退避先に保存」の退避だけなら文言を分ける。
     pub(crate) fn finish_recovery_scan(&mut self, r: JobResult) {
         let JobResult::RecoveryFound {
-            mut dirs,
-            swaps,
-            leftovers,
-            ..
+            mut dirs, swaps, ..
         } = r
         else {
             return;
         };
-        self.io.leftovers = leftovers;
         self.swap_scan_done(swaps);
         if dirs.is_empty() {
             return;

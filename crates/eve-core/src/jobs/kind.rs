@@ -148,6 +148,9 @@ pub enum JobKind {
     },
     /// 起動時の退避ディレクトリの走査 (02 §9.3 の `RecoveryScan`。メインスレッドでは列挙しない)。
     RecoveryScan,
+    /// 起動時の置換途中の痕跡の走査 (05 §4.6)。利用者のボリュームを調べるので、応答しない共有で退避・スワップの案内を遅らせない
+    /// ように `RecoveryScan` と分け、その後に積む。
+    LeftoverScan,
     /// 前回起動した版の記録を読み、今の版 `current` と比べて書き直す (FR-518、07 §18.8)。
     LastVersion {
         /// 今の版 (`CARGO_PKG_VERSION` の形の文字列)。

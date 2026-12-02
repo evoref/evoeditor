@@ -307,9 +307,13 @@ pub(crate) fn read_flags(state_dir: &Path, path: &Path) -> Vec<InflightRecord> {
 }
 
 /// `list_inflight`: `recovery/inflight/*/*.toml` をすべて読む。書いたプロセスが動いているもの (自分を含む) は除く。
-pub(crate) fn list_all(state_dir: &Path) -> Vec<InflightRecord> {
-    let Ok(keys) = fs::read_dir(state_dir.join("recovery").join("inflight")) else {
-        return Vec::new();
+/// 置き場所が無ければ空。在るのに列挙できなければエラー (空と区別する。呼び側は「記録が無い」とみなして片付けてはならない)。
+// spec: 05 §4.6
+pub(crate) fn list_all(state_dir: &Path) -> io::Result<Vec<InflightRecord>> {
+    let keys = match fs::read_dir(state_dir.join("recovery").join("inflight")) {
+        Ok(keys) => keys,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
     };
     let mut out = Vec::new();
     for k in keys.flatten() {
@@ -330,17 +334,46 @@ pub(crate) fn list_all(state_dir: &Path) -> Vec<InflightRecord> {
         }
     }
     out.sort_by(|a, b| a.flag.cmp(&b.flag));
-    out
+    Ok(out)
+}
+
+/// `recovery/inflight/<key>/` に、読めない・解析できない記録があり得るか (事前バックアップを記録しているか分からない)。
+// spec: 05 §4.6
+pub(crate) fn has_unreadable_flags(state_dir: &Path, key: &str) -> bool {
+    let dir = state_dir.join("recovery").join("inflight").join(key);
+    match fs::read_dir(&dir) {
+        Ok(mut rd) => rd.any(|e| {
+            e.map_or(true, |e| {
+                let p = e.path();
+                p.extension().is_some_and(|x| x == "toml")
+                    && parse_flag(&p, Path::new("")).malformed
+            })
+        }),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
+}
+
+/// 記録された痕跡が、残っている・または調べられない (確かに無いとは言えない) か。先の無いリンクも「残っている」とみなす。
+/// 呼ぶのは同じフォルダへの保存が成功した後なので、`NotFound` は確かに無いことを示す。
+fn may_remain(t: &Path) -> bool {
+    fs::symlink_metadata(t)
+        .err()
+        .is_none_or(|e| e.kind() != io::ErrorKind::NotFound)
 }
 
 /// 同じキーのディレクトリに残る、自分の今回の記録以外の記録を消す (05 §4.1 手順 7)。
-/// 記録された一時ファイル・退避名が実在する記録は残す。
+/// 記録された一時ファイル・退避名が残っている・確かに無いとは言えない記録と、読めない (I/O エラーの) 記録は残す。
+// spec: 05 §4.1, 05 §4.6
 pub(crate) fn clear_others(state_dir: &Path, key: &str, mine: &Path) {
     let dir = state_dir.join("recovery").join("inflight").join(key);
     let Ok(rd) = fs::read_dir(&dir) else { return };
     for e in rd.flatten() {
         let p = e.path();
         if p == mine || p.extension().is_none_or(|x| x != "toml") {
+            continue;
+        }
+        // 読めないフラグは `parse_flag` が痕跡なしの記録にするので、何を記録しているか分からないまま消さない
+        if fs::read(&p).is_err() {
             continue;
         }
         let rec = parse_flag(&p, Path::new(""));
@@ -354,7 +387,7 @@ pub(crate) fn clear_others(state_dir: &Path, key: &str, mine: &Path) {
         let traces = [rec.tmp.as_ref(), backup]
             .into_iter()
             .flatten()
-            .any(|t| t.as_path().exists());
+            .any(|t| may_remain(t.as_path()));
         if !traces {
             let _ = fs::remove_file(&p);
         }
@@ -651,6 +684,63 @@ mod tests {
         let flag2 = write_flag(&state, &key, &body).unwrap();
         assert_ne!(flag, flag2);
         assert_eq!(read_flags(&state, &target).len(), 2);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    // 05 §4.1 手順 7 / §4.6 (Issue #704): 保存の後片付けは、痕跡が確かに無い記録だけを消す
+    #[test]
+    fn 保存の後片付けは確かに無い記録だけを消す() {
+        let d = tmp_dir("others");
+        let target = d.join("a.txt");
+        let state = d.join("state");
+        let key = flag_key(&target).unwrap();
+        let write = |tmp: &Path| {
+            let body = FlagBody {
+                target: &target,
+                method: SaveMethod::Atomic,
+                tmp: Some(tmp),
+                backup: None,
+                backup_recorded: false,
+                backup_complete: false,
+            };
+            write_flag(&state, &key, &body).unwrap();
+        };
+        let names = || {
+            let mut v: Vec<PathBuf> = read_flags(&state, &target)
+                .into_iter()
+                .filter_map(|r| r.tmp.map(|t| t.as_path().to_path_buf()))
+                .collect();
+            v.sort();
+            v
+        };
+        let gone = d.join(".a.txt.eve-tmp-1");
+        let there = d.join(".a.txt.eve-tmp-2");
+        fs::write(&there, b"x").unwrap();
+        write(&gone);
+        write(&there);
+        let want = vec![there.clone()];
+        #[cfg(unix)]
+        let want = {
+            // 調べられない (ENOTDIR) ものと、先の無いリンクも残す
+            let unknown = there.join("child");
+            write(&unknown);
+            let link = d.join(".a.txt.eve-tmp-3");
+            std::os::unix::fs::symlink(d.join("nowhere"), &link).unwrap();
+            write(&link);
+            let mut all = [want, vec![unknown, link]].concat();
+            all.sort();
+            all
+        };
+        // 読めないフラグ (ここではディレクトリ) も残す
+        let unreadable = state
+            .join("recovery")
+            .join("inflight")
+            .join(&key)
+            .join("77-1.toml");
+        fs::create_dir(&unreadable).unwrap();
+        clear_others(&state, &key, Path::new("mine"));
+        assert_eq!(names(), want);
+        assert!(unreadable.exists());
         let _ = fs::remove_dir_all(d);
     }
 

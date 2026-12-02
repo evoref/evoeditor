@@ -477,6 +477,9 @@ pub(crate) fn write_in_place(
 
 /// `list_orphan_backups`: `state_dir/backup/` の直下の `*.bak` / `*.bak.tmp` (名前は `<hash>-<UTC timestamp>-<pid>.bak`、05 §7.5)。
 /// 名前の pid のプロセスが動いているもの (書込中・成功後の削除の前)、ディレクトリ (`fr119/`)、形に合わない名前は含めない。
+/// 書込途中の写し (`.bak.tmp`) は、同じ `<hash>` に読めない・解析できない保存中フラグがあれば含めない (それが記録した写しか
+/// 分からないので、起動時の走査に消させない)。
+// spec: 05 §4.6
 pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBackup> {
     let Ok(rd) = fs::read_dir(state_dir.join("backup")) else {
         return Vec::new();
@@ -502,6 +505,10 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
             continue;
         };
         if crate::swap_scan::process_alive(pid, None) {
+            continue;
+        }
+        let key = stem.split('-').next().unwrap_or_default();
+        if partial && crate::inflight::has_unreadable_flags(state_dir, key) {
             continue;
         }
         out.push(eve_core::OrphanBackup {

@@ -475,10 +475,10 @@ impl Env {
         out.pop().expect("結果がある").body
     }
 
-    /// 起動時の走査 (`RecoveryScan`) が作る置換途中の痕跡の提案。
+    /// 起動時の走査 (`LeftoverScan`) が作る置換途中の痕跡の提案。
     fn scan(&self) -> Vec<Leftover> {
-        match self.run(JobKind::RecoveryScan) {
-            JobResult::RecoveryFound { leftovers, .. } => leftovers,
+        match self.run(JobKind::LeftoverScan) {
+            JobResult::LeftoversFound { leftovers } => leftovers,
             other => panic!("{other:?}"),
         }
     }

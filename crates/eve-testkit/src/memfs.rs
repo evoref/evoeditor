@@ -43,6 +43,25 @@ pub enum FsOp {
     ReadChecked,
 }
 
+/// 外れたボリュームの見え方 (`MemFs::unplug`)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unplugged {
+    /// フォルダごと無い (外れたドライブ文字・`/media/<名前>`)。中のパスは `NotFound` + `ParentMissing`。
+    NoFolder,
+    /// マウント先の空のフォルダだけが在る (`/mnt/x`)。直下のパスは詳細なしの `NotFound`。
+    EmptyFolder,
+    /// フォルダの中を調べると `Other` で失敗する (応答しない共有・I/O エラー)。
+    IoError,
+}
+
+/// 外したボリュームの中身 (`MemFs::replug` で戻す)。
+struct UnpluggedVolume {
+    dir: FsPath,
+    how: Unplugged,
+    files: BTreeMap<FsPath, Entry>,
+    dirs: BTreeSet<FsPath>,
+}
+
 /// このプロセスのスワップの鍵 (パス、無題なら文書)。
 type SwapKey = (Option<FsPath>, Option<eve_view::DocumentId>);
 
@@ -94,6 +113,10 @@ struct State {
     unreadable: BTreeSet<FsPath>,
     /// 列挙が途中で失敗するディレクトリと、失敗するまでに返す項目の数 (`read_dir` の `incomplete`)。
     read_dir_fail_after: BTreeMap<FsPath, usize>,
+    /// 外れているボリューム (`unplug`)。
+    unplugged: Vec<UnpluggedVolume>,
+    /// `list_inflight` が失敗する (状態ディレクトリを列挙できない)。
+    inflight_unreadable: bool,
     next_id: u128,
     seq: u32,
     chunk_size: usize,
@@ -160,6 +183,8 @@ impl MemFs {
                 network_dirs: BTreeSet::new(),
                 unreadable: BTreeSet::new(),
                 read_dir_fail_after: BTreeMap::new(),
+                unplugged: Vec::new(),
+                inflight_unreadable: false,
                 links: BTreeMap::new(),
                 next_id: 1,
                 seq: 0,
@@ -279,6 +304,39 @@ impl MemFs {
     /// ファイルを消す (外部からの削除。無ければ何もしない)。
     pub fn remove(&self, path: &FsPath) {
         self.st().files.remove(path);
+    }
+
+    /// `dir` をボリュームのマウント先とみなして外す (取り外し・未マウント・共有の不通の再現)。中のファイルとフォルダは見えなくなり、
+    /// `replug` で戻る。
+    pub fn unplug(&self, dir: &str, how: Unplugged) {
+        let mut s = self.st();
+        let dir = FsPath::from(dir);
+        let inside = |p: &FsPath| p.as_path().starts_with(dir.as_path());
+        let files = s.files.extract_if(.., |p, _| inside(p)).collect();
+        let dirs = s.dirs.extract_if(.., |p| inside(p)).collect();
+        if how != Unplugged::NoFolder {
+            s.dirs.insert(dir.clone());
+        }
+        s.unplugged.push(UnpluggedVolume {
+            dir,
+            how,
+            files,
+            dirs,
+        });
+    }
+
+    /// `unplug` で外したボリュームをすべて戻す。
+    pub fn replug(&self) {
+        let mut s = self.st();
+        for v in std::mem::take(&mut s.unplugged) {
+            s.files.extend(v.files);
+            s.dirs.extend(v.dirs);
+        }
+    }
+
+    /// `list_inflight` を失敗させる (状態ディレクトリの保存中フラグの置き場所を列挙できない)。
+    pub fn set_inflight_unreadable(&self, on: bool) {
+        self.st().inflight_unreadable = on;
     }
 
     /// 保存中フラグを積む (中断の痕跡の再現。`InflightRecord.flag` は `/state/inflight/…` のような任意のパス)。
@@ -830,7 +888,11 @@ impl FileSystem for MemFs {
     }
 
     fn list_inflight(&self) -> Result<Vec<InflightRecord>, FsError> {
-        Ok(self.st().inflight.clone())
+        let s = self.st();
+        if s.inflight_unreadable {
+            return Err(FsError::new(FsErrorKind::PermissionDenied));
+        }
+        Ok(s.inflight.clone())
     }
 
     fn list_orphan_backups(&self) -> Result<Vec<eve_core::OrphanBackup>, FsError> {
@@ -857,6 +919,12 @@ impl FileSystem for MemFs {
     fn metadata(&self, path: &FsPath) -> Result<FileMeta, FsError> {
         let mut s = self.st();
         injected(&mut s, FsOp::Metadata)?;
+        if s.unplugged
+            .iter()
+            .any(|v| v.how == Unplugged::IoError && path.as_path().starts_with(v.dir.as_path()))
+        {
+            return Err(FsError::new(FsErrorKind::Other));
+        }
         let path = &link_target(&s, path);
         if let Some(e) = s.files.get(path) {
             let network = s

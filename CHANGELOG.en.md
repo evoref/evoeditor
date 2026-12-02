@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Fixed
+
+- **Guidance about interrupted saves on a detached drive**: after a save to a removable drive or a network share was interrupted, starting evoeditor while that drive was detached deleted the record of the interrupted save, so evoeditor no longer told you where the temporary file was once the drive came back. The record is now deleted only when it is certain that nothing is left (up to 64 records that cannot be verified are kept). Cleaning up one of several leftovers of the same file could also delete the records of the others; this is fixed. Messages that called the temporary file of an interrupted save "half-written" and suggested deleting it now say that the content to be saved may remain in it and that you should not delete it until you have checked it. (#704)
+
 ### Changed
 
 - **Faster editing with many cursors**: typing while the same document is also shown in another pane, indenting many selected lines, toggling line comments and similar edits no longer slow down as sharply as the number of cursors grows (the gain is largest near 10,000 cursors). The result of each edit is unchanged. (#653)

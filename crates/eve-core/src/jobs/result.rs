@@ -205,7 +205,10 @@ pub enum JobResult {
         dirs: Vec<RecoveryDirEntry>,
         /// 他のプロセスが残したスワップ (復旧の候補、03 §10.3)。
         swaps: Vec<crate::SwapEntry>,
-        /// 置換途中の痕跡の提案 (05 §4.6)。新しい順。
+    },
+    /// 起動時の置換途中の痕跡の走査の結果 (05 §4.6)。
+    LeftoversFound {
+        /// 置換途中の痕跡の提案。新しい順。
         leftovers: Vec<crate::Leftover>,
     },
     /// 存在しないパスを開いた (新規ファイル)。フォルダも無ければ `parent_missing` にそのフォルダ。

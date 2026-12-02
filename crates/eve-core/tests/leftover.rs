@@ -2,7 +2,7 @@
 //! `MemFs` に保存中フラグと痕跡のファイルを積み、起動時の `RecoveryScan` が作る提案を確かめる。
 
 use eve_core::{FileTime, FsPath, InflightRecord, Leftover, LeftoverKind, SaveMethod};
-use eve_testkit::Harness;
+use eve_testkit::{Harness, Unplugged};
 
 /// 起動していない Harness (走査は `start` で起こす)。
 fn env() -> Harness {
@@ -110,8 +110,9 @@ fn tmp_だけなら_t_の有無に依らず_tmp_の提案() {
 }
 
 #[test]
-fn 痕跡が何も残っていない記録はフラグだけを消す() {
+fn t_が在り痕跡が何も残っていない記録はフラグだけを消す() {
     let mut s = env();
+    s.fs.add_file("/w/a.txt", b"saved");
     record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
     let actual = start(&mut s);
     assert!(actual.is_empty(), "{actual:?}");
@@ -197,4 +198,169 @@ fn 記録の無い書込途中の事前バックアップだけを片付ける()
         vec!["/b/k-2-100.bak", "/b/k-3-100.bak.tmp"],
         "完全な写しと、記録のある写しは残す"
     );
+}
+
+// ---- 保存先のボリュームが外れているとき (05 §4.6「フラグを消す条件」、Issue #704) ----
+
+/// 取り外せるボリューム `/mnt/x` の直下の文書の保存が途中で止まり、一時ファイルとフラグが残っている。
+fn interrupted_on_volume(method: SaveMethod) -> Harness {
+    let h = env();
+    record(&h, method, "/mnt/x/a.txt", 1, 10);
+    if method == SaveMethod::Atomic {
+        h.fs.add_file("/mnt/x/a.txt", b"old");
+    }
+    h.fs.add_file("/mnt/x/a.txt.eve-tmp-1", b"new");
+    h
+}
+
+const ALL_UNPLUGGED: [Unplugged; 3] = [
+    Unplugged::NoFolder,
+    Unplugged::EmptyFolder,
+    Unplugged::IoError,
+];
+
+// verifies: NFR-301
+#[test]
+fn ボリュームが外れている間の起動ではフラグを残し_戻した後の起動で提案する() {
+    for method in [SaveMethod::Atomic, SaveMethod::NewFile] {
+        for how in ALL_UNPLUGGED {
+            let mut s = interrupted_on_volume(method);
+            s.fs.unplug("/mnt/x", how);
+            let l = start(&mut s);
+            assert!(l.is_empty(), "{method:?} {how:?}: {l:?}");
+            assert_eq!(s.fs.inflight_records().len(), 1, "{method:?} {how:?}");
+            s.fs.replug();
+            let l = start(&mut s);
+            assert_eq!(l.len(), 1, "{method:?} {how:?}: {l:?}");
+            assert_eq!(l[0].kind, LeftoverKind::Tmp);
+            assert_eq!(l[0].tmp, Some(FsPath::from("/mnt/x/a.txt.eve-tmp-1")));
+        }
+    }
+}
+
+// 開くときの照合も、外れている間にフラグを消さない (マウント先の空のフォルダではキーが同じになり、記録が見つかる)
+#[test]
+fn ボリュームが外れている間に開いてもフラグを残し_戻した後の起動で提案する() {
+    for how in ALL_UNPLUGGED {
+        let mut s = interrupted_on_volume(SaveMethod::Atomic);
+        s.fs.unplug("/mnt/x", how);
+        s.editor.open_initial(Some("/mnt/x/a.txt"), false);
+        s.run_jobs();
+        assert_eq!(s.fs.inflight_records().len(), 1, "{how:?}");
+        s.fs.replug();
+        let l = start(&mut s);
+        assert_eq!(l.len(), 1, "{how:?}: {l:?}");
+    }
+}
+
+// 戻したボリュームの新規ファイルの中断は、開いたときにも案内する
+#[test]
+fn ボリュームを戻して開くと新規ファイルの中断を案内する() {
+    for how in ALL_UNPLUGGED {
+        let mut s = interrupted_on_volume(SaveMethod::NewFile);
+        s.fs.unplug("/mnt/x", how);
+        start(&mut s);
+        s.fs.replug();
+        s.editor.open_initial(Some("/mnt/x/a.txt"), false);
+        s.run_jobs();
+        let m = s.messages();
+        assert!(
+            m.contains(&"msg.open.interrupted_new".to_owned()),
+            "{how:?}: {m:?}"
+        );
+    }
+}
+
+// 外れたままのボリューム・消された文書の記録が溜まり続けない: 上限 (64 件) を超えた分は古いものから消す
+#[test]
+fn 分からない記録のフラグは上限まで残し古いものから消す() {
+    let mut s = env();
+    for i in 1..=67_u32 {
+        record(
+            &s,
+            SaveMethod::Atomic,
+            &format!("/gone/{i}.txt"),
+            i,
+            i64::from(i),
+        );
+    }
+    // 提案のあるフラグは上限に数えず、消さない
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 100, 0);
+    s.fs.add_file("/w/a.txt.eve-bak-100", b"old");
+    let l = start(&mut s);
+    assert_eq!(l.len(), 1, "{l:?}");
+    let left = s.fs.inflight_records();
+    assert_eq!(left.len(), 64 + 1);
+    let oldest = left.iter().filter_map(|r| r.started_at).map(|t| t.secs);
+    assert_eq!(
+        oldest.filter(|s| *s > 0).min(),
+        Some(4),
+        "古い 3 件だけを消す"
+    );
+}
+
+// 同じ T の別の痕跡が見えれば、フォルダの中身は見えている。痕跡の無い記録のフラグは消してよい
+#[test]
+fn 同じ_t_の別の痕跡が在れば痕跡の無い記録のフラグを消す() {
+    let mut s = env();
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 2, 20);
+    s.fs.add_file("/w/a.txt.eve-bak-2", b"old");
+    let l = start(&mut s);
+    assert_eq!(l.len(), 1, "{l:?}");
+    let left = s.fs.inflight_records();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].flag, FsPath::from("/s/inflight/2.toml"));
+}
+
+// 同じ T に一時ファイルが 2 つ残っているとき、1 つ目を消してもう 1 つのフラグまで消さない
+#[test]
+fn 片付けた後も別の記録の一時ファイルが残っていればそのフラグを残す() {
+    let mut s = env();
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 2, 20);
+    s.fs.add_file("/w/a.txt", b"old");
+    s.fs.add_file("/w/a.txt.eve-tmp-1", b"x");
+    s.fs.add_file("/w/a.txt.eve-tmp-2", b"y");
+    start(&mut s);
+    s.advance_ms(0);
+    assert_eq!(s.overlay(), "dialog");
+    s.answer(1); // 一時ファイルを削除
+    s.run_jobs();
+    assert!(!s.fs.exists("/w/a.txt.eve-tmp-1"));
+    let left = s.fs.inflight_records();
+    assert_eq!(left.len(), 1, "{left:?}");
+    assert_eq!(left[0].flag, FsPath::from("/s/inflight/2.toml"));
+    let l = start(&mut s);
+    assert_eq!(l.len(), 1, "次の起動でもう 1 つを提案する: {l:?}");
+}
+
+// 退避名と一時ファイルの両方が残り T が在るとき、退避名だけを消しても一時ファイルのフラグは残す
+#[test]
+fn 退避名を消しても一時ファイルが残っていればフラグを残す() {
+    let mut s = env();
+    record(&s, SaveMethod::Atomic, "/w/a.txt", 1, 10);
+    s.fs.add_file("/w/a.txt", b"new");
+    s.fs.add_file("/w/a.txt.eve-bak-1", b"old");
+    s.fs.add_file("/w/a.txt.eve-tmp-1", b"x");
+    start(&mut s);
+    s.advance_ms(0);
+    s.answer(0); // 退避名を削除
+    s.run_jobs();
+    assert!(!s.fs.exists("/w/a.txt.eve-bak-1"));
+    assert_eq!(s.fs.inflight_records().len(), 1);
+}
+
+// 記録を列挙できないときは、どのバックアップが記録されているか分からないので片付けない
+#[test]
+fn フラグを列挙できなければ書込途中の事前バックアップを消さない() {
+    let mut s = env();
+    s.fs.add_orphan_backup("/b/k-1-100.bak.tmp", true, 3);
+    s.fs.set_inflight_unreadable(true);
+    start(&mut s);
+    assert_eq!(s.fs.orphan_backup_paths().len(), 1);
+    s.fs.set_inflight_unreadable(false);
+    start(&mut s);
+    let left = s.fs.orphan_backup_paths();
+    assert!(left.is_empty(), "{left:?}");
 }
