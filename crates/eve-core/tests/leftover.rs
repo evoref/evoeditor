@@ -273,6 +273,58 @@ fn ボリュームを戻して開くと新規ファイルの中断を案内す�
     }
 }
 
+/// 新規ファイルの第 3 の退路の中断 (空の T と中身のある一時ファイル。05 §4.1、Issue #635) が `/mnt/x` の直下に残っている。
+fn interrupted_over_empty() -> Harness {
+    let h = interrupted_on_volume(SaveMethod::NewFile);
+    h.fs.add_file("/mnt/x/a.txt", b"");
+    h
+}
+
+// 空の T と一時ファイルの組も、外れている間の起動・開くときに失わず、戻した後の提案と開くときの案内が両方出る
+// verifies: NFR-301
+#[test]
+fn 空の_t_と一時ファイルが残ったボリュームも_戻した後に提案と案内の両方が出る() {
+    for how in ALL_UNPLUGGED {
+        let mut s = interrupted_over_empty();
+        s.fs.unplug("/mnt/x", how);
+        let l = start(&mut s);
+        assert!(l.is_empty(), "{how:?}: {l:?}");
+        s.editor.open_initial(Some("/mnt/x/a.txt"), false);
+        s.run_jobs();
+        assert_eq!(s.fs.inflight_records().len(), 1, "{how:?}");
+        s.fs.replug();
+        let l = start(&mut s);
+        assert_eq!(l.len(), 1, "{how:?}: {l:?}");
+        assert_eq!(
+            (l[0].kind, l[0].target_empty),
+            (LeftoverKind::Tmp, true),
+            "{how:?}"
+        );
+        let mut s = interrupted_over_empty();
+        s.fs.unplug("/mnt/x", how);
+        start(&mut s);
+        s.fs.replug();
+        s.editor.open_initial(Some("/mnt/x/a.txt"), false);
+        s.run_jobs();
+        let m = s.messages();
+        assert!(
+            m.contains(&"msg.open.interrupted_new_empty".to_owned()),
+            "{how:?}: {m:?}"
+        );
+        assert_eq!(s.fs.inflight_records().len(), 1, "報告した記録は残す");
+    }
+}
+
+// 空の T だけが在って一時ファイルが確かに無ければ、フォルダの中身は見えているのでフラグを片付ける
+#[test]
+fn 空の_t_だけが残った記録は片付ける() {
+    let mut s = interrupted_over_empty();
+    s.fs.remove(&FsPath::from("/mnt/x/a.txt.eve-tmp-1"));
+    let l = start(&mut s);
+    assert!(l.is_empty(), "{l:?}");
+    assert_eq!(s.fs.inflight_records(), []);
+}
+
 // 外れたままのボリューム・消された文書の記録が溜まり続けない: 上限 (64 件) を超えた分は古いものから消す
 #[test]
 fn 分からない記録のフラグは上限まで残し古いものから消す() {
@@ -493,6 +545,24 @@ fn 区切りの間に前提が変わった提案は出さない() {
         let l = s.editor.leftovers();
         assert_eq!(l.len(), usize::from(change == "none"), "{change}: {l:?}");
         assert_eq!(s.fs.inflight_records().len(), 1, "{change}");
+    }
+}
+
+// 「T が空で、一時ファイルが唯一の写しかもしれない」が変わった提案も出さない (1 行の有無が今の状態と合わない)
+#[test]
+fn 区切りの間に_t_が空かどうかが変わった提案は出さない() {
+    for (before, after) in [("", "x"), ("x", ""), ("", ""), ("x", "y")] {
+        let mut s = interrupted_on_volume(SaveMethod::NewFile);
+        s.fs.add_file("/mnt/x/a.txt", before.as_bytes());
+        begin_scan(&mut s, None);
+        assert!(s.run_one_job());
+        s.fs.add_file("/mnt/x/a.txt", after.as_bytes());
+        s.run_jobs();
+        let l = s.editor.leftovers();
+        let same = before.is_empty() == after.is_empty();
+        assert_eq!(l.len(), usize::from(same), "{before:?} {after:?}: {l:?}");
+        assert!(l.iter().all(|l| l.target_empty == before.is_empty()));
+        assert_eq!(s.fs.inflight_records().len(), 1);
     }
 }
 

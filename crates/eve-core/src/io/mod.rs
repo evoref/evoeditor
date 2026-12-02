@@ -2,6 +2,7 @@
 //! 起動時の走査 (docs/02 §4.6 の `io/`)。
 //!
 //! spec: 03 §9, 03 §10, 02 §4.5, 05 §4, 05 §7
+pub(crate) mod closing;
 pub(crate) mod config_reload;
 pub(crate) mod content_hash;
 pub(crate) mod editorconfig;

@@ -17,6 +17,12 @@ fn text(h: &mut Harness, s: &str) {
     h.run_jobs();
 }
 
+/// 開いた後の待ち (04 §8.3.1) が明けてから、確認の文字のキーで答える。
+fn answer(h: &mut Harness, s: &str) {
+    h.answer_key(s);
+    h.run_jobs();
+}
+
 fn open(h: &mut Harness, path: &str, bytes: &[u8]) -> DocumentId {
     h.fs.add_file(path, bytes);
     h.cmd_with("file.open", Args::new().with_str("path", path));
@@ -133,7 +139,7 @@ fn 保存して終了はほかに未保存の文書があれば終了の連鎖�
     assert_eq!(h.overlay(), "dialog");
     assert_eq!(h.doc_id(), b);
     // 破棄すると終了する
-    text(&mut h, "d");
+    answer(&mut h, "d");
     assert_eq!(h.quit_code(), Some(0));
 }
 

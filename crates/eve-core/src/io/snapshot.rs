@@ -48,7 +48,8 @@ impl DocSnapshot {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SnapshotScope {
     /// 緊急退避 (docs/03 §10.1 の「対象」): dirty な文書と、dirty でなくても内容がほかに残っていない文書
-    /// (`Document::stdin_unsaved`。`--readonly` で開いた標準入力の文書。03 §9.2.2 の「スワップと緊急退避」)。
+    /// (`Document::stdin_unsaved`。`--readonly` で開いた標準入力の文書。03 §9.2.2 の「スワップと緊急退避」) と、直接上書きの
+    /// 途中の文書 (元のファイルは書きかけ。03 §9.7.1 の (a))。
     Rescue,
     /// スワップ (03 §10.2): dirty な文書だけ。
     Dirty,
@@ -57,19 +58,26 @@ pub(crate) enum SnapshotScope {
 }
 
 impl crate::editor::state::EditorState {
-    /// 文書の公開物を作る。`scope` に入らない文書は `None`。読込中・閉じた文書は常に `None`。
+    /// 文書の公開物を作る。`scope` に入らない文書は `None`。読込中の文書は常に `None`、閉じた文書は控え (`io/closing.rs`) が
+    /// あるときだけ作る。
+    ///
+    /// spec: 03 §10.1, 03 §9.7.1
     pub(crate) fn rescue_snapshot(
         &self,
         doc: DocumentId,
         scope: SnapshotScope,
     ) -> Option<DocSnapshot> {
-        let Some(d) = self.document(doc) else {
-            // 閉じたが保存ジョブが実行中の文書は、保存の結果が届くまで公開物を残す
-            return self.io.closing_snapshots.get(&doc).cloned();
+        // 閉じたが保存・退避の書込が終わっていない文書は、終わるまで公開物を残す
+        let (d, unsaved) = match self.document(doc) {
+            Some(d) => (d, d.is_dirty()),
+            None => {
+                let c = self.io.closing.get(&doc)?;
+                (&c.doc, c.unsaved)
+            }
         };
         let in_scope = match scope {
-            SnapshotScope::Rescue => d.is_dirty() || d.stdin_unsaved(),
-            SnapshotScope::Dirty => d.is_dirty(),
+            SnapshotScope::Rescue => unsaved || d.stdin_unsaved() || self.saving_in_place(doc),
+            SnapshotScope::Dirty => unsaved,
             SnapshotScope::Any => true,
         };
         if !in_scope || d.load_state != crate::document::LoadState::Ready {
@@ -83,7 +91,7 @@ impl crate::editor::state::EditorState {
             saved_node_exists: d.history().saved().is_some(),
             // 秘密ファイルパターン (docs/07 §5.12.2) に一致する文書と、標準入力から読んだ文書 (常に。03 §9.2.2 の
             // 「スワップと緊急退避」、OQ-219 の 5)。退避の manifest の `sensitive` と、終了時の削除の案内になる
-            sensitive: d.stdin.is_some() || d.path.as_ref().is_some_and(crate::is_secret_path),
+            sensitive: d.stdin.is_some() || d.is_secret(),
             path: d.path.clone(),
             untitled_name: d.path.is_none().then(|| self.untitled_label(d)),
         })

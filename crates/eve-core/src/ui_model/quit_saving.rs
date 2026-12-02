@@ -9,7 +9,11 @@
 //! 失敗の行を終了時の stderr に出す (`stderr.quit_abort.*`)。
 //!
 //! 退避先への書込 (`WriteRecovery`。「退避先に保存」と、閉じた文書の自動の退避) の間の終了も、同じ待ち → 確認にする (03 §9.7
-//! の「退避先に書く間の終了」)。「中止して終了」では退避の書込を待たない (内容は緊急退避で書く)。
+//! の「退避先に書く間の終了」)。
+//!
+//! 「中止して終了」の待ちには上限がある (03 §9.7.1 の (c)、Issue #710): 保存と、状態ディレクトリに触れるジョブが `ABORT_GRACE`
+//! で終わらなければ待ちを打ち切る。どちらで終わるときも、元のファイルを置き換えている最中でないことを確かめ (以後も置き換え
+//! られないよう門を閉じ) て終了する。
 
 use eve_view::{DocumentId, Effect, JobId, MessageLevel, QuitRescue, StderrLine};
 
@@ -20,10 +24,17 @@ use crate::ui_model::overlay::{ChoiceDef, ConfirmAction, ConfirmState, Continuat
 use crate::{CommandResult, FsErrorKind, FsPath, JobError, JobResult};
 
 use crate::io::error_keys::{quit_abort_stderr_key, reason_label};
+use crate::io::open::OpenKind;
 use crate::io::pending::Pending;
 
 /// 保存を待つ時間。これを超えたら確認を出す。
 const WAIT: Millis = Millis(5_000);
+
+/// 「保存を中止して終了」で、保存と状態ディレクトリに触れるジョブの終わりを待つ時間。
+const ABORT_GRACE: Millis = Millis(2_000);
+
+/// `ABORT_GRACE` の後も元のファイルを置き換えているとき、見直す間隔。
+const ABORT_POLL: Millis = Millis(100);
 
 /// 保存中に終了を求められている。
 #[derive(Clone, Copy, Debug)]
@@ -34,13 +45,15 @@ pub(crate) struct QuitWait {
     pub asked: bool,
 }
 
-/// 「保存を中止して終了」を選んだ後の状態。保存ジョブがすべて終わったら終了する。終了が確定しても消さない。
-#[derive(Debug, Default)]
+/// 「保存を中止して終了」を選んだ後の状態。終了が確定しても消さない。
+#[derive(Debug)]
 pub(crate) struct QuitAbort {
     /// 終了時の stderr に出す行 (失敗した保存のもの)。
     pub stderr: Vec<StderrLine>,
     /// 止めた標準入力の読込 (終端の `StdinDone` を待ってから、読み終えた文書を退避して終了する。03 §9.7 (f) 3)。
     pub stdin: Vec<JobId>,
+    /// 待つジョブが残っていても、終了してよいかを見る時刻 (始めは `ABORT_GRACE` の後)。
+    pub check_at: Tick,
     /// 終了が確定した (`Effect::Quit` を積んだ)。Host が終了するまでに届く結果で公開物を外さないよう、印は残す。
     pub decided: bool,
 }
@@ -113,10 +126,14 @@ impl EditorState {
     }
 
     /// 次に確認を出す時刻。オーバーレイの間は出さないので `None` (閉じたら見直す。過ぎた時刻を返し続けて、Host の待ちを
-    /// 空回りさせない。NFR-204)。
+    /// 空回りさせない。NFR-204)。「保存を中止して終了」の間は、終了してよいかを見る時刻 (標準入力の読込を待つ間と、終了が
+    /// 確定した後は無い)。
     ///
-    /// spec: 03 §9.7
+    /// spec: 03 §9.7, 03 §9.7.1
     pub(crate) fn quit_wait_deadline(&self) -> Option<Tick> {
+        if let Some(a) = &self.ui.quit_abort {
+            return (!a.decided && !self.quit_abort_stdin_waiting()).then_some(a.check_at);
+        }
         self.ui
             .quit_wait
             .filter(|w| !w.asked && self.ui.overlay.is_none())
@@ -125,6 +142,7 @@ impl EditorState {
 
     /// `Editor::tick` から: 待ちが終わっていれば片付け、5 秒を超えていれば確認を出す。
     pub(crate) fn quit_wait_tick(&mut self) {
+        self.quit_abort_check();
         let Some(w) = self.ui.quit_wait else {
             return;
         };
@@ -178,14 +196,29 @@ impl EditorState {
         self.mark_dirty_render();
     }
 
-    /// 退避先への書込が終わっていないか。Host が緊急退避の書き先を決めるのに使う (02 §11.2.1 の「応答しない退避先」)。
+    /// 状態ディレクトリに触れるジョブが終わっていないか。Host が緊急退避の書き先を決めるのに使う (02 §11.2.1 の「応答しない
+    /// 退避先」)。新しく開く読込は、最初の進捗が届くまで (始めに保存中フラグを読む)。
     ///
-    /// spec: 02 §11.2.1, 03 §9.7
-    pub(crate) fn recovery_writing(&self) -> bool {
+    /// spec: 02 §11.2.1, 03 §9.7.1
+    pub(crate) fn state_dir_busy(&self) -> bool {
+        self.io.pending.values().any(|p| match p {
+            Pending::Open {
+                doc,
+                kind: OpenKind::Open,
+                ..
+            } => self.document(*doc).is_none_or(|d| d.load_total == 0),
+            p => p.touches_state_dir(),
+        })
+    }
+
+    /// 終わっていない `LeftoverScan` (起動時に 1 回だけ積む)。
+    fn leftover_scans(&self) -> Vec<JobId> {
         self.io
             .pending
-            .values()
-            .any(|p| matches!(p, Pending::WriteRecovery { .. }))
+            .iter()
+            .filter(|(_, p)| matches!(p, Pending::LeftoverScan))
+            .map(|(j, _)| *j)
+            .collect()
     }
 
     /// 待っているジョブ `jobs` を示す `{path}`: パスのある最初の文書 (無ければ無題の文書の名前)。閉じた文書は、退避の書込なら
@@ -205,7 +238,10 @@ impl EditorState {
                 jobs.iter()
                     .find_map(|(_, d)| match self.docs.documents.get(d) {
                         Some(doc) => Some(self.untitled_label(doc)),
-                        None => self.io.closing_snapshots.get(d)?.untitled_name.clone(),
+                        None => {
+                            let closed = &self.io.closing.get(d)?.doc;
+                            closed.path.is_none().then(|| self.untitled_label(closed))
+                        }
                     })
             })
             .unwrap_or_default()
@@ -269,7 +305,7 @@ impl EditorState {
             return CommandResult::Done;
         }
         self.ui.quit_wait = None;
-        // 退避先への書込は、取り消さず終わりも待たない (内容は緊急退避で書く。03 §9.7 の「退避先に書く間の終了」)
+        // 退避先への書込は取り消さない (終わりは `ABORT_GRACE` だけ待つ。内容は緊急退避でも書く。03 §9.7.1 の (c))
         for (j, _) in self.quit_waiting_jobs() {
             self.ui.continuations.remove(&j);
         }
@@ -296,9 +332,16 @@ impl EditorState {
             self.ui.continuations.remove(j);
             self.jobs.cancel(*j);
         }
+        // 痕跡の走査は利用者のボリュームも調べる: 次の区切りで終わらせ、残りの T のために終了を待たせない (03 §9.7.1 の (c))。
+        // フラグは残るので、次の起動でまた調べる
+        for j in self.leftover_scans() {
+            self.jobs.cancel(j);
+        }
         self.ui.quit_abort = Some(QuitAbort {
+            stderr: Vec::new(),
             stdin,
-            ..QuitAbort::default()
+            check_at: self.now + ABORT_GRACE,
+            decided: false,
         });
         self.quit_abort_check();
         CommandResult::Done
@@ -329,6 +372,13 @@ impl EditorState {
                         line(key, vec![("path", p), ("backup", b.display())])
                     }
                     FsErrorKind::InPlaceFailed { backup: None } => line(key, vec![("path", p)]),
+                    // 作りかけの空のファイルが残った: 種類だけでは伝わらないので書き添える (05 §4.1、Issue #635)
+                    _ if matches!(e.detail, Some(crate::FsErrorDetail::EmptyFileLeft { .. })) => {
+                        line(
+                            key,
+                            vec![("path", p), ("reason", "empty file left".to_owned())],
+                        )
+                    }
                     other => line(key, vec![("path", p), ("reason", format!("{other:?}"))]),
                 });
                 true
@@ -359,26 +409,42 @@ impl EditorState {
         }
     }
 
-    /// 保存ジョブと、止めた標準入力の読込がすべて終わっていれば、緊急退避の対象 (dirty な文書と、まだ名前を付けて保存して
-    /// いない標準入力の文書) の退避を伴う終了を要求する。
+    /// 止めた標準入力の読込が終わっていない (上限なしで待つ。03 §9.7 (f) 3)。
+    fn quit_abort_stdin_waiting(&self) -> bool {
+        self.ui
+            .quit_abort
+            .as_ref()
+            .is_some_and(|a| a.stdin.iter().any(|j| self.io.pending.contains_key(j)))
+    }
+
+    /// 「保存を中止して終了」の待ちが終わっていれば、緊急退避の対象 (dirty な文書と、まだ名前を付けて保存していない標準入力の
+    /// 文書) の退避を伴う終了を要求する。待つのは、止めた標準入力の読込 (上限なし) と、保存・状態ディレクトリに触れるジョブ
+    /// (`ABORT_GRACE` まで。元のファイルを置き換えている最中なら、終わるまで)。
+    ///
+    /// spec: 03 §9.7, 03 §9.7.1
     pub(crate) fn quit_abort_check(&mut self) {
-        let Some(abort) = self.ui.quit_abort.as_ref().filter(|a| !a.decided) else {
+        let Some(check_at) = self
+            .ui
+            .quit_abort
+            .as_ref()
+            .filter(|a| !a.decided)
+            .map(|a| a.check_at)
+        else {
             return;
         };
-        let stdin_waiting = abort.stdin.iter().any(|j| self.io.pending.contains_key(j));
-        // 終わっていない退避の書込より後に投入した保存は待たない: `io` は投入の順に 1 件ずつ走らせるので、まだ始まって
-        // おらず、取消しを見て何も書かずに終わる。待つと、応答しない退避先のせいで終了できない
-        let recovery = self
-            .io
-            .pending
-            .iter()
-            .find(|(_, p)| matches!(p, Pending::WriteRecovery { .. }))
-            .map(|(j, _)| *j);
-        let save_waiting = self
-            .saving_jobs()
-            .iter()
-            .any(|(j, _)| recovery.is_none_or(|r| *j < r));
-        if stdin_waiting || save_waiting {
+        if self.quit_abort_stdin_waiting() {
+            return;
+        }
+        // 応答しない状態ディレクトリの操作で `io` のワーカーが止まると、後ろの保存は取り消しても結果が届かない。期限の後は、
+        // ジョブを残して終わる
+        if self.now < check_at && self.state_dir_busy() {
+            return;
+        }
+        // どの確定でも、置換中でないことを確かめて門を閉じる (応答が戻っても、確定の後に元のファイルを置き換えられない)
+        if !self.io.replacing.close_if_idle() {
+            if let Some(a) = self.ui.quit_abort.as_mut() {
+                a.check_at = self.now + ABORT_POLL;
+            }
             return;
         }
         let Some(abort) = self.ui.quit_abort.as_mut() else {

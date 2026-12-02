@@ -41,7 +41,7 @@ fn canonicalize_できない保存先は今の文書と同じとしない() {
         Some("save.overwrite"),
         "既存のファイルの上書きの確認 (表の 6)。表の 1 ならハードリンクの確認 (save.hardlink) になる"
     );
-    h.keys("r");
+    h.answer_key("r");
     assert_eq!(
         disk(&h, "/w/a.txt").as_deref(),
         Some("alpha\n"),
@@ -232,7 +232,7 @@ fn canonicalize_が_2_回とも失敗する保存先は今の文書と同じと�
     }
     save_as(&mut h, "/w/hard.txt");
     assert_eq!(h.editor.state().confirm_name(), Some("save.overwrite"));
-    h.keys("r");
+    h.answer_key("r");
     assert_eq!(disk(&h, "/w/a.txt").as_deref(), Some("alpha\n"));
     assert_eq!(h.doc_id(), a);
 }
@@ -303,10 +303,10 @@ fn 失敗した名前を付けて保存の識別の覚えは捨てる() {
     save_as(&mut h, "/w/c.txt");
     assert_eq!(h.overlay(), "dialog", "上書きの確認");
     h.fs.busy_times(eve_testkit::FsOp::WriteAtomic, 1);
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "保存の失敗の確認");
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, "/w/c.txt").as_deref(), Some("xalpha\n"));
     assert_eq!(h.doc_path().as_deref(), Some("/w/c.txt"));
@@ -445,7 +445,7 @@ fn 古い識別を使い回した別のファイルへの名前を付けて保�
     );
     save_as(&mut h, "/w/b.txt");
     assert_eq!(h.overlay(), "dialog", "既存の b の上書きの確認 (表の 6)");
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(
         disk(&h, "/w/b.txt").as_deref(),
@@ -768,6 +768,7 @@ fn 表の_6_既存のファイルは上書きを確かめる() {
         "確認の前は書かない"
     );
     // 既定は「別の名前を入力」: Enter で名前の入力に戻る (入力した名前は残す)
+    h.settle_confirm();
     h.keys("enter");
     assert_eq!(h.overlay(), "prompt");
     assert_eq!(disk(&h, "/w/c.txt").as_deref(), Some("old\n"));
@@ -780,7 +781,7 @@ fn 表の_6_既存のファイルは上書きを確かめる() {
     // 上書き
     h.keys("enter");
     h.run_jobs();
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(h.overlay(), "");
     assert_eq!(disk(&h, "/w/c.txt").as_deref(), Some("xalpha\n"));
@@ -798,7 +799,7 @@ fn 表の_6_確認の間に変わったファイルは上書きせずに尋ね�
     // 確認の間に他のプログラムが書き換えた
     h.advance_ms(10);
     h.fs.add_file("/w/c.txt", b"changed by other\n");
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(
         disk(&h, "/w/c.txt").as_deref(),
@@ -882,7 +883,7 @@ fn 照合の結果はほかのオーバーレイの間は保留する() {
     );
     h.keys("esc");
     assert_eq!(h.overlay(), "dialog", "閉じた後に上書きの確認を出す");
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert_eq!(
         disk(&h, "/w/c.txt").as_deref(),

@@ -571,7 +571,7 @@ fn settle_dialogs(h: &mut Harness) {
         if h.overlay() != "dialog" {
             break;
         }
-        h.text("r");
+        h.answer_key("r");
         h.run_jobs();
     }
 }

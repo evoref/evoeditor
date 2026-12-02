@@ -17,13 +17,19 @@ fn exists(fs: &dyn FileSystem, p: &FsPath) -> bool {
     fs.metadata(p).is_ok()
 }
 
+/// 中身のあるファイルか (新規ファイルの第 3 の退路の中断で残る一時ファイル)。
+fn has_content(fs: &dyn FileSystem, p: &FsPath) -> bool {
+    fs.metadata(p).is_ok_and(|m| m.len > 0)
+}
+
 /// 1 つの記録の判定の結果。`rank` は表の行の順 (小さいものが優先)。
 struct Verdict {
     rank: u8,
     report: Option<InterruptedSave>,
 }
 
-fn judge(fs: &dyn FileSystem, r: &InflightRecord, t_exists: bool) -> Verdict {
+// spec: 02 §4.5「中断の痕跡の写像」、05 §4.6
+fn judge(fs: &dyn FileSystem, r: &InflightRecord, t_len: Option<u64>) -> Verdict {
     let tmp = r.tmp.clone().filter(|t| exists(fs, t));
     let none = |rank| Verdict { rank, report: None };
     let report = |rank, method, backup, tmp, complete| Verdict {
@@ -64,13 +70,21 @@ fn judge(fs: &dyn FileSystem, r: &InflightRecord, t_exists: bool) -> Verdict {
         SaveMethod::Atomic | SaveMethod::NewFile if r.backup_recorded || r.backup_complete => {
             suspicious(tmp)
         }
-        SaveMethod::Atomic if !t_exists => match r.backup.as_ref().filter(|b| exists(fs, b)) {
-            Some(b) => report(6, SaveMethod::Atomic, Some(b.clone()), tmp, true),
-            None => none(7),
-        },
-        SaveMethod::NewFile if !t_exists => report(9, SaveMethod::NewFile, None, tmp, false),
+        SaveMethod::Atomic if t_len.is_none() => {
+            match r.backup.as_ref().filter(|b| exists(fs, b)) {
+                Some(b) => report(6, SaveMethod::Atomic, Some(b.clone()), tmp, true),
+                None => none(7),
+            }
+        }
+        // 空の T と中身のある一時ファイル: 新規ファイルの第 3 の退路で、空の T を作った後に中断した (05 §4.1、Issue #635)
+        SaveMethod::NewFile
+            if t_len == Some(0) && tmp.as_ref().is_some_and(|p| has_content(fs, p)) =>
+        {
+            report(8, SaveMethod::NewFile, None, tmp, false)
+        }
+        SaveMethod::NewFile if t_len.is_none() => report(10, SaveMethod::NewFile, None, tmp, false),
         // T が在る Atomic / NewFile: T は置換・作成の前の版か後の版のどちらかで完全
-        _ => none(8),
+        _ => none(9),
     }
 }
 
@@ -93,15 +107,15 @@ fn is_spent(fs: &dyn FileSystem, r: &InflightRecord) -> bool {
     }
 }
 
-/// 記録 × T の有無 → `InterruptedSave`。報告しない記録のフラグを掃除する。報告する記録は消さない。
+/// 記録 × T の長さ (無ければ `None`) → `InterruptedSave`。報告しない記録のフラグを掃除する。報告する記録は消さない。
 pub(crate) fn map_interrupted(
     fs: &dyn FileSystem,
     records: &[InflightRecord],
-    t_exists: bool,
+    t_len: Option<u64>,
 ) -> Option<InterruptedSave> {
     let mut best: Option<Verdict> = None;
     for r in records {
-        let v = judge(fs, r, t_exists);
+        let v = judge(fs, r, t_len);
         if v.report.is_none() {
             // 痕跡が確かに無いと分かるときだけフラグを消す (調べられないときは残し、起動時の走査の上限に任せる)
             if is_spent(fs, r) {
@@ -128,6 +142,8 @@ mod tests {
     /// 実在するパスだけを持つ最小の `FileSystem`。
     struct Fake {
         files: BTreeSet<FsPath>,
+        /// 在るファイルの長さ (すべて同じ)。
+        len: u64,
         removed: Mutex<Vec<FsPath>>,
     }
 
@@ -136,7 +152,7 @@ mod tests {
             if self.files.contains(p) {
                 Ok(FileMeta {
                     kind: FileKind::File,
-                    len: 0,
+                    len: self.len,
                     mtime: FileTime::default(),
                     readonly: false,
                     file_id: None,
@@ -178,6 +194,7 @@ mod tests {
     fn fake(files: &[&str]) -> Fake {
         Fake {
             files: files.iter().map(|f| FsPath::from(*f)).collect(),
+            len: 0,
             removed: Mutex::new(Vec::new()),
         }
     }
@@ -204,7 +221,7 @@ mod tests {
     #[test]
     fn 直接上書きの完全なバックアップ() {
         let f = fake(&["/b/x.bak"]);
-        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, true)], true).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, true)], Some(3)).unwrap();
         assert_eq!(r.method, SaveMethod::InPlace);
         assert!(r.complete);
         assert_eq!(r.backup, Some(FsPath::from("/b/x.bak")));
@@ -214,26 +231,26 @@ mod tests {
     #[test]
     fn バックアップの途中は一時名を案内する() {
         let f = fake(&["/b/x.bak.tmp"]);
-        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, false)], true).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, false)], Some(3)).unwrap();
         assert!(!r.complete);
         assert_eq!(r.backup, Some(FsPath::from("/b/x.bak.tmp")));
         // 一時名も無ければ報告せず、フラグを掃除する
         let f = fake(&[]);
-        assert!(map_interrupted(&f, &[rec(SaveMethod::InPlace, true, false)], true).is_none());
+        assert!(map_interrupted(&f, &[rec(SaveMethod::InPlace, true, false)], Some(3)).is_none());
         assert_eq!(removed(&f), 1);
     }
 
     #[test]
     fn バックアップなしの承認の後の中断() {
         let f = fake(&[]);
-        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, false, false)], true).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, false, false)], Some(3)).unwrap();
         assert_eq!((r.backup, r.complete), (None, false));
     }
 
     #[test]
     fn 上書きの可能性ありは安全側で報告しフラグを残す() {
         let f = fake(&[]); // 最終名が無い
-        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, true)], true).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::InPlace, true, true)], Some(3)).unwrap();
         assert_eq!(
             (r.method, r.backup, r.complete),
             (SaveMethod::InPlace, None, false)
@@ -241,32 +258,32 @@ mod tests {
         assert_eq!(removed(&f), 0);
         // 不正な組合せ・解析できないフラグ
         let bad = rec(SaveMethod::Atomic, true, false);
-        assert!(map_interrupted(&f, &[bad], false).is_some());
+        assert!(map_interrupted(&f, &[bad], None).is_some());
         let mut m = rec(SaveMethod::Atomic, false, false);
         m.malformed = true;
-        assert!(map_interrupted(&f, &[m], true).is_some());
+        assert!(map_interrupted(&f, &[m], Some(3)).is_some());
     }
 
     #[test]
     fn 原子的保存の置換の途中は退避名を案内する() {
         let f = fake(&["/b/x.bak"]);
-        let r = map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], false).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], None).unwrap();
         assert_eq!((r.method, r.complete), (SaveMethod::Atomic, true));
         assert_eq!(r.backup, Some(FsPath::from("/b/x.bak")));
         // 退避名が無ければ報告しない (T は外部で消えた)
         let f = fake(&[]);
-        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], false).is_none());
+        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], None).is_none());
     }
 
     #[test]
     fn t_が在る原子的保存と新規は報告しない_痕跡が無ければフラグを消す() {
         let f = fake(&["/w/a.txt"]);
-        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], true).is_none());
-        assert!(map_interrupted(&f, &[rec(SaveMethod::NewFile, false, false)], true).is_none());
+        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], Some(3)).is_none());
+        assert!(map_interrupted(&f, &[rec(SaveMethod::NewFile, false, false)], Some(3)).is_none());
         assert_eq!(removed(&f), 2);
         // 一時ファイルが実在するなら、報告せずフラグを残す
         let f = fake(&["/w/a.txt", "/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
-        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], true).is_none());
+        assert!(map_interrupted(&f, &[rec(SaveMethod::Atomic, false, false)], Some(3)).is_none());
         assert_eq!(removed(&f), 0);
     }
 
@@ -276,7 +293,7 @@ mod tests {
     fn 開いた_t_が在っても記録の書き方の_t_が見えなければフラグを残す() {
         let f = fake(&["/real/a.txt"]);
         let recs = [rec(SaveMethod::Atomic, false, false)];
-        let actual = map_interrupted(&f, &recs, true);
+        let actual = map_interrupted(&f, &recs, Some(3));
         assert!(actual.is_none(), "{actual:?}");
         assert_eq!(removed(&f), 0);
     }
@@ -286,7 +303,7 @@ mod tests {
     fn t_が無い原子的保存は痕跡が見えなくてもフラグを残す() {
         let f = fake(&[]);
         let recs = [rec(SaveMethod::Atomic, false, false)];
-        let actual = map_interrupted(&f, &recs, false);
+        let actual = map_interrupted(&f, &recs, None);
         assert!(actual.is_none(), "{actual:?}");
         assert_eq!(removed(&f), 0);
     }
@@ -294,9 +311,35 @@ mod tests {
     #[test]
     fn 新規ファイルの中断() {
         let f = fake(&["/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
-        let r = map_interrupted(&f, &[rec(SaveMethod::NewFile, false, false)], false).unwrap();
+        let r = map_interrupted(&f, &[rec(SaveMethod::NewFile, false, false)], None).unwrap();
         assert_eq!((r.method, r.complete), (SaveMethod::NewFile, false));
         assert!(r.tmp.is_some());
+    }
+
+    // spec: 02 §4.5 の `NewFile`・有り (長さ 0) の行 (Issue #635)
+    #[test]
+    fn 空の_t_と中身のある一時ファイルは新規の中断として報告する() {
+        let new = [rec(SaveMethod::NewFile, false, false)];
+        let mut f = fake(&["/w/a.txt", "/w/.a.txt.eve-tmp-1-aaaaaaaa"]);
+        f.len = 5;
+        let r = map_interrupted(&f, &new, Some(0)).expect("報告する");
+        assert_eq!(
+            (r.method, r.backup.clone(), r.complete),
+            (SaveMethod::NewFile, None, false)
+        );
+        assert!(r.tmp.is_some(), "内容の残る一時ファイルの場所");
+        // T に中身がある・既存のファイルの保存・一時ファイルも空 (空の文書の保存): 報告せず、フラグは残す
+        assert!(map_interrupted(&f, &new, Some(3)).is_none());
+        let atomic = [rec(SaveMethod::Atomic, false, false)];
+        assert!(map_interrupted(&f, &atomic, Some(0)).is_none());
+        f.len = 0;
+        assert!(map_interrupted(&f, &new, Some(0)).is_none());
+        assert_eq!(removed(&f), 0);
+        // 一時ファイルが無い: 置き換えは済んでいる (空の文書を保存した)。T が在ってフォルダの中身が見えているので、フラグを
+        // 掃除する (Issue #704)
+        let f = fake(&["/w/a.txt"]);
+        assert!(map_interrupted(&f, &new, Some(0)).is_none());
+        assert_eq!(removed(&f), 1);
     }
 
     #[test]
@@ -306,7 +349,7 @@ mod tests {
             rec(SaveMethod::NewFile, false, false),
             rec(SaveMethod::InPlace, true, true),
         ];
-        let r = map_interrupted(&f, &recs, false).unwrap();
+        let r = map_interrupted(&f, &recs, None).unwrap();
         assert_eq!(r.method, SaveMethod::InPlace);
     }
 }

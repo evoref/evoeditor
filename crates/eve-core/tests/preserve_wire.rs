@@ -512,7 +512,7 @@ fn 不正バイトを含む_iso_2022_jp_の文書は保持なし() {
     // JIS X 0208 の状態のまま改行する (0x0A が不正バイトになる。03 §8.7 のコーパスの (5))
     let mut h = open_as("/w/j.txt", b"\x1B$B$\"\n\x1B(B", Encoding::Iso2022Jp);
     if h.overlay() == "dialog" {
-        h.text("r"); // 不正バイトが多い: 読み取り専用で開く
+        h.answer_key("r"); // 不正バイトが多い: 読み取り専用で開く
         h.run_jobs();
     }
     assert_eq!(doc(&h).format.encoding, Encoding::Iso2022Jp);

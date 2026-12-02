@@ -18,6 +18,9 @@ use crate::sys::map_io_error;
 /// 読込のチャンクの大きさ (05 §4.5。64 KiB〜1 MiB でベンチで決める。既定は 1 MiB)。
 pub const READ_CHUNK_BYTES: usize = 1024 * 1024;
 
+/// 共有違反の再試行の待ち (ミリ秒、05 §4.2。合計 2.55 s)。Unix は新規ファイルの第 3 の退路の置き換えだけが使う (05 §4.1)。
+pub(crate) const SHARING_RETRY_MS: [u64; 6] = [50, 100, 200, 400, 800, 1000];
+
 pub(crate) fn file_kind(meta: &fs::Metadata) -> FileKind {
     if meta.is_file() {
         FileKind::File

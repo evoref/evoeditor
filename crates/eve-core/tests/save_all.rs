@@ -178,3 +178,24 @@ fn 置換の途中で失敗した文書は_一覧に退避名を出す() {
         "{details:?}"
     );
 }
+
+// spec: 05 §4.1 の「空の T の上への置き換え」の 4、03 §9.7 (e) (`EmptyFileLeft`。Issue #635)
+#[test]
+fn 作りかけの空のファイルが残った文書は_一覧にそのことを出す() {
+    let mut h = Harness::new();
+    h.fs.add_dir("/w");
+    add_dirty(&mut h, Some("/w/new.txt"), "x");
+    h.fs.fail_next_with(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::Other,
+        eve_core::FsErrorDetail::EmptyFileLeft { in_use: false },
+    );
+    run(&mut h, "file.save_all");
+    let (_, details) = dialog(&mut h);
+    assert!(
+        details
+            .iter()
+            .any(|d| d.contains("/w/new.txt") && d.contains("空のファイルが残って")),
+        "{details:?}"
+    );
+}

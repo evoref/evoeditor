@@ -27,11 +27,13 @@ use eve_core::{
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+#[cfg(windows)]
+use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
 use crate::inflight::{FlagGuard, create_dir_all_private, may_remain};
 use crate::rescue::timestamp_basic;
 #[cfg(windows)]
-use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, SHARING_RETRY_MS};
+use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use crate::save_check::{self, IdAcrossReplace, Written};
 use crate::sys::{delete, map_io_error, matches, resolve_target, same_file_state};
 
@@ -246,6 +248,9 @@ pub(crate) fn write_in_place(
             ));
         }
         warnings.push(SaveWarning::InflightFlagNotWritten);
+    } else if flag.as_ref().is_some_and(|f| !f.durable) {
+        // フラグは書けたが、置き場所のディレクトリの fsync に失敗した (電源断の後に残らないことがある)
+        warnings.push(SaveWarning::InflightFlagNotWritten);
     }
     // バックアップを作るには状態ディレクトリが要る (無ければ BackupFailed)
     if required && backup_final.is_none() {
@@ -375,7 +380,14 @@ pub(crate) fn write_in_place(
     hooks::hit("kill_after_inplace_alloc");
 
     // 6. 上書き (ここから取消しは見ない)。書込の全体 (手順 7 の fsync まで) が元のファイルを壊し得る区間
-    let _replacing = replacing.guard(&target_path.display());
+    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)
+    let Some(replacing) = replacing.guard(&target_path.display()) else {
+        if let Some(b) = backup_final.as_ref() {
+            delete(b);
+        }
+        remove_flag(&mut flag);
+        return Err(source_failed());
+    };
     let in_place_failed = |e: io::Error| {
         let mut err = FsError::new(FsErrorKind::InPlaceFailed {
             backup: backup_final.as_ref().map(FsPath::new),
@@ -440,6 +452,8 @@ pub(crate) fn write_in_place(
     let mine = Written::in_place(handle_id, written)
         .or_reread_id(orig.file_id)
         .with_reread(fsys.metadata(&target_path).ok().as_ref());
+    // 元のファイルは書き終えた: 状態ディレクトリに触れる後片付けの前に落とす (05 §4.1)
+    drop(replacing);
 
     // 9. 後片付け: 先にフラグ (他の記録も)、その後でバックアップ
     if let Some(f) = flag.as_mut() {

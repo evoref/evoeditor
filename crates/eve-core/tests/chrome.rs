@@ -87,7 +87,7 @@ fn ファイルの状態のステータス() {
         Args::new().with_str("path", "/w/bad.txt"),
     );
     // 不正バイトが多いので確認が出る: 読み取り専用で開く
-    s.text("r");
+    s.answer_key("r");
     s.run_jobs();
     let c = chrome(&mut s);
     assert!(c.starts_with("status: bad.txt (3/3) [RO] |"), "{c}");

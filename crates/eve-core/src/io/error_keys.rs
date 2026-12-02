@@ -68,6 +68,13 @@ pub(crate) fn save_error_key(e: &FsError) -> &'static str {
         (FsErrorKind::Other, Some(FsErrorDetail::NewFileUnsupported)) => {
             keys::MSG_SAVE_NEW_FILE_UNSUPPORTED
         }
+        // 作りかけの空のファイルが残った: 必ず知らせる (05 §4.1 の「空の T の上への置き換え」、Issue #635)
+        (FsErrorKind::Other, Some(FsErrorDetail::EmptyFileLeft { in_use: true })) => {
+            keys::MSG_SAVE_EMPTY_FILE_LEFT_IN_USE
+        }
+        (FsErrorKind::Other, Some(FsErrorDetail::EmptyFileLeft { in_use: false })) => {
+            keys::MSG_SAVE_EMPTY_FILE_LEFT
+        }
         _ => keys::MSG_SAVE_FAILED,
     }
 }
@@ -201,6 +208,24 @@ mod tests {
                     },
                 ),
                 "msg.save.parent_missing",
+            ),
+            (
+                FsError::with_detail(FsErrorKind::Other, FsErrorDetail::NewFileUnsupported),
+                "msg.save.new_file_unsupported",
+            ),
+            (
+                FsError::with_detail(
+                    FsErrorKind::Other,
+                    FsErrorDetail::EmptyFileLeft { in_use: false },
+                ),
+                "msg.save.empty_file_left",
+            ),
+            (
+                FsError::with_detail(
+                    FsErrorKind::Other,
+                    FsErrorDetail::EmptyFileLeft { in_use: true },
+                ),
+                "msg.save.empty_file_left_in_use",
             ),
             (FsError::conflict(None), "msg.save.failed"),
         ];

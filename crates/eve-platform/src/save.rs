@@ -26,6 +26,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 use crate::fs::{WinFs, map_io_error};
+use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
 use crate::inflight::{FlagGuard, may_remain};
 use crate::path::simplify_verbatim;
@@ -34,9 +35,6 @@ use crate::sys::{
     OwnerOnly, attributes, create_new, delete, flush, matches, move_no_replace, replace_file_once,
     same_file_state, set_attributes,
 };
-
-/// 共有違反の再試行の待ち (ミリ秒、05 §4.2。合計 2.55 s)。
-pub(crate) const SHARING_RETRY_MS: [u64; 6] = [50, 100, 200, 400, 800, 1000];
 
 // Windows のエラーコード (windows-sys の定数の型の違いを避けて数値で持つ)
 const ERROR_ACCESS_DENIED: u32 = 5;
@@ -335,6 +333,14 @@ impl WinFs {
 
         hooks::hit("kill_before_rename");
 
+        // 5. 置換 (終了の経路はここが済むまで待つ。置換の途中で終わると元のファイルが退避名に移ったままになる)。門が閉じていれば
+        // (終了が確定した) 元のファイルに触れずに止める。状態ディレクトリに触れる後片付けの前にガードを落とす (05 §4.1 の
+        // 「置換中の計数」)
+        let Some(replacing) = self.replacing.guard(&target_path.display()) else {
+            abort(&tmp, &mut flag);
+            return Err(FsError::new(FsErrorKind::SourceFailed));
+        };
+
         // 「読み取り専用を解除して保存」: 置換の直前に T の READONLY を外す (置換の後に付け直す、手順 5b)
         let readonly_attrs = match &existing {
             Some(_) if opts.clear_readonly => {
@@ -345,12 +351,11 @@ impl WinFs {
         if let Some(a) = readonly_attrs
             && !set_attributes(&target, a & !FILE_ATTRIBUTE_READONLY)
         {
+            drop(replacing);
             abort(&tmp, &mut flag);
             return Err(FsError::new(FsErrorKind::PermissionDenied));
         }
 
-        // 5. 置換 (終了の経路はここが済むまで待つ。置換の途中で終わると元のファイルが退避名に移ったままになる)
-        let _replacing = self.replacing.guard(&target_path.display());
         let method;
         let backup: Option<PathBuf>;
         if let Some(orig) = &existing {
@@ -373,6 +378,7 @@ impl WinFs {
                     let at = if intact { &target } else { &bak };
                     let _ = set_attributes(at, a);
                 }
+                drop(replacing);
                 return Err(match e {
                     ReplaceFailure::MovedToBackup => {
                         FsError::new(FsErrorKind::ReplacedMovedToBackup {
@@ -395,6 +401,7 @@ impl WinFs {
             backup = None;
             // 既存のファイルを上書きしない移動 (`MOVEFILE_REPLACE_EXISTING` なし)。同名のファイルが作られていたら Conflict
             if let Err(code) = move_no_replace(&tmp, &target) {
+                drop(replacing);
                 abort(&tmp, &mut flag);
                 if code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS {
                     let cur = self
@@ -416,6 +423,7 @@ impl WinFs {
                 });
             }
         }
+        drop(replacing);
 
         hooks::point("after_replace");
         // 7. 事後: 置換後の T が自分の書いたものかを確かめて new_stamp にする。確かめられなければ (置換の直後に他のプログラムが

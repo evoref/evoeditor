@@ -72,6 +72,8 @@ pub struct Leftover {
     pub flags: Vec<FsPath>,
     /// 記録した保存の開始時刻 (新しい順に出すため)。
     pub recorded_at: Option<FileTime>,
+    /// T は在るが長さが 0 で、一時ファイルには中身がある (一時ファイルが唯一の写しのことがある。05 §4.6、Issue #635)。
+    pub target_empty: bool,
 }
 
 fn exists(fs: &dyn FileSystem, p: &FsPath) -> bool {
@@ -280,7 +282,8 @@ impl LeftoverWalk {
             flags,
             recorded_at,
         } = t;
-        let mk = |kind, bak, tmp| Leftover {
+        let mk = |kind, bak, tmp: Option<FsPath>| Leftover {
+            target_empty: only_copy_in_tmp(fs, &target, tmp.as_ref()),
             kind,
             target: target.clone(),
             bak,
@@ -323,7 +326,16 @@ impl LeftoverWalk {
     }
 }
 
-/// 提案の前提 (示す痕跡が在る、T の有無が種類と合う) が今も成り立つか。
+/// T が長さ 0 のファイルで、一時ファイルに中身がある (`Leftover::target_empty`)。
+// spec: 05 §4.6
+fn only_copy_in_tmp(fs: &dyn FileSystem, target: &FsPath, tmp: Option<&FsPath>) -> bool {
+    tmp.is_some_and(|p| fs.metadata(p).is_ok_and(|m| m.len > 0))
+        && fs
+            .metadata(target)
+            .is_ok_and(|m| m.kind == FileKind::File && m.len == 0)
+}
+
+/// 提案の前提 (示す痕跡が在る、T の有無と「T が空」が種類・文言と合う) が今も成り立つか。
 fn still_holds(fs: &dyn FileSystem, l: &Leftover) -> bool {
     let t_matches = match l.kind {
         LeftoverKind::Bak | LeftoverKind::BakAndTmp => !exists(fs, &l.target),
@@ -331,6 +343,7 @@ fn still_holds(fs: &dyn FileSystem, l: &Leftover) -> bool {
         LeftoverKind::Tmp => true,
     };
     t_matches
+        && l.target_empty == only_copy_in_tmp(fs, &l.target, l.tmp.as_ref())
         && [&l.bak, &l.tmp]
             .into_iter()
             .flatten()

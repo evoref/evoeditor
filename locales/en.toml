@@ -660,7 +660,7 @@ escape_merged = "Saved {path}. {count} places read as different characters when 
 in_place = "Saved {path} by overwriting in place"
 partial_saved = "Saved the partial content to {path} ({size})"
 in_progress = "Saving"
-to_recovery = "Saved to {target}. The original file {path} was not changed"
+to_recovery = "Saved to {target}. The original file {path} was not saved"
 unchanged = "No changes (the file was not rewritten)"
 
 [info.save.suffix]
@@ -1003,6 +1003,10 @@ text = "Could not open {path}: {reason}"
 hint = "It was opened as a new file. Type the content again and save. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save (creation) of {path} did not finish. The file was not created"
 
+[msg.open.interrupted_new_empty]
+hint = "The content to be saved probably remains in the temporary file {tmp} (it may be cut off at the end). Check it, then save to {path} again"
+text = "The previous save (creation) of {path} did not finish. Only an empty file remains"
+
 [msg.open.interrupted_save]
 hint = "The original content may remain in {backup}. Check it before reopening. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save of {path} was interrupted"
@@ -1308,6 +1312,14 @@ text = "Could not save {path} because there is not enough free disk space. The f
 hint = "Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})"
 text = "This document cannot be saved as ISO-2022-JP because it contains invalid bytes. Nothing was written"
 
+[msg.save.empty_file_left]
+hint = "Delete the remaining file only if it is empty. If it is not empty, another program wrote its content. Saving to the same location again asks before overwriting"
+text = "Could not save {path}. Your edits are not lost. Save to another location, or save again later. An unfinished, empty file may remain at the destination (do not delete it if it is not empty)"
+
+[msg.save.empty_file_left_in_use]
+hint = "That program may still write to the remaining file. Delete it only if it is empty. Saving to the same location again asks before overwriting"
+text = "Could not save {path} because another program is using it. Your edits are not lost. Save to another location, or close that program and save again. An unfinished, empty file remains at the destination (do not delete it if it is not empty)"
+
 [msg.save.failed]
 hint = "Save under another name ({key:file.save_as}), or check the permissions"
 text = "Could not save {path}: {reason}"
@@ -1374,7 +1386,11 @@ text = "{path} is in a read-only location"
 
 [msg.save.recovery_failed]
 hint = "Save under another name ({key:file.save_as})"
-text = "Could not save to the recovery folder: {reason}. The original file {path} was not changed"
+text = "Could not save to the recovery folder: {reason}. The original file {path} was not saved"
+
+[msg.save.recovery_failed_reopened]
+hint = "The content exists only in this buffer. Save it under another name ({key:file.save_as})"
+text = "Could not save {path} or write it to the recovery folder ({reason}). Reopened the closed buffer {name}"
 
 [msg.save.tmp_not_removed]
 hint = "Delete {tmp} if you do not need it. Until then, the next save asks about a hard link"
@@ -1541,6 +1557,7 @@ delete = "[D] Delete the backup name"
 [ui.confirm.leftover_tmp]
 title = "A temporary file of an interrupted save is left"
 message = "The in-progress content of {path} is left in {tmp}. It may be cut off at the end"
+only_copy = "{path} is empty. The temporary file may be the only copy. Do not delete it until you have checked it"
 open = "[O] Open in another buffer to check"
 delete = "[D] Delete the temporary file"
 

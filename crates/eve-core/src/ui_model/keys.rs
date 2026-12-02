@@ -123,6 +123,7 @@ pub(crate) const MSG_OPEN_BUSY: &str = "msg.open.busy";
 pub(crate) const MSG_OPEN_CHANGED_DURING_LOAD: &str = "msg.open.changed_during_load";
 pub(crate) const MSG_OPEN_FAILED: &str = "msg.open.failed";
 pub(crate) const MSG_OPEN_INTERRUPTED_NEW: &str = "msg.open.interrupted_new";
+pub(crate) const MSG_OPEN_INTERRUPTED_NEW_EMPTY: &str = "msg.open.interrupted_new_empty";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE: &str = "msg.open.interrupted_save";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE: &str =
     "msg.open.interrupted_save_incomplete";
@@ -143,6 +144,8 @@ pub(crate) const MSG_SAVE_CHANGED_AFTER_SAVE: &str = "msg.save.changed_after_sav
 pub(crate) const MSG_SAVE_CHECK_FAILED: &str = "msg.save.check_failed";
 pub(crate) const MSG_SAVE_DANGLING_LINK: &str = "msg.save.dangling_link";
 pub(crate) const MSG_SAVE_DISK_FULL: &str = "msg.save.disk_full";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT: &str = "msg.save.empty_file_left";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT_IN_USE: &str = "msg.save.empty_file_left_in_use";
 pub(crate) const MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022: &str =
     "msg.save.encoding_unsupported_iso2022";
 pub(crate) const MSG_SAVE_FAILED: &str = "msg.save.failed";
@@ -158,6 +161,7 @@ pub(crate) const MSG_SAVE_PERMISSION_DENIED: &str = "msg.save.permission_denied"
 pub(crate) const MSG_SAVE_PERMISSION_NARROWED: &str = "msg.save.permission_narrowed";
 pub(crate) const MSG_SAVE_READ_ONLY_FS: &str = "msg.save.read_only_fs";
 pub(crate) const MSG_SAVE_RECOVERY_FAILED: &str = "msg.save.recovery_failed";
+pub(crate) const MSG_SAVE_RECOVERY_FAILED_REOPENED: &str = "msg.save.recovery_failed_reopened";
 pub(crate) const MSG_SAVE_TMP_NOT_REMOVED: &str = "msg.save.tmp_not_removed";
 pub(crate) const MSG_SAVE_VERIFY_FAILED: &str = "msg.save.verify_failed";
 pub(crate) const MSG_SAVE_AS_NOT_A_FILE: &str = "msg.save_as.not_a_file";
@@ -253,6 +257,7 @@ pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_merge";
 pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_restore";
+pub(crate) const UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY: &str = "ui.confirm.leftover_tmp.only_copy";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM: &str = "ui.confirm.save.escape_merge.item";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE: &str = "ui.confirm.save.escape_merge.more";
 pub(crate) const UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM: &str =
@@ -524,6 +529,7 @@ const ALL: &[&str] = &[
     MSG_OPEN_CHANGED_DURING_LOAD,
     MSG_OPEN_FAILED,
     MSG_OPEN_INTERRUPTED_NEW,
+    MSG_OPEN_INTERRUPTED_NEW_EMPTY,
     MSG_OPEN_INTERRUPTED_SAVE,
     MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE,
     MSG_OPEN_INTERRUPTED_SAVE_NO_BACKUP,
@@ -543,6 +549,8 @@ const ALL: &[&str] = &[
     MSG_SAVE_CHECK_FAILED,
     MSG_SAVE_DANGLING_LINK,
     MSG_SAVE_DISK_FULL,
+    MSG_SAVE_EMPTY_FILE_LEFT,
+    MSG_SAVE_EMPTY_FILE_LEFT_IN_USE,
     MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022,
     MSG_SAVE_FAILED,
     MSG_SAVE_FSYNC_FAILED,
@@ -644,6 +652,7 @@ const ALL: &[&str] = &[
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_DELETE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE,
+    UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE,
     UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM,

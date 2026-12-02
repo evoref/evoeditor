@@ -342,7 +342,7 @@ fn same_as_editor(files: &[(&str, Vec<u8>)], query: SearchQuery) {
         h.cmd_with("file.open", Args::new().with_str("path", path));
         h.run_jobs();
         if h.overlay() == "dialog" {
-            h.text("r");
+            h.answer_key("r");
             h.run_jobs();
         }
         let d = h.editor.state().document(h.doc_id()).unwrap();

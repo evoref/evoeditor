@@ -250,7 +250,7 @@ fn 不正バイトは読み取り専用で開き_別名保存でバイト一致�
     s.fs.add_file("/w/bad.txt", src);
     open(&mut s, "/w/bad.txt");
     // 不正バイトが多いので確認が出る (03 §8.3): 読み取り専用で開く
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     let (_, d) = doc(&s);
     assert_eq!(d.format.invalid_bytes, 2);
@@ -307,7 +307,7 @@ fn バイナリを読み取り専用で開く() {
     s.fs.add_file("/w/bin.dat", b" ");
     open(&mut s, "/w/bin.dat");
     assert!(dialog_open(&s));
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     let (_, d) = doc(&s);
     assert!(!d.is_editable() && !d.read_only.is_empty(), "読み取り専用");
@@ -323,7 +323,7 @@ fn 文字コードを指定して開く() {
     // Shift_JIS の「あ」(82 A0) の前に NUL: 判定ではバイナリ。UTF-8 を指定すれば NUL も本文として読める
     s.fs.add_file("/w/bin.dat", b" abc");
     open(&mut s, "/w/bin.dat");
-    type_text(&mut s, "e");
+    s.answer_key("e");
     assert_eq!(s.overlay(), "prompt");
     // 不明な名前は入力欄に戻る
     type_text(&mut s, "nonsense");
@@ -348,7 +348,7 @@ fn 文字コードの入力で_esc_は開くのを中止する() {
     s.fs.add_file("/w/bin.dat", b" ");
     open(&mut s, "/w/a.txt");
     open(&mut s, "/w/bin.dat");
-    type_text(&mut s, "e");
+    s.answer_key("e");
     keys(&mut s, "esc");
     s.run_jobs();
     assert_eq!(s.doc_text(), "abc");
@@ -365,7 +365,7 @@ fn 不正バイトが多いファイルは小さくても確認する() {
         dialog_open(&s),
         "ManyInvalidBytes の確認 (大きさによらず、03 §8.3)"
     );
-    type_text(&mut s, "c");
+    s.answer_key("c");
     s.run_jobs();
     assert!(!dialog_open(&s));
     assert_eq!(s.editor.state().documents_len(), 1);
@@ -496,7 +496,7 @@ fn 読み取り専用の文書を同じファイルへ名前を付けて保存�
     let src: &[u8] = b"ok \x9A\n";
     s.fs.add_file("/w/bad.txt", src);
     open(&mut s, "/w/bad.txt");
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     messages(&mut s);
     let r = run(
@@ -657,6 +657,33 @@ fn 新規作成の途中で中断した保存を案内する() {
     assert!(messages(&mut s).contains(&"msg.open.interrupted_new".to_owned()));
 }
 
+// spec: 02 §4.5 の中断の痕跡の写像、05 §4.1 の「空の T の上への置き換え」(Issue #635)
+#[test]
+fn 新規作成の途中で空のファイルだけが残ったら一時ファイルの場所を案内する() {
+    let mut s = env();
+    s.fs.add_file("/w/a.txt", b"");
+    s.fs.add_file("/w/.a.txt.eve-tmp-100-aaaaaaaa", b"content");
+    s.fs.add_inflight(flag(
+        "/w/a.txt",
+        eve_core::SaveMethod::NewFile,
+        false,
+        false,
+    ));
+    messages(&mut s);
+    open(&mut s, "/w/a.txt");
+    let m = messages(&mut s);
+    assert!(
+        m.contains(&"msg.open.interrupted_new_empty".to_owned()),
+        "{m:?}"
+    );
+    assert_eq!(s.doc_text(), "");
+    assert_eq!(s.fs.inflight_records().len(), 1, "報告した記録は消さない");
+    assert_eq!(
+        s.fs.read("/w/.a.txt.eve-tmp-100-aaaaaaaa").unwrap(),
+        b"content"
+    );
+}
+
 #[test]
 fn 直接上書きの中断はファイルがあっても案内する() {
     let mut s = env();
@@ -791,7 +818,7 @@ fn 本文を全部消した_bom_付きの文書を直接上書きで保存でき
         );
         run(&mut s, "file.save", Args::new());
         assert!(dialog_open(&s), "{name}: 確認が出る");
-        type_text(&mut s, "o");
+        s.answer_key("o");
         s.run_jobs();
         assert_eq!(s.fs.read("/w/a.txt").unwrap(), want, "{name}");
         assert!(!doc(&s).1.is_dirty(), "{name}");
@@ -813,7 +840,7 @@ fn 原子的置換ができなければ確認を出し_直接上書きで保存�
         b"abc",
         "確認の間は何も書かない"
     );
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
     assert!(!doc(&s).1.is_dirty());
@@ -835,7 +862,7 @@ fn 原子的置換の確認のキャンセルでは何も書かず_dirty_のま�
 fn 原子的置換の確認の別名で保存は名前の入力へ進む() {
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::AtomicUnsupported);
-    type_text(&mut s, "a");
+    s.answer_key("a");
     s.run_jobs();
     assert_eq!(s.overlay(), "prompt");
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abc");
@@ -849,11 +876,11 @@ fn バックアップを作れなければ確認し_承認するとバックア�
         eve_testkit::FsOp::WriteInPlace,
         eve_core::FsErrorKind::BackupFailed,
     );
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert!(dialog_open(&s), "バックアップなしの確認が続く");
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abc");
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
     assert!(!doc(&s).1.is_dirty());
@@ -871,7 +898,7 @@ fn ハードリンクはリンクを保つか切り離すかを選ぶ() {
     run(&mut s, "file.save", Args::new());
     assert!(dialog_open(&s));
     // 切り離して保存: 原子的置換で書き、nlink は 1 になる
-    type_text(&mut s, "b");
+    s.answer_key("b");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
     assert!(!doc(&s).1.is_dirty());
@@ -882,7 +909,7 @@ fn 保存の失敗は確認を出し_退避先に保存すると本文を書い�
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::PermissionDenied);
     assert!(dialog_open(&s), "失敗の後の選択が出る");
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     assert_eq!(s.fs.recovery_written(), vec![b"abcd".to_vec()]);
     assert_eq!(
@@ -902,7 +929,7 @@ fn 退避先に保存が失敗するとそれを示す() {
         eve_testkit::FsOp::WriteRecovery,
         eve_core::FsErrorKind::DiskFull,
     );
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     let actual = s.fs.recovery_written();
     assert!(actual.is_empty(), "{actual:?}");
@@ -914,7 +941,7 @@ fn 退避先に保存が失敗するとそれを示す() {
 fn 保存の失敗の確認の別名で保存とキャンセル() {
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::DiskFull);
-    type_text(&mut s, "a");
+    s.answer_key("a");
     s.run_jobs();
     assert_eq!(s.overlay(), "prompt");
     keys(&mut s, "esc");
@@ -938,14 +965,14 @@ fn busy_のときだけ再試行でき_照合を通って保存される() {
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::Busy);
     assert!(dialog_open(&s));
-    type_text(&mut s, "t");
+    s.answer_key("t");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"abcd");
     assert!(!doc(&s).1.is_dirty());
     // Busy 以外には再試行が無い (t は無視される)
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::PermissionDenied);
-    type_text(&mut s, "t");
+    s.answer_key("t");
     s.run_jobs();
     assert!(dialog_open(&s));
 }
@@ -1043,7 +1070,7 @@ fn 開き直しは未保存なら確認し_破棄すると読み直す() {
     s.run_jobs();
     // Shift_JIS のバイトを UTF-8 として読むと不正バイトが多い: 続けて確認が出る
     assert!(dialog_open(&s));
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     let (_, d) = doc(&s);
     assert_eq!(d.format.encoding, eve_core::Encoding::Utf8);
@@ -1198,7 +1225,7 @@ fn 再読込の後に読み取り専用なら_undo_できない() {
     messages(&mut s);
     run(&mut s, "file.reload", Args::new());
     assert!(dialog_open(&s));
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     assert!(!doc(&s).1.read_only.is_empty());
     assert!(messages(&mut s).contains(&"info.reload.done_read_only".to_owned()));
@@ -1279,7 +1306,7 @@ fn 保存が失敗したら書式は変わらない() {
     assert!(dialog_open(&s));
     assert_eq!(doc(&s).1.format.encoding, eve_core::Encoding::Utf8);
     // 退避先に保存でも書式は変えない
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     assert_eq!(doc(&s).1.format.encoding, eve_core::Encoding::Utf8);
 }
@@ -1431,7 +1458,7 @@ fn 表現できない文字の保存は確認し_utf8_で保存できる() {
         sjis_bytes("日本語のテキストです。\n"),
         "何も書かない"
     );
-    type_text(&mut s, "u");
+    s.answer_key("u");
     s.run_jobs();
     assert_eq!(
         s.fs.read("/w/a.txt").unwrap(),
@@ -1493,7 +1520,7 @@ fn 置換して保存は一覧を示し_確認の後に置換して書く() {
     type_text(&mut s, "😀\u{2212}");
     run(&mut s, "file.save", Args::new());
     assert!(dialog_open(&s));
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     // 置換の一覧の確認 (details に対象が並ぶ)
     assert!(dialog_open(&s), "置換の確認");
@@ -1502,7 +1529,7 @@ fn 置換して保存は一覧を示し_確認の後に置換して書く() {
         sjis_bytes("日本語のテキストです。\n"),
         "確認の間は何も書かない"
     );
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     assert_eq!(
         s.fs.read("/w/a.txt").unwrap(),
@@ -1527,9 +1554,9 @@ fn iso_2022_jp_の半角カナは全角カナへ置換する() {
         Args::new().with_str("encoding", "iso-2022-jp"),
     );
     assert!(dialog_open(&s));
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     let (expected, _, _) = encoding_rs::ISO_2022_JP.encode("アイウ\n");
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), expected.as_ref());
@@ -1544,7 +1571,7 @@ fn 置換の確認のキャンセルは何も変えず_最初の位置へ移る(
     s.cmd("cursor.doc_end");
     type_text(&mut s, "😀");
     run(&mut s, "file.save", Args::new());
-    type_text(&mut s, "r");
+    s.answer_key("r");
     s.run_jobs();
     assert!(dialog_open(&s));
     keys(&mut s, "esc");
@@ -1662,6 +1689,60 @@ fn 新規ファイルを作れない_fs_の失敗は専用の文言で示し_読
     assert_eq!(s.doc_text(), "abcd", "編集した内容は失われない");
 }
 
+// spec: 05 §4.1 の「空の T の上への置き換え」の 4、03 §9.7 (e) のその他の行 (`EmptyFileLeft`。Issue #635)
+#[test]
+fn 作りかけの空のファイルが残った失敗は残ったことを示し_読み取り専用にしない() {
+    for in_use in [false, true] {
+        empty_file_left(in_use);
+    }
+}
+
+fn empty_file_left(in_use: bool) {
+    let mut s = env();
+    s.fs.add_dir("/w");
+    open(&mut s, "/w/new.txt");
+    type_text(&mut s, "abc");
+    messages(&mut s);
+    s.fs.fail_next_with(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::Other,
+        eve_core::FsErrorDetail::EmptyFileLeft { in_use },
+    );
+    s.cmd("file.save");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog", "保存の失敗の確認");
+    let f = frame(&mut s);
+    let eve_view::OverlayModel::Confirm { message, .. } = &f.overlays[0] else {
+        panic!("確認が出ていない")
+    };
+    let body = eve_testkit::helpers::cell_text(message);
+    // 確認は本文 (text) だけを出す: 編集した内容が無事なこと・次にすること・空でなければ消さないことが本文に入る
+    for part in [
+        "空のファイルが残って",
+        "編集した内容は失われていません",
+        "別の場所に保存",
+        "空でなければ消さないで",
+    ] {
+        assert!(body.contains(part), "{part}: {body}");
+    }
+    assert_eq!(body.contains("使用中"), in_use, "{body}");
+    // 残った空のファイルへもう一度保存すると、黙って上書きせずに確認する
+    keys(&mut s, "esc");
+    s.run_jobs();
+    assert!(
+        !doc(&s)
+            .1
+            .read_only
+            .contains(eve_core::ReadOnlyReason::NoWritePermission)
+    );
+    s.fs.add_file("/w/new.txt", b"");
+    s.cmd("file.save");
+    s.run_jobs();
+    assert_eq!(s.overlay(), "dialog", "上書きの確認");
+    assert_eq!(s.fs.read("/w/new.txt").unwrap(), b"");
+    assert_eq!(s.doc_text(), "abc", "編集した内容は失われない");
+}
+
 // verifies: AC-FR-116-4
 #[test]
 fn 読み取り専用属性のファイルを別名で保存すると編集できる() {
@@ -1743,7 +1824,7 @@ fn 外部で変更されていたら書かずに尋ね_上書きを選ぶと保�
         b"theirs",
         "まだ書いていない"
     );
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"Xabc");
     assert!(!doc(&s).1.is_dirty());
@@ -1753,7 +1834,7 @@ fn 外部で変更されていたら書かずに尋ね_上書きを選ぶと保�
 #[test]
 fn 外部で変更されていたら_別名で保存を選ぶと名前の入力へ進む() {
     let mut s = externally_changed();
-    type_text(&mut s, "a");
+    s.answer_key("a");
     s.run_jobs();
     assert_eq!(s.overlay(), "prompt");
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"theirs");
@@ -1770,7 +1851,7 @@ fn 外部で削除されていたら_上書きでファイルを作り直す() {
     run(&mut s, "file.save", Args::new());
     assert_eq!(conflict_title(&mut s), "外部で削除されています");
     assert!(!s.fs.exists("/w/a.txt"));
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/a.txt").unwrap(), b"Xabc");
 }
@@ -1785,7 +1866,7 @@ fn 新規ファイルの保存先に後から同名のファイルができて�
     run(&mut s, "file.save", Args::new());
     assert_eq!(conflict_title(&mut s), "同名のファイルがあります");
     assert_eq!(s.fs.read("/w/new.txt").unwrap(), b"theirs");
-    type_text(&mut s, "o");
+    s.answer_key("o");
     s.run_jobs();
     assert_eq!(s.fs.read("/w/new.txt").unwrap(), b"mine");
 }

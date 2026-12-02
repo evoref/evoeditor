@@ -285,7 +285,7 @@ fn open_inner(
             send_identity(None, false, canonical, Vec::new());
             return JobResult::NewFile {
                 parent_missing,
-                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, false),
+                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, None),
             };
         }
         Err(e) => return fail(JobError::Fs(e)),
@@ -607,7 +607,7 @@ fn open_inner(
             redetected,
             guess_unsupported,
         },
-        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, true),
+        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, Some(read_total)),
     }
 }
 
@@ -1329,14 +1329,6 @@ impl SnapshotSource<'_> {
     }
 }
 
-/// 保存先 T に手を付けた後の失敗か (元のファイルが退避名に移った・直接上書きの途中で失敗した)。
-fn wrote_target(e: &crate::FsError) -> bool {
-    matches!(
-        e.kind,
-        crate::FsErrorKind::ReplacedMovedToBackup { .. } | crate::FsErrorKind::InPlaceFailed { .. }
-    )
-}
-
 /// 保存ジョブの引数。
 pub(crate) struct SaveParams<'a> {
     pub path: &'a FsPath,
@@ -1524,14 +1516,14 @@ pub(crate) fn run_save(p: SaveParams<'_>, ports: &JobPorts, cancel: &CancelToken
             JobResult::Saved { report }
         }
         // 取消しを優先するのは、何も書いていない失敗だけ。置換を始めた後の失敗 (元のファイルが退避名に移った・
-        // 直接上書きの途中で壊れた) は、取消しを送った後でも必ずそのまま返し、退避先を利用者に示す
-        // (05 §4.1 手順 5、NFR-301 AC-2。docs/review/v0.3-findings.md の SAF-04)
-        Err(e) if cancel.is_cancelled() && !wrote_target(&e) => JobResult::Failed {
+        // 直接上書きの途中で壊れた・置換に失敗して元のファイルが無傷と確かめられない) は、取消しを送った後でも必ずそのまま返し、
+        // 退避先を利用者に示す (05 §4.1 手順 5、NFR-301 AC-2。docs/review/v0.3-findings.md の SAF-04)
+        Err(e) if cancel.is_cancelled() && !e.target_suspect() => JobResult::Failed {
             err: JobError::Cancelled,
         },
         // 本番の書き込みで確認 (i)・(ii) に合わなかった、またはつながりが乾式走査と違った (乾式走査で確かめているので
         // 起きないはず): 置換の前に止めた
-        Err(e) if (src.stream.verify_failed() || src.merge_mismatch) && !wrote_target(&e) => {
+        Err(e) if (src.stream.verify_failed() || src.merge_mismatch) && !e.target_suspect() => {
             JobResult::Failed {
                 err: JobError::VerifyFailed,
             }
