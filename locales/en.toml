@@ -621,6 +621,9 @@ search_notation = "Text like <0xNN> does not match invalid bytes. Search with th
 [info.prompt]
 target_closed = "The document this input was for has been closed, so nothing was done"
 
+[info.quit]
+answer_first = "Answer the open prompt first, then quit again"
+
 [info.recovery]
 old = "{count} backups are older than 30 days: {dir}"
 

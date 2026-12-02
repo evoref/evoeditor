@@ -13,6 +13,7 @@ use eve_encoding::Encoding;
 use super::open::*;
 use super::unmappable::*;
 use crate::editor::state::EditorState;
+use crate::ui_model::overlay::Continuation;
 
 /// 投入したジョブと、その結果の宛先。
 #[derive(Debug)]
@@ -274,9 +275,16 @@ impl EditorState {
         if self.find.search.as_ref().is_some_and(|s| s.doc() == doc) {
             self.find.search = None;
         }
+        // 終了を運んでいた待ち (照合・置換の一覧・標準入力の読込) が文書ごと消えたら、終了は止まる (03 §9.7 の
+        // 「終了が止まるとき」)
         for id in ids {
-            self.ui.continuations.remove(&id);
-            self.io.pending.remove(&id);
+            let cont = self.ui.continuations.remove(&id);
+            self.abandon(cont.as_ref());
+            match self.io.pending.remove(&id) {
+                Some(Pending::SaveAsTarget(ask)) => self.abandon(ask.cont.as_ref()),
+                Some(Pending::ReplaceUnmappable { ask, .. }) => self.abandon(ask.cont.as_ref()),
+                _ => {}
+            }
             self.jobs.cancel(id);
         }
         self.settings.editorconfig_latest.remove(&doc);
@@ -365,6 +373,12 @@ impl EditorState {
         let Some(pending) = self.io.pending.remove(&job) else {
             return;
         };
+        if matches!(
+            pending,
+            Pending::Save { .. } | Pending::WriteRecovery { .. }
+        ) {
+            self.close_quit_saving_if_done();
+        }
         match pending {
             Pending::Open {
                 doc,
@@ -409,10 +423,22 @@ impl EditorState {
                 pua,
             } => self.finish_replace_one(doc, revision, range, pua, r),
             Pending::WriteRecovery { doc, path, release } => {
+                let written = matches!(r, JobResult::RecoveryWritten { .. });
                 self.finish_write_recovery(doc, &path, r);
-                if let Some(doc) = release {
+                // 「中止して終了」の最中に書けなかった閉じた文書は、緊急退避で書くので公開物を残す (03 §9.7 の「退避先に
+                // 書く間の終了」)
+                if let Some(doc) = release
+                    && (written || self.ui.quit_abort.is_none())
+                {
                     self.io.closing_snapshots.remove(&doc);
                     self.mark_snapshot_update(doc);
+                }
+                // 書く間に終了を求められていた: 書けたら終了を続け、書けなかったら終了をやめる (失敗を読まないまま終わらせない)
+                match cont {
+                    Some(Continuation::Quit) if written => {
+                        self.advance_quit_chain();
+                    }
+                    cont => self.abandon(cont.as_ref()),
                 }
             }
             Pending::ReplaceUnmappable {
@@ -513,8 +539,14 @@ impl EditorState {
                 }
                 // 全保存の 1 件の失敗は、確認を出さず記録するだけ (03 §9.8)
                 let in_batch = self.save_all_failed(job, doc, &path, &r);
+                let quitting = cont == Some(Continuation::Quit);
                 if in_batch != Some(true) {
                     self.finish_save(&job_ctx, &path, cont, r);
+                }
+                // 終了の前の保存が成功せず、終了を引き継ぐ確認も出なかった (取り消された・閉じた文書・全保存の 1 件など):
+                // 終了は止まる (03 §9.7 の「終了が止まるとき」)
+                if quitting && !saved && !self.overlay_carries_quit() {
+                    self.stop_quit();
                 }
                 // 名前を付けて保存の識別の覚えは、そのパスへの保存が終われば (成功は `after_save_as` が使い終えた後、
                 // 失敗も) 消す (03 §12.7.6 の細目 (10))

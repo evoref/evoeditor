@@ -242,6 +242,7 @@ impl EditorState {
     /// 変えない。
     pub(crate) fn choose_escape_merge(&mut self, ask: EscapeMergeAsk) -> CommandResult {
         let Some(doc) = self.docs.documents.get(&ask.doc) else {
+            self.abandon(ask.cont.as_ref());
             return CommandResult::Done;
         };
         // 前のキャンセルの強調は、保存へ進むので要らない

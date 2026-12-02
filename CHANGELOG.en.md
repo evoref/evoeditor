@@ -11,6 +11,13 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Fixed
+
+- **Quitting while writing to the recovery folder**: Quit requests were ignored while "Save to the recovery folder" was writing, so an unresponsive recovery location made it impossible to quit. Quitting now waits for the write, as it does for a save, and asks "wait / stop saving and quit" after 5 seconds or on a second quit request (unsaved content is still backed up when you stop and quit). When the write finishes, quitting continues; if it fails, quitting stops and the failure is shown. `Esc` while waiting cancels only the quit. (#683)
+- **A second save of a waiting document**: While a document was waiting for the save-as check, the replacement list or a write to the recovery folder, choosing "Save" in its close confirmation or running "Save and quit" could start a second save. The request is now ignored with a "Saving" message. (#684)
+- **Quitting while a save question is open**: Quitting while the unsaved-changes question, the file name input or a save-failure question was open replaced it (and the typed name) with a new unsaved-changes question. The question now stays, with a message asking you to answer it first. (#685)
+- **Giving up one of the saves that quitting waits for**: When quitting was waiting for two or more saves, giving up one of them (or saving it to the recovery folder) did not stop the quit: it went on when the other saves finished, and documents previously answered with "Discard" might not be asked about again. Giving up any of them now cancels the quit. Continuing a quit also no longer replaces a question or input you are in the middle of answering. (#686)
+
 ## [0.5.1] - 2026-12-01
 
 A patch release that fixes bugs in v0.5.0. There are no new features. When you update from v0.5.0, your settings files keep working.

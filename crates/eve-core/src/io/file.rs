@@ -148,7 +148,16 @@ impl EditorState {
         self.io.ws_jumps.remove(&doc);
         // 名前を付けて保存の識別の覚えと保留した照合の結果も捨てる (03 §12.7.6 の細目 (10))
         self.io.save_as_targets.remove(&doc);
+        let held_quit = self
+            .io
+            .held_save_as
+            .iter()
+            .any(|(a, _)| a.doc == doc && a.cont == Some(Continuation::Quit));
         self.io.held_save_as.retain(|(a, _)| a.doc != doc);
+        if held_quit {
+            // 終了を運んでいた照合が文書ごと消えた (03 §9.7 の「終了が止まるとき」)
+            self.stop_quit();
+        }
         // 先行表示の先頭は文書ごと捨てる (03 §9.2.1 の「失敗・取消し・閉じる」)
         self.forget_partial_state(doc);
         self.docs.views.retain(|_, v| v.doc != doc);

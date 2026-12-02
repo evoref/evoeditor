@@ -52,6 +52,13 @@ impl EditorState {
         let (before, after) = (kind(&self.ui.overlay), kind(&new));
         let mut old = std::mem::replace(&mut self.ui.overlay, new);
         self.overlay_closed(&mut old);
+        // 終了を運ぶ確認・入力が、終了を運ばないもの (パレット・ほかの保存の失敗の確認など) に置き換わった: 終了は止まる
+        // (03 §9.7 の「終了が止まるとき」)。閉じただけ (`None`) のときは、閉じた側が続き・中止を決める
+        if old.as_ref().is_some_and(Overlay::carries_quit)
+            && self.ui.overlay.as_ref().is_some_and(|o| !o.carries_quit())
+        {
+            self.stop_quit();
+        }
         if before != after
             && let Some(window) = self.focused_window()
         {
@@ -190,6 +197,11 @@ impl EditorState {
         if self.ui.overlay.is_none() && self.cancel_save_continuation() {
             return CommandResult::Done;
         }
+        // 退避先への書込の終わりを待って終了しようとしているなら、終了だけをやめる (書込は続ける。03 §9.7 の
+        // 「退避先に書く間の終了」)
+        if self.ui.overlay.is_none() && self.cancel_quit_wait() {
+            return CommandResult::Done;
+        }
         // 確認の `Esc` はキャンセルの選択 (保存の失敗の確認では中止を示す)
         if let Some(Overlay::Confirm(c)) = &self.ui.overlay {
             let cancel = c.cancel_index();
@@ -216,7 +228,8 @@ impl EditorState {
             })) => Some(*doc),
             _ => None,
         };
-        if self.take_overlay().is_some() {
+        if let Some(closed) = self.take_overlay() {
+            self.abandon(closed.cont());
             if let Some(doc) = save_as_doc {
                 self.notify_save_aborted(doc, None);
             }
