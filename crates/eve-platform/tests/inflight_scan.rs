@@ -201,9 +201,10 @@ fn フラグの置き場所を列挙できなければエラー() {
 #[test]
 fn 読めないフラグのあるキーの書込途中の写しは孤児にしない() {
     let e = Env::new("bak-malformed");
-    let key = "0123456789abcdef";
+    // 16 桁の 16 進のキー。固定の並びの文字列は秘密情報の検出 (gitleaks) に当たるので、繰り返しで作る
+    let key = "a1".repeat(8);
     e.backup(&format!("{key}-20261030T010204Z-{DEAD_PID}.bak.tmp"), b"he");
-    let flag = e.flag(key, &format!("{DEAD_PID}-1.toml"), "garbage");
+    let flag = e.flag(&key, &format!("{DEAD_PID}-1.toml"), "garbage");
     let actual = e.fs.list_orphan_backups().unwrap();
     assert!(actual.is_empty(), "{actual:?}");
     // 解析できるフラグだけなら返す (どのフラグが記録したかは core が照合する)
