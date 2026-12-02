@@ -122,6 +122,10 @@ impl EditorState {
                 crate::FsErrorKind::InPlaceFailed { backup: None } => {
                     self.message_text(save_error_key(e), &[("path", &shown)])
                 }
+                // 作りかけの空のファイルが残った: 一覧でも示す (05 §4.1 の「空の T の上への置き換え」)
+                _ if matches!(e.detail, Some(crate::FsErrorDetail::EmptyFileLeft { .. })) => {
+                    self.message_text(save_error_key(e), &[("path", &shown)])
+                }
                 _ => fs_reason(e),
             },
             JobResult::Failed { err, .. } => reason_label(err),

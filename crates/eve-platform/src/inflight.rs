@@ -132,9 +132,45 @@ pub(crate) fn process_start() -> Option<FileTime> {
 /// `state_dir/recovery/inflight/<key>/` を所有者のみの DACL で作る (中のファイルは継承で所有者のみ、05 §5.6)。
 pub(crate) fn create_flag_dir(state_dir: &Path, key: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(state_dir)?;
-    let dir = state_dir.join("recovery").join("inflight").join(key);
+    let dir = flag_dir(state_dir, key);
     create_dir_all_private(&dir)?;
     Ok(dir)
+}
+
+fn flag_dir(state_dir: &Path, key: &str) -> PathBuf {
+    state_dir.join("recovery").join("inflight").join(key)
+}
+
+/// `dir` と祖先のうち、まだ無いディレクトリの親 (深い順)。作った後に fsync して、名前が電源断の後も残るようにする。
+fn parents_of_missing(dir: &Path) -> Vec<PathBuf> {
+    dir.ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.is_dir())
+        .filter_map(Path::parent)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// フラグの置き場所のディレクトリを fsync する。FS が受け付けないだけ (EINVAL・ENOTSUP など) は、直しようが無く、保存のたびに
+/// 知らせることになるので成功とみなす (05 §4.1 手順 0d)。
+// spec: 05 §4.1 手順 0d (Issue #635)
+#[cfg(unix)]
+fn sync_flag_dir(dir: &Path) -> io::Result<()> {
+    let r = match crate::hooks::fail("fsync_flag_dir") {
+        Some(e) => Err(e),
+        None => fs::File::open(dir).and_then(|d| crate::sys::fsync(&d)),
+    };
+    match r {
+        Err(e) if crate::unix_fs::fsync_unsupported(&e) => Ok(()),
+        r => r,
+    }
+}
+
+/// Windows はディレクトリの fsync をしない (保存の手順 6 と同じ。05 §4.2)。
+#[cfg(windows)]
+#[allow(clippy::unnecessary_wraps, reason = "Unix と同じ形にする")]
+fn sync_flag_dir(_dir: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// 所有者のみのディレクトリを親から順に作る (Windows: 所有者と SYSTEM のみの保護付き DACL で中へ継承、Unix: 0700。05 §5.6)。
@@ -154,7 +190,12 @@ pub(crate) fn create_dir_all_private(dir: &Path) -> io::Result<()> {
 
 /// 書いたフラグを同じパスのまま書き直す (一時名 + 名前の変更。05 §4.4 手順 4 の `backup_complete = true`)。
 pub(crate) fn rewrite_flag(path: &Path, body: &FlagBody<'_>) -> io::Result<()> {
-    write_replace(path, flag_text(body).as_bytes())
+    write_replace(path, flag_text(body).as_bytes())?;
+    // 失われても書き直す前のフラグ (`backup_complete = false`) が残るだけなので、失敗は見ない
+    if let Some(dir) = path.parent() {
+        let _ = sync_flag_dir(dir);
+    }
+    Ok(())
 }
 
 /// フラグの内容 (TOML)。
@@ -179,14 +220,31 @@ fn flag_text(body: &FlagBody<'_>) -> String {
     w.finish()
 }
 
-/// フラグを書く (一時名に書いて fsync し、名前を変える。照合も保存中フラグも使わない下位関数)。書いたフラグのパスを返す。
-pub(crate) fn write_flag(state_dir: &Path, key: &str, body: &FlagBody<'_>) -> io::Result<PathBuf> {
+/// `write_flag` で書いたフラグ。
+pub(crate) struct WrittenFlag {
+    pub(crate) path: PathBuf,
+    /// 置き場所のディレクトリの fsync まで済んだ (電源断の後もフラグの名前が残る)。
+    pub(crate) durable: bool,
+}
+
+/// フラグを書く (一時名に書いて fsync し、名前を変え、置き場所のディレクトリ (新しく作ったディレクトリはその親も) を fsync する。
+/// 照合も保存中フラグも使わない下位関数)。ディレクトリの fsync の失敗はエラーにせず `durable = false` で返す。
+// spec: 05 §4.1 手順 0d
+pub(crate) fn write_flag(
+    state_dir: &Path,
+    key: &str,
+    body: &FlagBody<'_>,
+) -> io::Result<WrittenFlag> {
+    let parents = parents_of_missing(&flag_dir(state_dir, key));
     let dir = create_flag_dir(state_dir, key)?;
     let name = format!("{}-{}.toml", std::process::id(), next_seq());
     let path = dir.join(&name);
     let text = flag_text(body);
     write_replace(&path, text.as_bytes())?;
-    Ok(path)
+    let durable = std::iter::once(&dir)
+        .chain(&parents)
+        .all(|d| sync_flag_dir(d).is_ok());
+    Ok(WrittenFlag { path, durable })
 }
 
 /// 同じディレクトリの一時名に書いて fsync し、名前を変える。
@@ -368,6 +426,8 @@ pub(crate) struct FlagGuard {
     pub(crate) state_dir: Option<PathBuf>,
     pub(crate) key: Option<String>,
     pub(crate) path: Option<PathBuf>,
+    /// フラグを書き、その名前が電源断の後も残ることまで確かめた (`WrittenFlag::durable`)。
+    pub(crate) durable: bool,
 }
 
 impl FlagGuard {
@@ -397,6 +457,7 @@ impl FlagGuard {
             state_dir: None,
             key: None,
             path: None,
+            durable: false,
         };
         let Some(sd) = state_dir.filter(|_| !state_file) else {
             return g;
@@ -418,9 +479,12 @@ impl FlagGuard {
             )
             .ok()
         });
-        match written {
-            Some(p) => g.path = Some(p),
-            None => warnings.push(SaveWarning::InflightFlagNotWritten),
+        if let Some(w) = written {
+            g.path = Some(w.path);
+            g.durable = w.durable;
+        }
+        if !g.durable {
+            warnings.push(SaveWarning::InflightFlagNotWritten);
         }
         g
     }
@@ -432,7 +496,7 @@ impl FlagGuard {
         backup: Option<&Path>,
     ) -> Option<FlagGuard> {
         let key = flag_key(target)?;
-        let path = write_flag(
+        let written = write_flag(
             state_dir,
             &key,
             &FlagBody {
@@ -448,7 +512,8 @@ impl FlagGuard {
         Some(FlagGuard {
             state_dir: Some(state_dir.to_path_buf()),
             key: Some(key),
-            path: Some(path),
+            path: Some(written.path),
+            durable: written.durable,
         })
     }
 
@@ -498,6 +563,24 @@ mod tests {
         let p = std::env::temp_dir().join(format!("eve-inflight-{tag}-{}-{n}", std::process::id()));
         fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    // 05 §4.1 手順 0d (Issue #635): 新しく作るディレクトリは、その親も fsync の対象にする。在れば対象は無い
+    #[test]
+    fn 新しく作るディレクトリの親を集める() {
+        let d = tmp_dir("parents");
+        let dir = flag_dir(&d, "k");
+        assert_eq!(
+            parents_of_missing(&dir),
+            [
+                d.join("recovery").join("inflight"),
+                d.join("recovery"),
+                d.clone()
+            ]
+        );
+        create_flag_dir(&d, "k").unwrap();
+        assert_eq!(parents_of_missing(&dir), Vec::<PathBuf>::new());
+        let _ = fs::remove_dir_all(d);
     }
 
     // STR-D5: TOML の読み書きを toml_lite にまとめても、フラグの形式はバイト単位で変わらず、同じに読める
@@ -635,7 +718,7 @@ mod tests {
             backup_complete: false,
         };
         let state = d.join("state");
-        let flag = write_flag(&state, &key, &body).unwrap();
+        let flag = write_flag(&state, &key, &body).unwrap().path;
         assert!(flag.starts_with(state.join("recovery").join("inflight")));
         let recs = read_flags(&state, &target);
         assert_eq!(recs.len(), 1);
@@ -648,7 +731,7 @@ mod tests {
         assert!(r.started_at.is_some(), "プロセスの起動時刻を書く");
         assert_eq!(r.flag.as_path(), flag);
         // 同じプロセスの 2 つ目は別のフラグ (上書きしない)
-        let flag2 = write_flag(&state, &key, &body).unwrap();
+        let flag2 = write_flag(&state, &key, &body).unwrap().path;
         assert_ne!(flag, flag2);
         assert_eq!(read_flags(&state, &target).len(), 2);
         let _ = fs::remove_dir_all(d);

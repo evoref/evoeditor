@@ -1168,8 +1168,11 @@ impl FileSystem for MemFs {
             {
                 s.files.insert(backup.clone(), entry);
             }
-            // 置換に失敗し、元のファイルが無傷と確かめられない: 失われた場合を模す
-            if e.detail == Some(FsErrorDetail::TargetUncertain) {
+            // 置換に失敗し、元のファイルが無傷と確かめられない (空のファイルだけが残った場合を含む): 内容が失われた場合を模す
+            if matches!(
+                e.detail,
+                Some(FsErrorDetail::TargetUncertain | FsErrorDetail::EmptyFileLeft { .. })
+            ) {
                 s.files.remove(path);
             }
             return Err(e);

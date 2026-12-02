@@ -8,7 +8,8 @@
 //! - `point`: 単体試験 (`cfg(test)`) が `on_point` で積んだ動作を、呼び出し点で 1 回だけ走らせる (同じプロセスの中で、
 //!   判定と開く間に差し替えを起こす。07 §12.1 の OWN-6)。呼び出し点は `read_checked_before_open` (ディレクトリを判定した後、
 //!   ファイルを開く前)・`after_replace` (原子的保存の置換 (新規ファイルの移動を含む) の後、事後の確かめの前。05 §4.1 手順 7)・
-//!   `after_in_place_write` (直接上書きの書込と後片付けの後、事後の確かめの前)。
+//!   `after_in_place_write` (直接上書きの書込と後片付けの後、事後の確かめの前)・`after_excl_create` (新規ファイルの第 3 の退路で
+//!   空の T を作った後、調べ直す前)・`replace_empty_failed` (その置き換えに失敗するたび、再試行・空の T の片付けの前)。
 
 /// 呼び出し点 `name` を通った。単体試験がこのスレッドで `on_point` に積んだ動作があれば、ここで 1 回だけ走らせる。
 #[inline]
@@ -39,12 +40,6 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn on_point(name: &str, f: impl FnOnce() + 'static) {
     ACTIONS.with(|v| v.borrow_mut().push((name.to_owned(), Box::new(f))));
-}
-
-/// このスレッドで `on_point` に積んだ `name` の動作を、走らせずに捨てる (呼び出し点に届かずに終わった試験の後片付け)。
-#[cfg(test)]
-pub(crate) fn forget_point(name: &str) {
-    ACTIONS.with(|v| v.borrow_mut().retain(|(p, _)| p != name));
 }
 
 /// 切断点 `name` に到達した。環境変数が `name` (または `name=<値>`) なら、ここでプロセスを終了する。
@@ -85,7 +80,10 @@ pub(crate) fn value(name: &str) -> Option<u64> {
 ///
 /// Unix の保存 (`unix_fs.rs`) だけが使う。呼び出し点 (名前は OS に依らない):
 /// `replace` (既存の T の置換の rename)・`rename_noreplace` (新規ファイルの上書きしない移動。Linux は `renameat2`)・
-/// `link` / `unlink_after_link` (その退路)・`fsync` (一時ファイル)・`fsync_dir` (ディレクトリ)・`fchown` (root の所有者の複製。本文を書く前)・`fchown_group` (グループの複製)・
+/// `link` / `unlink_after_link` (その退路)・`excl_create` / `replace_empty` / `unlink_empty` (第 3 の退路の空の T の作成・
+/// 置き換えの rename・片付け)・`fsync` (一時ファイル)・`fsync_dir` (ディレクトリ)・
+/// `fsync_flag_dir` (保存中フラグの置き場所)・`fsync_dir_tmp` (第 3 の退路の前の、一時ファイルのフォルダ)・`stat_empty` (第 3 の退路で
+/// 空の T を調べ直す)・`fchown` (root の所有者の複製。本文を書く前)・`fchown_group` (グループの複製)・
 /// `unlink_tmp` (中断の後片付けの一時ファイルの削除)。
 /// 注意: 差し替えるのはその点の 1 回の呼び出しだけで、中断の後片付け (`abort` の一時ファイルの削除) は本物のまま走る
 /// (`unlink_after_link` を失敗させても、後片付けの削除は成功する。本物の失敗では後片付けも失敗し得る)。

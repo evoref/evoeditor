@@ -27,11 +27,13 @@ use eve_core::{
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+#[cfg(windows)]
+use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
 use crate::inflight::{FlagGuard, create_dir_all_private};
 use crate::rescue::timestamp_basic;
 #[cfg(windows)]
-use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, SHARING_RETRY_MS};
+use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use crate::save_check::{self, IdAcrossReplace, Written};
 use crate::sys::{delete, map_io_error, matches, resolve_target, same_file_state};
 
@@ -245,6 +247,9 @@ pub(crate) fn write_in_place(
                 FsErrorDetail::InflightFlag,
             ));
         }
+        warnings.push(SaveWarning::InflightFlagNotWritten);
+    } else if flag.as_ref().is_some_and(|f| !f.durable) {
+        // フラグは書けたが、置き場所のディレクトリの fsync に失敗した (電源断の後に残らないことがある)
         warnings.push(SaveWarning::InflightFlagNotWritten);
     }
     // バックアップを作るには状態ディレクトリが要る (無ければ BackupFailed)

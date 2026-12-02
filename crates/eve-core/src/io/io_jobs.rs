@@ -285,7 +285,7 @@ fn open_inner(
             send_identity(None, false, canonical, Vec::new());
             return JobResult::NewFile {
                 parent_missing,
-                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, false),
+                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, None),
             };
         }
         Err(e) => return fail(JobError::Fs(e)),
@@ -607,7 +607,7 @@ fn open_inner(
             redetected,
             guess_unsupported,
         },
-        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, true),
+        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, Some(read_total)),
     }
 }
 

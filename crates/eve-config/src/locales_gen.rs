@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1140 件)。
+/// `locales/en.toml` の文言 (1147 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -578,6 +578,8 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.open.failed.text"), B("Could not open {path}: {reason}")),
     (B("msg.open.interrupted_new.hint"), B("It was opened as a new file. Type the content again and save. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕")),
     (B("msg.open.interrupted_new.text"), B("The previous save (creation) of {path} did not finish. The file was not created")),
+    (B("msg.open.interrupted_new_empty.hint"), B("The content to be saved probably remains in the temporary file {tmp} (it may be cut off at the end). Check it, then save to {path} again")),
+    (B("msg.open.interrupted_new_empty.text"), B("The previous save (creation) of {path} did not finish. Only an empty file remains")),
     (B("msg.open.interrupted_save.hint"), B("The original content may remain in {backup}. Check it before reopening. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕")),
     (B("msg.open.interrupted_save.text"), B("The previous save of {path} was interrupted")),
     (B("msg.open.interrupted_save_incomplete.hint"), B("The file {path} was probably interrupted before it was rewritten. Check its content, and check the backup before deleting it")),
@@ -624,6 +626,10 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.save.dangling_link.text"), B("{path} is a link, and its target {target} does not exist. It was not saved")),
     (B("msg.save.disk_full.hint"), B("Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})")),
     (B("msg.save.disk_full.text"), B("Could not save {path} because there is not enough free disk space. The file was not changed")),
+    (B("msg.save.empty_file_left.hint"), B("Delete the remaining file only if it is empty. If it is not empty, another program wrote its content. Saving to the same location again asks before overwriting")),
+    (B("msg.save.empty_file_left.text"), B("Could not save {path}. Your edits are not lost. Save to another location, or save again later. An unfinished, empty file may remain at the destination (do not delete it if it is not empty)")),
+    (B("msg.save.empty_file_left_in_use.hint"), B("That program may still write to the remaining file. Delete it only if it is empty. Saving to the same location again asks before overwriting")),
+    (B("msg.save.empty_file_left_in_use.text"), B("Could not save {path} because another program is using it. Your edits are not lost. Save to another location, or close that program and save again. An unfinished, empty file remains at the destination (do not delete it if it is not empty)")),
     (B("msg.save.encoding_unsupported_iso2022.hint"), B("Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})")),
     (B("msg.save.encoding_unsupported_iso2022.text"), B("This document cannot be saved as ISO-2022-JP because it contains invalid bytes. Nothing was written")),
     (B("msg.save.failed.hint"), B("Save under another name ({key:file.save_as}), or check the permissions")),
@@ -864,6 +870,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.confirm.leftover_stale.title"), B("A backup name was left after saving")),
     (B("ui.confirm.leftover_tmp.delete"), B("[D] Delete the temporary file")),
     (B("ui.confirm.leftover_tmp.message"), B("The in-progress content of {path} is left in {tmp}. It may be cut off at the end")),
+    (B("ui.confirm.leftover_tmp.only_copy"), B("{path} is empty. The temporary file may be the only copy. Do not delete it until you have checked it")),
     (B("ui.confirm.leftover_tmp.open"), B("[O] Open in another buffer to check")),
     (B("ui.confirm.leftover_tmp.title"), B("A temporary file of an interrupted save is left")),
     (B("ui.confirm.nav_hint"), B("Tab / ←→ to select, Enter to confirm")),
@@ -1153,7 +1160,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1140 件)。
+/// `locales/ja.toml` の文言 (1147 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1723,6 +1730,8 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.open.failed.text"), B("{path} を開けませんでした: {reason}")),
     (B("msg.open.interrupted_new.hint"), B("新しいファイルとして開きました。内容を入力し直して保存してください。〔書きかけの一時ファイル {tmp} が残っています。不要なら削除してください。〕")),
     (B("msg.open.interrupted_new.text"), B("{path} の前回の保存 (新規作成) は完了していません。ファイルは作成されていません")),
+    (B("msg.open.interrupted_new_empty.hint"), B("保存しようとした内容は一時ファイル {tmp} に残っている見込みです (末尾が切れている可能性があります)。確かめてから {path} に保存し直してください")),
+    (B("msg.open.interrupted_new_empty.text"), B("{path} の前回の保存 (新規作成) は完了していません。空のファイルだけが残っています")),
     (B("msg.open.interrupted_save.hint"), B("元の内容が {backup} に残っている可能性があります。確かめてから開き直してください。〔書きかけの一時ファイル {tmp} が残っています。不要なら削除してください。〕")),
     (B("msg.open.interrupted_save.text"), B("{path} の前回の保存が中断されていました")),
     (B("msg.open.interrupted_save_incomplete.hint"), B("ファイル {path} は書き換わる前に中断した見込みです。内容を確かめ、バックアップは確かめてから削除してください")),
@@ -1769,6 +1778,10 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.save.dangling_link.text"), B("{path} はリンクで、リンク先 {target} がありません。保存していません")),
     (B("msg.save.disk_full.hint"), B("空きを作って {key:file.save} で再試行するか、別の場所へ保存 ({key:file.save_as}) してください")),
     (B("msg.save.disk_full.text"), B("ディスクの空きが足りないため {path} を保存できませんでした。ファイルは変更していません")),
+    (B("msg.save.empty_file_left.hint"), B("残ったファイルは、空のときだけ削除してください。空でなければ、ほかのプログラムが書いた内容です。同じ場所に保存し直すと、上書きの確認が出ます")),
+    (B("msg.save.empty_file_left.text"), B("{path} を保存できませんでした。編集した内容は失われていません。別の場所に保存するか、時間をおいて保存し直してください。保存先に作りかけの空のファイルが残っていることがあります (空でなければ消さないでください)")),
+    (B("msg.save.empty_file_left_in_use.hint"), B("残ったファイルには、そのプログラムがこれから書くことがあります。空のときだけ削除してください。同じ場所に保存し直すと、上書きの確認が出ます")),
+    (B("msg.save.empty_file_left_in_use.text"), B("ほかのプログラムが使用中のため、{path} を保存できませんでした。編集した内容は失われていません。別の場所に保存するか、そのプログラムを閉じてから保存し直してください。保存先に作りかけの空のファイルが残っています (空でなければ消さないでください)")),
     (B("msg.save.encoding_unsupported_iso2022.hint"), B("文字コードを指定して開き直す ({key:file.reopen_with_encoding}) で別の文字コード (UTF-8 等) として開き直してください")),
     (B("msg.save.encoding_unsupported_iso2022.text"), B("不正なバイトを含むため、この文書は ISO-2022-JP では保存できません。何も書き込んでいません")),
     (B("msg.save.failed.hint"), B("別名で保存 ({key:file.save_as}) するか、権限を確認してください")),
@@ -2009,6 +2022,7 @@ pub(crate) static JA: &[Entry] = &[
     (B("ui.confirm.leftover_stale.title"), B("保存の後に退避名が残っています")),
     (B("ui.confirm.leftover_tmp.delete"), B("[D] 一時ファイルを削除")),
     (B("ui.confirm.leftover_tmp.message"), B("{path} の保存の途中の内容が {tmp} に残っています。末尾が切れている可能性があります")),
+    (B("ui.confirm.leftover_tmp.only_copy"), B("{path} は空です。一時ファイルが唯一の写しのことがあります。確かめるまで削除しないでください")),
     (B("ui.confirm.leftover_tmp.open"), B("[O] 別バッファで開いて確認")),
     (B("ui.confirm.leftover_tmp.title"), B("保存の途中の一時ファイルが残っています")),
     (B("ui.confirm.nav_hint"), B("Tab / ←→ で選択、Enter で決定")),

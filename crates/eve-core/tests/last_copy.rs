@@ -186,14 +186,34 @@ fn failures() -> Vec<Failure> {
         ),
     ];
     // 置換に失敗し、元のファイルが無傷と確かめられない (Unix の rename)
-    for kind in [FsErrorKind::Other, FsErrorKind::PermissionDenied] {
+    // と、新規ファイルの第 3 の退路の失敗 (空のファイルが残った・他のプログラムが開いている見込み)
+    let uncertain = FsErrorDetail::TargetUncertain;
+    for (kind, detail) in [
+        (FsErrorKind::Other, uncertain.clone()),
+        (FsErrorKind::PermissionDenied, uncertain.clone()),
+        (FsErrorKind::Busy, uncertain),
+        (
+            FsErrorKind::Other,
+            FsErrorDetail::EmptyFileLeft { in_use: false },
+        ),
+        (
+            FsErrorKind::Other,
+            FsErrorDetail::EmptyFileLeft { in_use: true },
+        ),
+    ] {
         v.push(Failure {
             op: FsOp::WriteAtomic,
             kind,
-            detail: Some(FsErrorDetail::TargetUncertain),
+            detail: Some(detail),
             suspect: true,
         });
     }
+    v.push(Failure {
+        op: FsOp::WriteAtomic,
+        kind: FsErrorKind::Other,
+        detail: Some(FsErrorDetail::NewFileUnsupported),
+        suspect: false,
+    });
     for kind in [
         FsErrorKind::SourceFailed,
         FsErrorKind::DiskFull,

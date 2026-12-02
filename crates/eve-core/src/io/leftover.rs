@@ -51,6 +51,8 @@ pub struct Leftover {
     pub flags: Vec<FsPath>,
     /// 記録した保存の開始時刻 (新しい順に出すため)。
     pub recorded_at: Option<FileTime>,
+    /// T は在るが長さが 0 で、一時ファイルには中身がある (一時ファイルが唯一の写しのことがある。05 §4.6、Issue #635)。
+    pub target_empty: bool,
 }
 
 fn exists(fs: &dyn FileSystem, p: &FsPath) -> bool {
@@ -92,9 +94,9 @@ pub(crate) fn scan(fs: &dyn FileSystem) -> Vec<Leftover> {
             continue;
         };
         // T の有無。調べられない (ネットワークの不通など) ときは、状態が分からないので提案しない
-        let t_exists = match fs.metadata(&target) {
-            Ok(_) => true,
-            Err(e) if e.kind == FsErrorKind::NotFound => false,
+        let (t_exists, t_len) = match fs.metadata(&target) {
+            Ok(m) => (true, m.len),
+            Err(e) if e.kind == FsErrorKind::NotFound => (false, 0),
             Err(_) => continue,
         };
         // T のハードリンクとして残った新規ファイルの一時ファイル (退路で link の後に消せなかった) は、確認なしで消す
@@ -133,7 +135,13 @@ pub(crate) fn scan(fs: &dyn FileSystem) -> Vec<Leftover> {
             flags,
             recorded_at,
         } = t;
+        let target_empty = t_exists
+            && t_len == 0
+            && tmp
+                .as_ref()
+                .is_some_and(|p| fs.metadata(p).is_ok_and(|m| m.len > 0));
         let mk = |kind, bak, tmp| Leftover {
+            target_empty,
             kind,
             target: target.clone(),
             bak,

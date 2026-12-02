@@ -14,6 +14,7 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use eve_core::{
     AttrKind, ChunkError, Expect, FileId, FileKind, FileMeta, FileStamp, FileSystem, FileTime,
@@ -83,6 +84,7 @@ pub fn map_io_error(e: io::Error, path: &FsPath) -> FsError {
     }
 }
 
+use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
 use crate::inflight::FlagGuard;
 use crate::save_check::{self, Written};
@@ -242,9 +244,11 @@ fn rename_no_replace(from: &Path, to: &Path) -> io::Result<Option<io::Error>> {
         // ENOTSUP / EOPNOTSUPP を返す FS もある (docs/review/v0.3-findings.md の REF-07)
         Some(c) if [libc::ENOSYS, libc::EINVAL, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c) => {
             if let Err(e) = hooked("link", || fs::hard_link(from, to)) {
-                // ハードリンクも持たない FS (WSL の DrvFs (後ろが FAT / exFAT)・ハードリンクの無い FUSE など)。EPERM は
-                // VFS が「FS に link が無い」ときに返す値で、作ったばかりの自分の一時ファイルでは権限の不足から来ない。
-                // 権限の不足 (`PermissionDenied`) に写すと文書に書けない印が付くので、別の印で返す (05 §4.1、Issue #635)
+                // ハードリンクも持たない FS (WSL の DrvFs (後ろが FAT / exFAT)・ハードリンクの無い FUSE など)。EPERM は主に
+                // VFS が「FS に link が無い」ときに返す値で、所有者を固定・写像して見せる FS の `protected_hardlinks` や seccomp も
+                // 返し得る。どの場合も、同じフォルダに一時ファイルを作れた直後なので、フォルダに書く権限の不足ではない。
+                // `PermissionDenied` に写すと文書に書けない印が付くので、別の印で返す (新規ファイルの保存は第 3 の退路に進む。
+                // 05 §4.1、Issue #635)
                 if e.raw_os_error().is_some_and(|c| {
                     [libc::EPERM, libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS].contains(&c)
                 }) {
@@ -262,7 +266,7 @@ fn rename_no_replace(from: &Path, to: &Path) -> io::Result<Option<io::Error>> {
 }
 
 /// 新規ファイルを上書きしない移動で作れない FS の印 (`rename_no_replace` の失敗。中身は `link` の元のエラー)。
-/// 呼び側は `Other` (detail = `NewFileUnsupported`) に写す (05 §4.1 の「新規ファイル」、Issue #635)。
+/// 新規ファイルの保存は第 3 の退路 (`UnixFs::place_over_empty`) に進む (05 §4.1 の「新規ファイル」、Issue #635)。
 #[derive(Debug)]
 struct NewFileUnsupported(io::Error);
 
@@ -279,6 +283,131 @@ impl std::fmt::Display for NewFileUnsupported {
 impl std::error::Error for NewFileUnsupported {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(&self.0)
+    }
+}
+
+/// `rename_no_replace` の失敗が、上書きしない移動もハードリンクも持たない FS によるものか。
+fn neither_move_nor_link(e: &io::Error) -> bool {
+    e.get_ref().is_some_and(|i| i.is::<NewFileUnsupported>())
+}
+
+/// 第 3 の退路で作った空の T の識別。片付けてよいかを、この値がすべて同じ (と長さ 0) で確かめる。更新時刻も比べるのは、
+/// ext4 などが消したファイルの inode をすぐ使い回すため (05 §4.1 の「空の T の上への置き換え」の 4)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct EmptyId {
+    dev: u64,
+    ino: u64,
+    mtime: (i64, i64),
+}
+
+impl EmptyId {
+    fn of(m: &fs::Metadata) -> EmptyId {
+        EmptyId {
+            dev: m.dev(),
+            ino: m.ino(),
+            mtime: (m.mtime(), m.mtime_nsec()),
+        }
+    }
+}
+
+/// 第 3 の退路で、パスで調べた T の今の状態 (シンボリックリンクを辿らない)。
+#[derive(Debug)]
+enum EmptyNow {
+    /// 長さ 0 の通常のファイル。
+    Empty(EmptyId),
+    /// 他者が書いた (長さが 0 でない・通常のファイルでない)。
+    Written,
+    /// 無い。
+    Gone,
+    /// 調べられない。空かどうかも分からないので、置き換えも削除もしない。
+    Unknown(io::Error),
+}
+
+fn look_at_empty(t: &Path) -> EmptyNow {
+    match hooked("stat_empty", || fs::symlink_metadata(t)) {
+        Ok(m) if m.is_file() && m.len() == 0 => EmptyNow::Empty(EmptyId::of(&m)),
+        Ok(_) => EmptyNow::Written,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => EmptyNow::Gone,
+        Err(e) => EmptyNow::Unknown(e),
+    }
+}
+
+/// 置き換えに失敗した後の、空の T の片付けの結果。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EmptyCleanup {
+    /// 消した、または既に無い。何も残っていない。
+    Gone,
+    /// 自分の作ったものと確かめられない・消せない・調べられないので残した。
+    Left,
+    /// 他者が書いた (長さが 0 でない・通常のファイルでない)。触れていない。
+    Written,
+}
+
+/// 空の T を、自分の作ったもの (`mine`) と確かめられるときだけ消す。確かめてから消すまでに他者が書くと、その内容を消す窓が
+/// 残る (Unix に「この識別のときだけ消す」操作は無い。05 §4.1 の「残る競合の窓」の w2)。他者が T を開いている見込みの失敗
+/// (`held_by_other`) では呼ばない。
+// spec: 05 §4.1 の「空の T の上への置き換え」の 4
+fn discard_empty(t: &Path, mine: Option<EmptyId>) -> EmptyCleanup {
+    match look_at_empty(t) {
+        EmptyNow::Gone => return EmptyCleanup::Gone,
+        EmptyNow::Written => return EmptyCleanup::Written,
+        EmptyNow::Unknown(_) => return EmptyCleanup::Left,
+        EmptyNow::Empty(now) if mine != Some(now) => return EmptyCleanup::Left,
+        EmptyNow::Empty(_) => {}
+    }
+    match hooked("unlink_empty", || fs::remove_file(t)) {
+        Ok(()) => EmptyCleanup::Gone,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => EmptyCleanup::Gone,
+        Err(_) => EmptyCleanup::Left,
+    }
+}
+
+/// 第 3 の退路の置き換えの失敗が、他のプログラムが T を開いているためのものと見込めるか。同じフォルダに 2 つのファイルを
+/// 作れた直後なので、EACCES はフォルダに書く権限の不足ではない (`DrvFs` の共有違反)。
+// spec: 05 §4.1 の「空の T の上への置き換え」の 3
+fn held_by_other(e: &io::Error) -> bool {
+    e.raw_os_error()
+        .is_some_and(|c| [libc::EACCES, libc::EBUSY, libc::ETXTBSY].contains(&c))
+}
+
+/// 第 3 の退路の失敗 (何も残っていない) の写像。空の T の作成と、その上への rename に使う。`PermissionDenied` に写すと文書に
+/// 書けない印が付くので、EACCES は `Busy`、EPERM などの「FS が受け付けない」値は `NewFileUnsupported` にする。フォルダが在るのに
+/// ENOENT なら、削除の共有を許して開かれた T が削除待ちの見込みなので `Busy` (後ろが exFAT の `DrvFs` で実測)。
+// spec: 05 §4.1 の「空の T の上への置き換え」の 1・4、05 §2.1
+fn over_empty_error(e: io::Error, path: &FsPath) -> FsError {
+    // 他のプログラムが T を開いている・削除待ちの見込み: T が保存を始めたときの状態 (無い) と同じと確かめられない
+    let busy = (FsErrorKind::Busy, Some(FsErrorDetail::TargetUncertain));
+    let (kind, detail) = match e.raw_os_error() {
+        Some(libc::EACCES) => busy,
+        Some(libc::ENOENT) if path.parent().is_some_and(|d| d.as_path().is_dir()) => busy,
+        Some(c)
+            if [
+                libc::EPERM,
+                libc::EINVAL,
+                libc::ENOTSUP,
+                libc::EOPNOTSUPP,
+                libc::ENOSYS,
+                libc::EXDEV,
+            ]
+            .contains(&c) =>
+        {
+            (FsErrorKind::Other, Some(FsErrorDetail::NewFileUnsupported))
+        }
+        _ => return map_io_error(e, path),
+    };
+    FsError {
+        kind,
+        detail,
+        source: Some(e),
+    }
+}
+
+/// 空の T が残った (または残ったかもしれない) 失敗。
+fn empty_left(e: io::Error, in_use: bool) -> FsError {
+    FsError {
+        kind: FsErrorKind::Other,
+        detail: Some(FsErrorDetail::EmptyFileLeft { in_use }),
+        source: Some(e),
     }
 }
 
@@ -312,13 +441,96 @@ fn hooked<T>(point: &str, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
 }
 
 /// 一時ファイルの fsync の失敗のうち、FS が受け付けないだけのもの (警告で続ける。05 §4.1 手順 3、SAF-46)。
-fn fsync_unsupported(e: &io::Error) -> bool {
+pub(crate) fn fsync_unsupported(e: &io::Error) -> bool {
     e.raw_os_error()
         .is_some_and(|c| [libc::EINVAL, libc::ENOTSUP, libc::EOPNOTSUPP, libc::ENOSYS].contains(&c))
 }
 
 fn fsync_dir(dir: &Path) -> bool {
     hooked("fsync_dir", || File::open(dir).and_then(|d| fsync(&d))).is_ok()
+}
+
+impl UnixFs {
+    /// 新規ファイルの第 3 の退路: 空の T を `O_EXCL` で作り、その上に `tmp` を rename する (上書きしない移動もハードリンクも
+    /// 持たない FS だけ。WSL の `DrvFs` (後ろが FAT / exFAT)・macOS の exFAT など)。`tmp` は fsync 済みで、片付けは呼び側。
+    /// `mode` は `tmp` を作った mode と同じもの。
+    // spec: 05 §4.1 の「空の T の上への置き換え」(Issue #635)
+    fn place_over_empty(&self, tmp: &Path, target: &FsPath, mode: u32) -> Result<(), FsError> {
+        let t = target.as_path();
+        let created_by_other = || {
+            FsError::conflict(
+                self.metadata(target)
+                    .ok()
+                    .map(|m| FileStamp::from_meta(&m, None)),
+            )
+        };
+        // 1. 空の T を作り、識別を控えて閉じる (開いたままだと、POSIX の改名を持たない FS では下の rename が共有違反になり得る)
+        let made = hooked("excl_create", || {
+            OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(mode)
+                .custom_flags(libc::O_CLOEXEC)
+                .open(t)
+        });
+        let created = match made {
+            Ok(f) => f.metadata().ok().map(|m| (m.dev(), m.ino())),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => return Err(created_by_other()),
+            Err(e) => return Err(over_empty_error(e, target)),
+        };
+        hooks::hit("kill_after_excl_create");
+        hooks::point("after_excl_create");
+        // 2. 調べ直す。他者が書いた・消したなら触れない。調べられなければ、空かどうかが分からないので置き換えない。識別が同じなら
+        // 更新時刻も控え、片付けで確かめられるようにする (inode が安定しない FS では控えられないが、保存は続ける)
+        let mine = match look_at_empty(t) {
+            EmptyNow::Empty(id) => Some(id).filter(|id| created == Some((id.dev, id.ino))),
+            EmptyNow::Written | EmptyNow::Gone => return Err(created_by_other()),
+            EmptyNow::Unknown(e) => return Err(empty_left(e, false)),
+        };
+        // 3. 置き換える。他者が T を開いている見込みの失敗は、共有違反の間隔で再試行する。待つ間に他者が書く・作り直すことが
+        // あるので、毎回調べ直してから置き換える
+        let mut waits = SHARING_RETRY_MS.iter();
+        let mut held = false;
+        let e = loop {
+            let Err(e) = hooked("replace_empty", || fs::rename(tmp, t)) else {
+                return Ok(());
+            };
+            hooks::point("replace_empty_failed");
+            if !held_by_other(&e) {
+                break e;
+            }
+            held = true;
+            let wait = waits.next();
+            if let Some(ms) = wait {
+                retry_pause(*ms);
+            }
+            match look_at_empty(t) {
+                EmptyNow::Empty(now)
+                    if mine.is_none_or(|m| (m.dev, m.ino) == (now.dev, now.ino)) => {}
+                EmptyNow::Gone if wait.is_none() => return Err(over_empty_error(e, target)),
+                EmptyNow::Empty(_) | EmptyNow::Written | EmptyNow::Gone => {
+                    return Err(created_by_other());
+                }
+                EmptyNow::Unknown(_) => return Err(empty_left(e, true)),
+            }
+            // 尽きた: 開いている相手がこれから書くかもしれないので、空の T を消さずに残す (削除の共有を許して開かれていると、
+            // 消せてしまい、その後に書いた内容が失われる)
+            if wait.is_none() {
+                return Err(empty_left(e, true));
+            }
+        };
+        // 4. ほかの失敗: 自分の空の T と確かめられるときだけ消す (途中で一度でも他者が開いている見込みなら消さない)
+        Err(match discard_empty(t, mine.filter(|_| !held)) {
+            EmptyCleanup::Gone => over_empty_error(e, target),
+            EmptyCleanup::Left => empty_left(e, held),
+            EmptyCleanup::Written => created_by_other(),
+        })
+    }
+}
+
+/// 再試行の間隔だけ待つ (単体試験では待たない)。
+fn retry_pause(ms: u64) {
+    std::thread::sleep(Duration::from_millis(if cfg!(test) { 1 } else { ms }));
 }
 
 impl FileSystem for UnixFs {
@@ -696,6 +908,23 @@ impl FileSystem for UnixFs {
                     });
                     leftover_tmp = Some(e);
                 }
+                // 上書きしない移動もハードリンクも持たない FS: 空の T の上に置き換える (05 §4.1、Issue #635)
+                Err(e) if neither_move_nor_link(&e) => {
+                    // 空の T だけが先にディスクに届いて一時ファイルの名前が失われないように、フォルダを先に fsync する (失敗は警告)
+                    if opts.fsync != FsyncLevel::None
+                        && hooked("fsync_dir_tmp", || {
+                            File::open(&parent).and_then(|d| fsync(&d))
+                        })
+                        .is_err()
+                        && !warnings.contains(&SaveWarning::FsyncFailed)
+                    {
+                        warnings.push(SaveWarning::FsyncFailed);
+                    }
+                    if let Err(e) = self.place_over_empty(&tmp, &target_path, mode) {
+                        abort(None, &mut flag);
+                        return Err(e);
+                    }
+                }
                 Err(e) => {
                     drop(replacing);
                     abort(None, &mut flag);
@@ -706,14 +935,6 @@ impl FileSystem for UnixFs {
                             .map(|m| FileStamp::from_meta(&m, None));
                         return Err(conflict(cur));
                     }
-                    // 新規ファイルを作れない FS: 権限の不足ではない (05 §4.1、Issue #635)
-                    if e.get_ref().is_some_and(|i| i.is::<NewFileUnsupported>()) {
-                        return Err(FsError {
-                            kind: FsErrorKind::Other,
-                            detail: Some(FsErrorDetail::NewFileUnsupported),
-                            source: Some(e),
-                        });
-                    }
                     return Err(map_io_error(e, path));
                 }
             }
@@ -721,7 +942,10 @@ impl FileSystem for UnixFs {
         };
         hooks::hit("kill_after_rename");
         // 6. ディレクトリの fsync (失敗は警告)
-        if opts.fsync != FsyncLevel::None && !fsync_dir(&parent) {
+        if opts.fsync != FsyncLevel::None
+            && !fsync_dir(&parent)
+            && !warnings.contains(&SaveWarning::FsyncFailed)
+        {
             warnings.push(SaveWarning::FsyncFailed);
         }
         drop(replacing);
@@ -1191,35 +1415,422 @@ true
         assert!(leftovers(&t).is_empty(), "{:?}", leftovers(&t));
     }
 
-    // 退路の link がほかの理由で失敗したら、何も作らずにエラー (T は作られず、一時ファイルも残さない)。
-    // エラーの種類は確かめない (EPERM が PermissionDenied に写るのは誤解を招く、SAF-39。REF-07 の扱いと合わせて v0.4 以降に決める)
+    /// 第 3 の退路 (空の T の上への置き換え) に入れる差し替え: 上書きしない移動も `link` も持たない FS の errno。
+    fn no_move_no_link(noreplace: i32, link: i32) -> (hooks::Injected, hooks::Injected) {
+        (
+            hooks::inject_errno("rename_noreplace", noreplace),
+            hooks::inject_errno("link", link),
+        )
+    }
+
+    /// 状態ディレクトリに残る保存中フラグの数 (自分のプロセスの記録は `list_inflight` に出ないので数える)。
+    fn flag_count(t: &Tmp) -> usize {
+        let Ok(rd) = fs::read_dir(t.p("state").join("recovery").join("inflight")) else {
+            return 0;
+        };
+        rd.flatten()
+            .flat_map(|k| fs::read_dir(k.path()).into_iter().flatten().flatten())
+            .count()
+    }
+
+    // 05 §4.1 の「空の T の上への置き換え」(Issue #635): 上書きしない移動もハードリンクも持たない FS でも新規ファイルを作る。
+    // WSL の DrvFs (後ろが exFAT) は renameat2 が EINVAL・link が EPERM、macOS の exFAT は ENOSYS・ENOTSUP
     #[test]
-    fn 退路の_link_も失敗したら何も作らない() {
-        // ハードリンクを持たない FS の値 (EPERM / EOPNOTSUPP / ENOSYS) は、権限の不足ではなく「新規ファイルを作れない FS」
-        // として返す (05 §4.1 の「新規ファイル」、Issue #635。WSL の DrvFs (後ろが exFAT) は renameat2 が EINVAL、link が EPERM)
+    fn 上書きしない移動もハードリンクも無ければ空のファイルの上に置き換えて作る() {
         for (noreplace, link) in [
             (libc::ENOSYS, libc::EPERM),
             (libc::EINVAL, libc::EPERM),
             (libc::EINVAL, libc::EOPNOTSUPP),
             (libc::EOPNOTSUPP, libc::ENOSYS),
+            (libc::ENOSYS, libc::ENOTSUP),
         ] {
-            let t = Tmp::new(&format!("nolink{noreplace}-{link}"));
+            let what = format!("{noreplace}/{link}");
+            let t = Tmp::new(&format!("excl{noreplace}-{link}"));
             let ufs = with_state(&t);
             let a = t.p("a.txt");
-            let _g1 = hooks::inject_errno("rename_noreplace", noreplace);
-            let _g2 = hooks::inject_errno("link", link);
-            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
-            assert_eq!(e.kind, FsErrorKind::Other, "{noreplace}/{link}");
-            assert_eq!(e.detail, Some(FsErrorDetail::NewFileUnsupported));
-            assert!(!a.exists(), "T を作らない");
-            assert!(
-                leftovers_outside_state(&t).is_empty(),
-                "{:?}",
-                leftovers(&t)
+            let _g = no_move_no_link(noreplace, link);
+            let r = save(&ufs, &a, b"one\n", Expect::Absent).expect(&what);
+            assert_eq!(r.method, SaveMethod::NewFile, "{what}");
+            assert_eq!(r.warnings, [], "{what}");
+            assert_eq!(fs::read(&a).unwrap(), b"one\n", "{what}");
+            assert_eq!(
+                r.new_stamp,
+                FileStamp::from_meta(&ufs.metadata(&FsPath::new(a.clone())).unwrap(), None)
             );
-            let actual = ufs.list_inflight().unwrap();
-            assert!(actual.is_empty(), "{actual:?}");
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new(), "{what}");
+            assert_eq!(flag_count(&t), 0, "{what}: フラグを消す");
+            // 続けて保存できる (new_stamp が照合に通る)
+            save(&ufs, &a, b"two\n", Expect::Stamp(r.new_stamp)).expect(&what);
         }
+    }
+
+    // 空のファイル (O_EXCL) の作成で、既に T が在れば Conflict で、T に触れない (照合 (手順 4b) の後に作られた場合)
+    #[test]
+    fn 第_3_の退路で_t_が先に作られていれば_conflict_で触れない() {
+        let t = Tmp::new("excl-exist");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        fs::write(&a, b"theirs").unwrap();
+        fs::write(t.p("tmp"), b"mine").unwrap();
+        let e = ufs
+            .place_over_empty(&t.p("tmp"), &FsPath::new(a.clone()), 0o666)
+            .unwrap_err();
+        assert!(
+            matches!(e.kind, FsErrorKind::Conflict { current: Some(_) }),
+            "{e:?}"
+        );
+        assert_eq!(fs::read(&a).unwrap(), b"theirs");
+    }
+
+    // ダングリングのシンボリックリンクの先には作らない (O_EXCL は辿らない)
+    #[test]
+    fn 第_3_の退路はシンボリックリンクを辿って作らない() {
+        let t = Tmp::new("excl-link");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        std::os::unix::fs::symlink(t.p("gone.txt"), &a).unwrap();
+        fs::write(t.p("tmp"), b"mine").unwrap();
+        let e = ufs
+            .place_over_empty(&t.p("tmp"), &FsPath::new(a.clone()), 0o666)
+            .unwrap_err();
+        assert!(matches!(e.kind, FsErrorKind::Conflict { .. }), "{e:?}");
+        assert!(!t.p("gone.txt").exists());
+        assert!(fs::symlink_metadata(&a).unwrap().file_type().is_symlink());
+    }
+
+    // 空の T を作れない失敗は写して、何も残さない。同じフォルダに一時ファイルを作れた直後なので、EACCES・EPERM を
+    // PermissionDenied (文書に書けない印が付く) にしない
+    #[test]
+    fn 第_3_の退路の空のファイルを作れなければ_失敗を写して何も残さない() {
+        for (errno, kind) in [
+            (libc::EACCES, FsErrorKind::Busy),
+            // 削除待ちの T (削除の共有を許して開かれたまま消された。後ろが exFAT の DrvFs で実測)
+            (libc::ENOENT, FsErrorKind::Busy),
+            (libc::EPERM, FsErrorKind::Other),
+            (libc::ENOSPC, FsErrorKind::DiskFull),
+            (libc::EROFS, FsErrorKind::ReadOnlyFs),
+        ] {
+            let t = Tmp::new(&format!("excl-create{errno}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+            let _c = hooks::inject_errno("excl_create", errno);
+            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert_eq!(e.kind, kind);
+            // 開いている・削除待ちの見込みなら、core は文書を変更ありにする (03 §9.7.1 の (a) の表)
+            assert_eq!(e.target_suspect(), kind == FsErrorKind::Busy, "{errno}");
+            assert!(!a.exists());
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+            assert_eq!(flag_count(&t), 0);
+        }
+    }
+
+    // 空の T を作った後に他者が書いたら、置き換えずに Conflict (他者の内容を残す)
+    #[test]
+    fn 第_3_の退路で空のファイルに他者が書いたら置き換えない() {
+        let t = Tmp::new("excl-written");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let b = a.clone();
+        hooks::on_point("after_excl_create", move || {
+            fs::write(&b, b"theirs").unwrap()
+        });
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert!(
+            matches!(e.kind, FsErrorKind::Conflict { current: Some(_) }),
+            "{e:?}"
+        );
+        assert_eq!(fs::read(&a).unwrap(), b"theirs");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_count(&t), 0);
+    }
+
+    // 置き換えに失敗したら、自分の空の T を消して何も残さない (他者が開いている見込みの EACCES・EBUSY・ETXTBSY を除く)。FS が
+    // 受け付けない値は NewFileUnsupported。PermissionDenied にしない (文書に書けない印が付く)
+    #[test]
+    fn 第_3_の退路の置き換えに失敗したら空のファイルを片付ける() {
+        let unsupported = Some(FsErrorDetail::NewFileUnsupported);
+        for (errno, kind, detail) in [
+            (libc::EPERM, FsErrorKind::Other, unsupported.clone()),
+            (libc::EINVAL, FsErrorKind::Other, unsupported.clone()),
+            (libc::EOPNOTSUPP, FsErrorKind::Other, unsupported),
+            (
+                libc::ENOENT,
+                FsErrorKind::Busy,
+                Some(FsErrorDetail::TargetUncertain),
+            ),
+            (libc::ENOSPC, FsErrorKind::DiskFull, None),
+            (libc::EIO, FsErrorKind::Other, None),
+        ] {
+            let t = Tmp::new(&format!("excl-fail{errno}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+            let _r = hooks::inject_errno("replace_empty", errno);
+            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert_eq!((e.kind, e.detail), (kind, detail), "errno {errno}");
+            assert!(!a.exists(), "errno {errno}: 空の T を残さない");
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+            assert_eq!(flag_count(&t), 0);
+        }
+    }
+
+    // 置き換えに失敗し、空の T を消せなければ、残ったことを返す (利用者に知らせる)
+    #[test]
+    fn 第_3_の退路の空のファイルを消せなければ_残ったことを返す() {
+        let t = Tmp::new("excl-left");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let _r = hooks::inject_errno("replace_empty", libc::EIO);
+        let _u = hooks::inject_errno("unlink_empty", libc::EACCES);
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert!(e.target_suspect(), "T は空: 文書を変更ありにする");
+        assert_eq!((e.kind, e.detail), (FsErrorKind::Other, left(false)));
+        assert_eq!(fs::read(&a).unwrap(), b"");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_count(&t), 0);
+    }
+
+    /// 置き換えに失敗した後・片付けの前に `f` を走らせ、失敗と、その後の T の内容を返す。
+    fn fail_then(tag: &str, f: impl FnOnce(&Path) + 'static) -> (FsError, Option<Vec<u8>>) {
+        let t = Tmp::new(tag);
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let _r = hooks::inject_errno("replace_empty", libc::EIO);
+        let b = a.clone();
+        hooks::on_point("replace_empty_failed", move || f(&b));
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        (e, fs::read(&a).ok())
+    }
+
+    // 片付けは、自分の作った空の T と確かめられるときだけ消す
+    #[test]
+    fn 第_3_の退路の片付けは自分の空のファイルだけを消す() {
+        // 他者が書いた: 触れずに Conflict
+        let (e, body) = fail_then("excl-c1", |a| fs::write(a, b"theirs").unwrap());
+        assert!(matches!(e.kind, FsErrorKind::Conflict { .. }), "{e:?}");
+        assert_eq!(body.as_deref(), Some(&b"theirs"[..]));
+        // 他者の空のファイルに替わった (識別が違う): 残して知らせる
+        let (e, body) = fail_then("excl-c2", |a| {
+            let o = a.with_extension("other");
+            fs::write(&o, b"").unwrap();
+            fs::rename(&o, a).unwrap();
+        });
+        assert_eq!(e.detail, left(false));
+        assert_eq!(body.as_deref(), Some(&b""[..]));
+        // 消して作り直された (inode は使い回され得る): 更新時刻の違いで残す
+        let (e, body) = fail_then("excl-c3", |a| {
+            fs::remove_file(a).unwrap();
+            fs::write(a, b"").unwrap();
+            let past = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+            OpenOptions::new()
+                .write(true)
+                .open(a)
+                .and_then(|f| f.set_modified(past))
+                .unwrap();
+        });
+        assert_eq!(e.detail, left(false));
+        assert_eq!(body.as_deref(), Some(&b""[..]));
+        // 既に無い: 何も残っていないので元の失敗
+        let (e, body) = fail_then("excl-c4", |a| fs::remove_file(a).unwrap());
+        assert_eq!((e.kind, e.detail, body), (FsErrorKind::Other, None, None));
+    }
+
+    fn left(in_use: bool) -> Option<FsErrorDetail> {
+        Some(FsErrorDetail::EmptyFileLeft { in_use })
+    }
+
+    /// 置き換えを `errno` で `n` 回失敗させる。
+    fn fail_replace(n: usize, errno: i32) -> Vec<hooks::Injected> {
+        (0..n)
+            .map(|_| hooks::inject_errno("replace_empty", errno))
+            .collect()
+    }
+
+    // 05 §4.1 の「空の T の上への置き換え」の 3: 他者が T を開いている見込みの失敗は再試行し、相手が閉じれば保存できる
+    #[test]
+    fn 第_3_の退路の置き換えは他者が開いている間だけ再試行する() {
+        for errno in [libc::EACCES, libc::EBUSY, libc::ETXTBSY] {
+            let t = Tmp::new(&format!("excl-retry{errno}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+            let _r = fail_replace(SHARING_RETRY_MS.len(), errno);
+            save(&ufs, &a, b"one\n", Expect::Absent).expect("再試行の最後の 1 回で成功する");
+            assert_eq!(fs::read(&a).unwrap(), b"one\n");
+            assert_eq!(flag_count(&t), 0);
+        }
+    }
+
+    // 尽きたら空の T を消さない (削除の共有を許して開いている相手がこれから書く内容を失わせない)。使用中と知らせる
+    #[test]
+    fn 第_3_の退路の再試行が尽きたら空のファイルを消さずに知らせる() {
+        for errno in [libc::EACCES, libc::EBUSY, libc::ETXTBSY] {
+            let t = Tmp::new(&format!("excl-held{errno}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+            let _r = fail_replace(SHARING_RETRY_MS.len() + 1, errno);
+            // 相手が開いたまま、後で書く
+            let holder = std::rc::Rc::new(std::cell::RefCell::new(None));
+            let (h, b) = (holder.clone(), a.clone());
+            hooks::on_point("after_excl_create", move || {
+                *h.borrow_mut() = OpenOptions::new().write(true).open(&b).ok();
+            });
+            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert!(e.target_suspect(), "T は空: 文書を変更ありにする");
+            assert_eq!((e.kind, e.detail), (FsErrorKind::Other, left(true)));
+            let mut f = holder.borrow_mut().take().expect("相手が開いた");
+            f.write_all(b"later").unwrap();
+            assert_eq!(fs::read(&a).unwrap(), b"later", "相手の内容が残る");
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+            assert_eq!(flag_count(&t), 0);
+        }
+    }
+
+    // 再試行の間に他者が書いた・作り直した・消したら、置き換えずに Conflict
+    #[test]
+    fn 第_3_の退路の再試行の間に他者が変えたら置き換えない() {
+        type Change = fn(&Path);
+        let cases: [(&str, Change, Option<&[u8]>); 3] = [
+            ("w", |a| fs::write(a, b"theirs").unwrap(), Some(b"theirs")),
+            ("g", |a| fs::remove_file(a).unwrap(), None),
+            (
+                "n",
+                |a| {
+                    let o = a.with_extension("other");
+                    fs::write(&o, b"").unwrap();
+                    fs::rename(&o, a).unwrap();
+                },
+                Some(b""),
+            ),
+        ];
+        for (tag, change, body) in cases {
+            let t = Tmp::new(&format!("excl-retry-{tag}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+            let _r = fail_replace(1, libc::EACCES);
+            let b = a.clone();
+            hooks::on_point("replace_empty_failed", move || change(&b));
+            let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+            assert!(
+                matches!(e.kind, FsErrorKind::Conflict { .. }),
+                "{tag}: {e:?}"
+            );
+            assert_eq!(fs::read(&a).ok().as_deref(), body, "{tag}");
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        }
+    }
+
+    // 再試行の途中でほかの失敗に変わっても、一度でも他者が開いている見込みなら消さない
+    #[test]
+    fn 第_3_の退路で他者が開いている見込みの後のほかの失敗でも消さない() {
+        let t = Tmp::new("excl-held-eio");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let _r1 = fail_replace(1, libc::EACCES);
+        let _r2 = fail_replace(1, libc::EIO);
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert_eq!(e.detail, left(true));
+        assert!(a.exists());
+    }
+
+    // 段 2 で T を調べられなければ、空かどうかが分からないので置き換えない。消されていたら Conflict
+    #[test]
+    fn 第_3_の退路で空のファイルを調べられなければ置き換えない() {
+        let t = Tmp::new("excl-stat");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let _s = hooks::inject_errno("stat_empty", libc::EIO);
+        let b = a.clone();
+        hooks::on_point("after_excl_create", move || {
+            fs::write(&b, b"theirs").unwrap()
+        });
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert_eq!((e.kind, e.detail), (FsErrorKind::Other, left(false)));
+        assert_eq!(fs::read(&a).unwrap(), b"theirs", "他者の内容を残す");
+
+        let t = Tmp::new("excl-stat-gone");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let b = a.clone();
+        hooks::on_point("after_excl_create", move || fs::remove_file(&b).unwrap());
+        let e = save(&ufs, &a, b"one\n", Expect::Absent).unwrap_err();
+        assert!(
+            matches!(e.kind, FsErrorKind::Conflict { current: None }),
+            "{e:?}"
+        );
+        assert!(!a.exists(), "他者が消した名前に作り直さない");
+    }
+
+    // 第 3 の退路の前に、一時ファイルのフォルダを fsync する。失敗は警告 (1 件にまとめる)
+    #[test]
+    fn 第_3_の退路の前のフォルダの_fsync_の失敗は警告にする() {
+        let t = Tmp::new("excl-fsync");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        let _f = hooks::inject_errno("fsync_dir_tmp", libc::EIO);
+        let _d = hooks::inject_errno("fsync_dir", libc::EIO);
+        let r = save(&ufs, &a, b"one\n", Expect::Absent).unwrap();
+        assert_eq!(r.warnings, [SaveWarning::FsyncFailed]);
+        assert_eq!(fs::read(&a).unwrap(), b"one\n");
+    }
+
+    // 05 §4.1 手順 0d: フラグの置き場所の fsync の失敗は警告 (保存は続ける)。FS が受け付けないだけなら知らせない
+    #[test]
+    fn フラグの置き場所の_fsync_の失敗は警告にして保存を続ける() {
+        for (errno, want) in [
+            (libc::EIO, vec![SaveWarning::InflightFlagNotWritten]),
+            (libc::EINVAL, vec![]),
+        ] {
+            let t = Tmp::new(&format!("flag-fsync{errno}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let _f = hooks::inject_errno("fsync_flag_dir", errno);
+            let r = save(&ufs, &a, b"one\n", Expect::Absent).unwrap();
+            assert_eq!(r.warnings, want, "errno {errno}");
+            assert_eq!(flag_count(&t), 0, "フラグは片付ける");
+        }
+    }
+
+    // 識別を控えられなかった (inode が安定しない FS) 空の T は、長さ 0 でも消さない
+    #[test]
+    fn 識別を確かめられない空のファイルは消さない() {
+        let t = Tmp::new("excl-noid");
+        let a = t.p("a.txt");
+        fs::write(&a, b"").unwrap();
+        assert_eq!(discard_empty(&a, None), EmptyCleanup::Left);
+        assert!(a.exists());
+        let mine = EmptyId::of(&fs::symlink_metadata(&a).unwrap());
+        assert_eq!(discard_empty(&a, Some(mine)), EmptyCleanup::Gone);
+        assert!(!a.exists());
+        assert_eq!(
+            discard_empty(&a, Some(mine)),
+            EmptyCleanup::Gone,
+            "既に無い"
+        );
+    }
+
+    // Port の `rename_no_replace` (起動時の復旧の bak → T) は第 3 の退路を使わない
+    #[test]
+    fn 復旧の改名は空のファイルの退路を使わない() {
+        let t = Tmp::new("excl-port");
+        let ufs = UnixFs::default();
+        fs::write(t.p("bak"), b"orig").unwrap();
+        let _g = no_move_no_link(libc::EINVAL, libc::EPERM);
+        ufs.rename_no_replace(&FsPath::new(t.p("bak")), &FsPath::new(t.p("a.txt")))
+            .unwrap_err();
+        assert!(!t.p("a.txt").exists());
+        assert_eq!(fs::read(t.p("bak")).unwrap(), b"orig");
     }
 
     // 05 §4.1 の「新規ファイル」: 退路の link の本当の権限の不足 (EACCES) は、これまでどおり `PermissionDenied` (Issue #635)

@@ -786,14 +786,20 @@ mod tests {
         ) -> Result<SaveReport, FsError> {
             self.cancel.cancel();
             Err(FsError {
-                kind: self.kind.clone(),
                 detail: self.detail.clone(),
-                source: None,
+                ..FsError::new(self.kind.clone())
             })
         }
     }
 
-    fn save_cancelled_mid(kind: FsErrorKind, detail: Option<crate::FsErrorDetail>) -> JobResult {
+    fn save_cancelled_mid(kind: FsErrorKind) -> JobResult {
+        save_cancelled_mid_with(kind, None)
+    }
+
+    fn save_cancelled_mid_with(
+        kind: FsErrorKind,
+        detail: Option<crate::FsErrorDetail>,
+    ) -> JobResult {
         let cancel = CancelToken::new();
         let p = JobPorts {
             stdin: None,
@@ -835,20 +841,20 @@ mod tests {
         let moved = FsErrorKind::ReplacedMovedToBackup {
             backup: backup.clone(),
         };
-        let r = save_cancelled_mid(moved, None);
+        let r = save_cancelled_mid(moved);
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if e.kind == FsErrorKind::ReplacedMovedToBackup { backup: backup.clone() }),
             "{r:?}"
         );
-        let r = save_cancelled_mid(FsErrorKind::InPlaceFailed { backup: None }, None);
+        let r = save_cancelled_mid(FsErrorKind::InPlaceFailed { backup: None });
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if matches!(e.kind, FsErrorKind::InPlaceFailed { .. })),
             "{r:?}"
         );
         // 置換に失敗し、元のファイルが無傷と確かめられない (03 §9.7.1 の (a) の表)
-        let r = save_cancelled_mid(
+        let r = save_cancelled_mid_with(
             FsErrorKind::Other,
             Some(crate::FsErrorDetail::TargetUncertain),
         );
@@ -858,9 +864,20 @@ mod tests {
         );
     }
 
+    // 05 §4.1 の「空の T の上への置き換え」の 4: 作りかけの空のファイルが残ったことは、取消しの後でも知らせる (Issue #635)
+    #[test]
+    fn 空のファイルが残った失敗は_取消しが届いていても失敗のまま返す() {
+        let left = crate::FsErrorDetail::EmptyFileLeft { in_use: true };
+        let r = save_cancelled_mid_with(FsErrorKind::Other, Some(left.clone()));
+        assert!(
+            matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.detail == Some(left)),
+            "{r:?}"
+        );
+    }
+
     #[test]
     fn 何も書いていない失敗は_取消しが届いていれば取消しとして返す() {
-        let r = save_cancelled_mid(FsErrorKind::Conflict { current: None }, None);
+        let r = save_cancelled_mid(FsErrorKind::Conflict { current: None });
         assert!(
             matches!(
                 r,

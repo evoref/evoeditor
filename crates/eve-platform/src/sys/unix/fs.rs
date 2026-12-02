@@ -70,8 +70,8 @@ pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     Err(io::Error::last_os_error())
 }
 
-/// Linux 以外: `ENOSYS` (呼び側はハードリンク + 削除に進む)。macOS へ移すときは `renamex_np(RENAME_EXCL)` にする (05 §4.1。
-/// ハードリンクの無い FS (exFAT・一部の SMB) では、今の代替の経路だと新規ファイルを保存できない)。
+/// Linux 以外: `ENOSYS` (呼び側はハードリンク + 削除に進み、ハードリンクの無い FS (exFAT・一部の SMB) では空のファイルの上への
+/// 置き換えに進む)。macOS へ移すときは `renamex_np(RENAME_EXCL)` にする (05 §4.1)。
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
     let (_f, _t) = (c_path(from)?, c_path(to)?);

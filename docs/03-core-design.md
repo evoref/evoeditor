@@ -1445,7 +1445,8 @@ file.open(path)
 | 上書きの可能性あり: `InPlace` / true / true で最終名が無い、上の行に無い不正な組合せ (`InPlace` / false / true 等)、解析できないフラグ | なし・あり | 最終名が無い (または記録から読めない) | `Some { method: InPlace, backup: None, tmp, complete: false }` (`tmp` は記録から読めて実在するものだけ。読めなければ None) | `msg.open.interrupted_save_no_backup` (直接上書きが中断して壊れている可能性がある側に倒す)。**記録を掃除しない** (フラグを残す) |
 | `Atomic` | なし (NotFound) | 退避名 `.eve-bak-*` が在る (Windows の置換途中のクラッシュで T が退避名に移ったまま) | `Some { method: Atomic, backup: Some(退避名), tmp, complete: true }` | `msg.open.interrupted_save` (`{backup}` は退避名。元の内容は完全に残る) |
 | `Atomic` | なし (NotFound) | 退避名が無い | None (報告しない。T は外部で消えたもので、保存の痕跡ではない。記録を掃除する) | — |
-| `Atomic` / `NewFile` | あり | — | None (報告しない。T は置換・作成の前の版か後の版のどちらかで完全。記録を掃除する) | — |
+| `NewFile` (v0.6、Issue #635) | あり (長さ 0) | — (記録された一時ファイルが在り、長さが 0 でないときだけ) | `Some { method: NewFile, backup: None, tmp: Some, complete: false }` | `msg.open.interrupted_new_empty` (新規作成の途中で中断し、空のファイルだけが残った。05 §4.1 の「空の T の上への置き換え」)。ほかの経路の中断の後に他者が空の T を作っても同じ組になり得るので、一時ファイルの末尾が切れている可能性も示す |
+| `Atomic` / `NewFile` (上の行を除く) | あり | — | None (報告しない。T は置換・作成の前の版か後の版のどちらかで完全。記録を掃除する) | — |
 | `NewFile` | なし (NotFound) | — | `Some { method: NewFile, backup: None, tmp, complete: false }` | `msg.open.interrupted_new` (新規作成の保存が完了しておらず、ファイルは作られていない) |
 
 - 「記録を掃除する」は、開くジョブがその記録のフラグのファイル (`InflightRecord.flag`) を消すこと (一時ファイル・バックアップは消さない。02 §4.5)。ただし記録された一時ファイル・退避名 (`.eve-tmp-*` / `.eve-bak-*`) のどれかが実在する記録は、報告せずにフラグを残す (置換の成功後に退避名を消せなかった・一時ファイルを消せなかった等。v0.2 の起動時の走査の手掛かり。05 §4.6 の「フラグを消す条件」)。
@@ -1934,7 +1935,7 @@ struct SaveChain {
 | `NotFound` + `ParentMissing` | `msg.save.parent_missing` + `ui.confirm.save_failed` | 同上。フォルダは作らない (01 FR-101 AC-2) | 同上 |
 | `NotFound` + `DanglingLink` | v0.1: `msg.save.dangling_link` + `ui.confirm.save_failed`。v0.2: `ui.confirm.save.dangling_link` | v0.1 は同上。v0.2 は「リンク先に作成」★ / キャンセル (`Esc`)。作成は同じ保存を `SaveOptions.create_link_target` 付きで 1 回だけ投入し直す (05 §4.1) | 同上 |
 | `JobError::VerifyFailed` (v0.4。保持方式の記録を使う保存の確かめに合わない、§8.6 E2。何も書いていない) | `msg.save.verify_failed` + `ui.confirm.save_failed` | 同上 (別名で保存 ★ / 退避先に保存 / 中止)。core は先に文書の記録を全部捨てて「保持なし」(`VerifyFailed`) にする (§8.7.1) ので、`file.save` で保存し直すと E2' の確認を経て記録を使わずに書く | 同上 |
-| その他 (`InvalidPath`、`Other`、`JobError::Panic` 等) | `msg.save.invalid_path` / `msg.save.failed` + `ui.confirm.save_failed`。`Other` (detail = `NewFileUnsupported`、新規ファイルを作れない FS。05 §4.1、v0.5.1) は `msg.save.new_file_unsupported` | 同上 (`NoWritePermission` は付けない) | 同上 |
+| その他 (`InvalidPath`、`Other`、`JobError::Panic` 等) | `msg.save.invalid_path` / `msg.save.failed` + `ui.confirm.save_failed`。`Other` (detail = `NewFileUnsupported`、新規ファイルを作れない FS。05 §4.1、v0.5.1) は `msg.save.new_file_unsupported`。`Other` (detail = `EmptyFileLeft { in_use }`、作りかけの空のファイルが残った。05 §4.1、v0.6) は `in_use` で `msg.save.empty_file_left_in_use` / `msg.save.empty_file_left` を分ける (再試行は出さない: 同じ `Expect` では照合が通らない。全保存の一覧と、保存を中止して終了したときの標準エラー出力でも、空のファイルが残ったことを示す) | 同上 (`NoWritePermission` は付けない) | 同上 |
 | `JobError::Cancelled` | `info.save.aborted` | 選択肢なし → 中止 | 捨てる |
 
 - **退避先に保存**: 文書の Snapshot を緊急退避と同じ形式 (§10.1: UTF-8・改行非変換・PUA エスケープのまま、manifest 付き。manifest の `reason = "user_save"`) で `state_dir/recovery/rescue/<UTC timestamp>-<pid>/` に書く (緊急退避のディレクトリとは別。05 §7.5)。書き手は `bg` のジョブ `JobKind::WriteRecovery { doc }` (02 §9.3。`DocSnapshot` を渡す。出力先のディレクトリと本文・manifest は `FileSystem::write_recovery` (02 §4.5) が、名前・`created_at`・代替の退避先を決めて作り、書く。I/O を伴うが `io` ではなく `bg` ワーカーで `FileSystem` Port を使う。シリアライズの関数は緊急退避・スワップと共用) で、結果は `JobResult::RecoveryWritten { path }`。`state_dir` を使えない (作れない・書けない) ときは緊急退避と同じ代替の場所の `rescue\` (Windows は `%TEMP%\eve-recovery-<SID>\rescue\<UTC timestamp>-<pid>\`、所有者のみの DACL。05 §7.5 / §11、02 §11.2.1 (OQ-163)) に書く。結果は文書の Revision が進んでいても、取消しの後でも、文書が閉じられていても採用する (02 §9.3 の採否表)。書けたら `info.save.to_recovery` で退避先を示し、書けなければ `msg.save.recovery_failed` (04 §15.2) で理由を示す (どちらでも文書は dirty のまま)。元のファイルは変えず、`saved` は動かさない。**後続の処理は中止する** (退避は保存の代わりではないので、終了・置き換え・開き直しをしない)。
@@ -1961,10 +1962,11 @@ struct SaveChain {
 | `InPlaceFailed` (`backup` の有無に依らない) | 途中まで書き換わっている可能性がある | 変更ありにする |
 | `ReplacedMovedToBackup` | 元の名前に無い (退避名にある) | 変更ありにする |
 | 置換を試みて失敗し、`detail = TargetUncertain` (種類は問わない。Unix の rename の失敗で、元のファイルが保存を始めたときの状態と同じと確かめられない、05 §4.1 手順 8) | 分からない (消えた・入れ替わった・確かめられない) | 変更ありにする |
+| 新規ファイルの第 3 の退路の失敗 (05 §4.1 の「空の T の上への置き換え」): `detail = EmptyFileLeft`、または `Busy` (`detail = TargetUncertain`。他のプログラムが T を開いている・削除待ちの見込み) | 空のファイルだけがある、または無い (確かめられない) | 変更ありにする (元の内容がディスクに無いことがある) |
 | `JobError::Panic`・`JobError::OutOfMemory` | 分からない (どの段で止まったかを core は知らない) | 変更ありにする |
 | `VerifyFailed`・`Unmappable`・`EscapeMerge`・`Cancelled` | 何も書いていない (直接上書きの途中なら `InPlaceFailed` になる、05 §4.4) | 変えない |
 | `Conflict` | 何も書いていない (外部変更の確認で扱う、§9.5) | 変えない |
-| `AtomicUnsupported`・`BackupFailed`・`SourceFailed`・`Busy`・`PermissionDenied`・`DiskFull`・`ReadOnlyFs`・`NotFound` などほかの `FsErrorKind` (`detail = TargetUncertain` でないもの) | 何も書いていない (Port の契約、02 §4.5) | 変えない |
+| `AtomicUnsupported`・`BackupFailed`・`SourceFailed`・`Busy`・`PermissionDenied`・`DiskFull`・`ReadOnlyFs`・`NotFound` などほかの `FsErrorKind` (`detail` が `TargetUncertain`・`EmptyFileLeft` でないもの) | 何も書いていない (Port の契約、02 §4.5) | 変えない |
 
 - **直接上書きの書込中** (保存ジョブの方式が `InPlace`): 元のファイルは書きかけなので、変更なしの文書も緊急退避の公開物を出す (§10.1 の「対象」)。結果が届けば上の表のとおり。
 - **変更なしの文書の「退避先に保存」**: 書けたときに終了を求められていても、文書が変更なしなら未保存の確認で止まらないので、終了をやめて `info.save.to_recovery` を読ませる。
