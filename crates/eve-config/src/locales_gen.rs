@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1135 件)。
+/// `locales/en.toml` の文言 (1138 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -335,6 +335,9 @@ pub(crate) static EN: &[Entry] = &[
     (B("info.paste.pua_as_text"), B("{count} private-use characters (U+10FF00 to U+10FFFF) cannot be inserted as is, so they were inserted as <U+XXXX> text")),
     (B("info.paste.search_notation"), B("Text like <0xNN> does not match invalid bytes. Search with the regular expression \\x{{10FFNN}}")),
     (B("info.prompt.target_closed"), B("The document this input was for has been closed, so nothing was done")),
+    (B("info.quit.answer_first"), B("Answer the open prompt first, then quit again")),
+    (B("info.quit.stopped"), B("Quit canceled")),
+    (B("info.quit.waiting_recovery"), B("Waiting for the recovery folder to be written (Esc cancels quitting)")),
     (B("info.read_only.released"), B("Read-only cleared")),
     (B("info.read_only.released_invalid_bytes"), B("Editing allowed (each invalid byte can be edited as one <0xNN> character)")),
     (B("info.read_only.set"), B("Made read-only")),
@@ -1148,7 +1151,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1135 件)。
+/// `locales/ja.toml` の文言 (1138 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1475,6 +1478,9 @@ pub(crate) static JA: &[Entry] = &[
     (B("info.paste.pua_as_text"), B("私用文字 (U+10FF00〜U+10FFFF) {count} 個は、そのままでは入れられないため <U+XXXX> の文字列にしました")),
     (B("info.paste.search_notation"), B("<0xNN> の文字列は不正なバイトに一致しません。正規表現の \\x{{10FFNN}} で探せます")),
     (B("info.prompt.target_closed"), B("入力の対象の文書が閉じられたため、何もしませんでした")),
+    (B("info.quit.answer_first"), B("先に表示中の確認・入力に答えてから、もう一度終了してください")),
+    (B("info.quit.stopped"), B("終了をやめました")),
+    (B("info.quit.waiting_recovery"), B("退避先に書き終えるまで待ちます (Esc で終了をやめます)")),
     (B("info.read_only.released"), B("読み取り専用を解除しました")),
     (B("info.read_only.released_invalid_bytes"), B("編集を許可しました (不正なバイトは <0xNN> の 1 文字として編集できます)")),
     (B("info.read_only.set"), B("読み取り専用にしました")),

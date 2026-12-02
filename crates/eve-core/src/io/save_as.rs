@@ -76,6 +76,7 @@ impl EditorState {
     /// 保留した結果は `flush_held_save_as` が出した順に扱う。
     pub(crate) fn finish_save_as_target(&mut self, ask: SaveAsAsk, r: JobResult) {
         if self.document(ask.doc).is_none() {
+            self.abandon(ask.cont.as_ref());
             return;
         }
         if self.auto_switch_blocked() || !self.io.held_save_as.is_empty() {
@@ -93,6 +94,8 @@ impl EditorState {
             };
             if self.document(ask.doc).is_some() {
                 self.apply_save_as_target(*ask, r);
+            } else {
+                self.abandon(ask.cont.as_ref());
             }
         }
     }
@@ -192,7 +195,7 @@ impl EditorState {
             }
             JobResult::Failed {
                 err: JobError::Cancelled,
-            } => {}
+            } => self.abandon(ask.cont.as_ref()),
             JobResult::Failed {
                 err: JobError::Fs(e),
             } => self.save_as_failed(&ask, &e),

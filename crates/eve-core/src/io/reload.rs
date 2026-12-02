@@ -120,6 +120,11 @@ impl EditorState {
         keep: &[crate::document::ReadOnlyReason],
         enc: Option<Encoding>,
     ) -> CommandResult {
+        // 退避先に書いている間は、中身を差し替えない (書けないまま「中止して終了」を選ぶと、退避するつもりだった内容の写しが
+        // 無くなる。03 §9.7 の「退避先に書く間の終了」)
+        if self.ignore_while_writing_recovery(doc_id) {
+            return CommandResult::Rejected(RejectReason::NotAvailable);
+        }
         // その文書を表示している View (Window が表示していれば、その View)
         let shown = self
             .focused_window()
