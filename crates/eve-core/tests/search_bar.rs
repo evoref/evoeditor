@@ -2,7 +2,7 @@
 
 use eve_testkit::Harness;
 use eve_testkit::helpers::cell_text;
-use eve_view::{CaseMode, FocusTarget, Frame, StyleMods};
+use eve_view::{Answer, CaseMode, FocusTarget, Frame, Query, StyleMods};
 
 fn bar(h: &mut Harness) -> eve_view::SearchBarModel {
     h.frame().search.expect("検索バーが開いている")
@@ -39,6 +39,36 @@ fn ctrl_f_で開き_編集面が_1_行縮み_esc_で戻る() {
     assert!(f.search.is_none());
     assert_eq!(f.size.rows, rows);
     assert!(matches!(f.focus, FocusTarget::Pane(_)));
+}
+
+/// `Query::Windows` の focus。
+fn window_focus(h: &Harness) -> FocusTarget {
+    let Ok(Answer::Windows(ws)) = h.query(&Query::Windows) else {
+        panic!("Window の一覧");
+    };
+    ws[0].focus
+}
+
+// Issue #717: 問い合わせの focus は Frame.focus と同じ (オーバーレイ > 検索バー > ペイン)
+// spec: 02 §8.2, 02 §10.1
+#[test]
+fn 問い合わせの_focus_は_frame_の_focus_と同じ() {
+    let mut h = Harness::new().with_size(40, 10);
+    let pane = h.frame().focus;
+    assert!(matches!(pane, FocusTarget::Pane(_)), "{pane:?}");
+    assert_eq!(window_focus(&h), pane);
+    h.keys("ctrl+f");
+    assert_eq!(h.frame().focus, FocusTarget::SearchBar);
+    assert_eq!(window_focus(&h), FocusTarget::SearchBar);
+    // 検索バーを開いたままパレットを重ねると、オーバーレイが先
+    h.keys("f1");
+    assert_eq!(h.frame().focus, FocusTarget::Overlay(0));
+    assert_eq!(window_focus(&h), FocusTarget::Overlay(0));
+    h.keys("esc");
+    assert_eq!(window_focus(&h), h.frame().focus);
+    h.keys("esc");
+    assert_eq!(h.frame().focus, pane);
+    assert_eq!(window_focus(&h), pane);
 }
 
 // verifies: AC-FR-401-1
