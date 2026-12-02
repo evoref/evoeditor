@@ -283,8 +283,10 @@ fn acl_で書けなければ権限の不足のまま() {
         .fsys
         .write_atomic(&c.file, &mut Bytes(Some(b"new\n")), &opts)
         .map(|_| ());
+    let atomic_took = start.elapsed();
+    let start = Instant::now();
     let in_place = c.in_place().map(|_| ());
-    let took = start.elapsed();
+    let in_place_took = start.elapsed();
     acl("/reset");
     assert_eq!(
         atomic.expect_err("書けない").kind,
@@ -294,7 +296,11 @@ fn acl_で書けなければ権限の不足のまま() {
         in_place.expect_err("書けない").kind,
         FsErrorKind::PermissionDenied
     );
-    assert!(took < WAITS, "再試行しない: {took:?}");
+    // 再試行が尽きるまで待てば、1 つの操作だけで WAITS 以上かかる (操作ごとに比べて、遅い FS の分を足し合わせない)
+    assert!(
+        atomic_took < WAITS && in_place_took < WAITS,
+        "再試行しない: {atomic_took:?} {in_place_took:?}"
+    );
     assert_eq!(c.body(), b"old\n");
     c.assert_clean();
 }
