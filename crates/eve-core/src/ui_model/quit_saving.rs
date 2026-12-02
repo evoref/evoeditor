@@ -224,10 +224,12 @@ impl EditorState {
                     }
                     FsErrorKind::InPlaceFailed { backup: None } => line(key, vec![("path", p)]),
                     // 作りかけの空のファイルが残った: 種類だけでは伝わらないので書き添える (05 §4.1、Issue #635)
-                    _ if e.detail == Some(crate::FsErrorDetail::EmptyFileLeft) => line(
-                        key,
-                        vec![("path", p), ("reason", "empty file left".to_owned())],
-                    ),
+                    _ if matches!(e.detail, Some(crate::FsErrorDetail::EmptyFileLeft { .. })) => {
+                        line(
+                            key,
+                            vec![("path", p), ("reason", "empty file left".to_owned())],
+                        )
+                    }
                     other => line(key, vec![("path", p), ("reason", format!("{other:?}"))]),
                 });
                 true

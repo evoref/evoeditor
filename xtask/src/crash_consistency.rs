@@ -165,12 +165,21 @@ struct After {
     backup_complete: bool,
     /// 保存中フラグ (`recovery/inflight/*/*`) が残っている
     flag: bool,
+    /// 読めるフラグのうち、`method = new_file` で、`tmp` が完全な一時ファイルを指すものがある
+    flag_new_file: bool,
     /// 新しい内容とバイト一致する一時ファイル (`.eve-tmp-`) が残っている
     tmp_complete: bool,
 }
 
 /// 電源断の後の状態の判定 (NFR-301)。合格なら `Ok`、不合格なら理由。
-fn judge(mode: Mode, completed: bool, orig: &[u8], new: &[u8], a: &After) -> Result<(), String> {
+fn judge(
+    mode: Mode,
+    hook: Option<&str>,
+    completed: bool,
+    orig: &[u8],
+    new: &[u8],
+    a: &After,
+) -> Result<(), String> {
     let t = a.target.as_deref();
     let what = || match t {
         None => "無い".to_owned(),
@@ -189,10 +198,15 @@ fn judge(mode: Mode, completed: bool, orig: &[u8], new: &[u8], a: &After) -> Res
     let ok = match mode {
         Mode::Atomic => t == Some(orig) || t == Some(new),
         Mode::NewFile => t.is_none() || t == Some(new),
-        // この退路だけは「空」の中間状態がある。完全な一時ファイルと保存中フラグが残ることを条件にする
-        Mode::NewFileOverEmpty => {
-            t.is_none() || t == Some(new) || (t == Some(&[][..]) && a.tmp_complete && a.flag)
-        }
+        // この退路だけは「空」の中間状態がある。切断点ごとに 1 つの状態だけを合格にする (途中の状態が別の切断点に紛れない)
+        Mode::NewFileOverEmpty => match hook {
+            Some("kill_before_rename") => t.is_none(),
+            Some("kill_after_excl_create") => {
+                t == Some(&[][..]) && a.tmp_complete && a.flag_new_file
+            }
+            Some("kill_after_rename") => t == Some(new),
+            _ => false,
+        },
         Mode::InPlace => t == Some(orig) || t == Some(new) || (a.backup_complete && a.flag),
     };
     if ok {
@@ -388,21 +402,39 @@ fn run_case(
     if let Some(lz) = lz {
         lz.clear_cache()?;
     }
+    let complete_tmp: Vec<PathBuf> = files_in(&dir)
+        .into_iter()
+        .filter(|p| p.to_string_lossy().contains(".eve-tmp-"))
+        .filter(|p| fs::read(p).is_ok_and(|b| b == new))
+        .collect();
+    let flags: Vec<PathBuf> = files_in(&state.join("recovery").join("inflight"))
+        .iter()
+        .flat_map(|d| files_in(d))
+        .collect();
     let after = After {
         target: fs::read(&target).ok(),
         backup_complete: files_in(&state.join("backup"))
             .iter()
             .filter(|p| p.extension().is_some_and(|x| x == "bak"))
             .any(|p| fs::read(p).is_ok_and(|b| b == orig)),
-        flag: files_in(&state.join("recovery").join("inflight"))
+        flag: !flags.is_empty(),
+        flag_new_file: flags
             .iter()
-            .any(|d| !files_in(d).is_empty()),
-        tmp_complete: files_in(&dir)
-            .iter()
-            .filter(|p| p.to_string_lossy().contains(".eve-tmp-"))
-            .any(|p| fs::read(p).is_ok_and(|b| b == new)),
+            .filter_map(|p| fs::read_to_string(p).ok())
+            .any(|t| flag_points_to(&t, &complete_tmp)),
+        tmp_complete: !complete_tmp.is_empty(),
     };
-    judge(case.mode, completed, &orig, &new, &after)
+    judge(case.mode, case.hook, completed, &orig, &new, &after)
+}
+
+/// フラグの全文 `text` が読めて、`method = "new_file"` で、`tmp` が `tmps` のどれかを指すか (開くときの報告が頼る組。05 §4.6)。
+fn flag_points_to(text: &str, tmps: &[PathBuf]) -> bool {
+    let Ok(t) = text.parse::<toml::Table>() else {
+        return false;
+    };
+    let s = |k: &str| t.get(k).and_then(toml::Value::as_str);
+    s("method") == Some("new_file")
+        && s("tmp").is_some_and(|p| tmps.iter().any(|x| x == Path::new(p)))
 }
 
 #[cfg(unix)]
@@ -618,6 +650,7 @@ mod tests {
             target: target.map(<[u8]>::to_vec),
             backup_complete,
             flag,
+            flag_new_file: false,
             tmp_complete: false,
         }
     }
@@ -627,6 +660,7 @@ mod tests {
         assert!(
             judge(
                 Mode::Atomic,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -637,6 +671,7 @@ mod tests {
         assert!(
             judge(
                 Mode::Atomic,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -647,6 +682,7 @@ mod tests {
         assert!(
             judge(
                 Mode::Atomic,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -654,7 +690,17 @@ mod tests {
             )
             .is_err()
         );
-        assert!(judge(Mode::Atomic, false, ORIG, NEW, &after(None, false, false)).is_err());
+        assert!(
+            judge(
+                Mode::Atomic,
+                None,
+                false,
+                ORIG,
+                NEW,
+                &after(None, false, false)
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -662,6 +708,7 @@ mod tests {
         assert!(
             judge(
                 Mode::Atomic,
+                None,
                 true,
                 ORIG,
                 NEW,
@@ -672,6 +719,7 @@ mod tests {
         assert!(
             judge(
                 Mode::Atomic,
+                None,
                 true,
                 ORIG,
                 NEW,
@@ -682,6 +730,7 @@ mod tests {
         assert!(
             judge(
                 Mode::InPlace,
+                None,
                 true,
                 ORIG,
                 NEW,
@@ -693,10 +742,21 @@ mod tests {
 
     #[test]
     fn 新規は無いか新しい内容なら合格() {
-        assert!(judge(Mode::NewFile, false, ORIG, NEW, &after(None, false, false)).is_ok());
         assert!(
             judge(
                 Mode::NewFile,
+                None,
+                false,
+                ORIG,
+                NEW,
+                &after(None, false, false)
+            )
+            .is_ok()
+        );
+        assert!(
+            judge(
+                Mode::NewFile,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -707,6 +767,7 @@ mod tests {
         assert!(
             judge(
                 Mode::NewFile,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -716,29 +777,55 @@ mod tests {
         );
     }
 
-    // 「空」を許すのは第 3 の退路だけで、完全な一時ファイルと保存中フラグが残るときだけ (Issue #635)
+    // 第 3 の退路は切断点ごとに 1 つの状態だけを合格にする。「空」を許すのは空の T を作った直後だけで、完全な一時ファイルと、
+    // それを指す保存中フラグが残るときだけ (Issue #635)
     #[test]
-    fn 空のファイルの上への置き換えは完全な一時ファイルとフラグがあれば空でも合格() {
-        let check = |target: Option<&[u8]>, flag, tmp_complete| {
+    fn 空のファイルの上への置き換えは切断点ごとに判定する() {
+        let check = |hook, target: Option<&[u8]>, flag_new_file, tmp_complete| {
             let a = After {
                 tmp_complete,
-                ..after(target, false, flag)
+                flag_new_file,
+                ..after(target, false, flag_new_file)
             };
-            judge(Mode::NewFileOverEmpty, false, ORIG, NEW, &a).is_ok()
+            judge(Mode::NewFileOverEmpty, Some(hook), false, ORIG, NEW, &a).is_ok()
         };
-        assert!(check(None, false, false));
-        assert!(check(Some(NEW), false, false));
-        assert!(check(Some(b""), true, true));
-        assert!(!check(Some(b""), false, true));
-        assert!(!check(Some(b""), true, false));
-        assert!(!check(Some(b"NEW"), true, true), "書きかけは不合格");
+        let (before, created, renamed) = (
+            "kill_before_rename",
+            "kill_after_excl_create",
+            "kill_after_rename",
+        );
+        assert!(check(before, None, true, true));
+        assert!(!check(before, Some(b""), true, true));
+        assert!(!check(before, Some(NEW), true, true));
+        assert!(check(created, Some(b""), true, true));
+        assert!(!check(created, Some(b""), false, true));
+        assert!(!check(created, Some(b""), true, false));
+        assert!(!check(created, None, true, true));
+        assert!(
+            !check(created, Some(b"NEW"), true, true),
+            "書きかけは不合格"
+        );
+        assert!(check(renamed, Some(NEW), true, false));
+        assert!(!check(renamed, Some(b""), true, true));
         // 保存が成功した後は、この退路でも新しい内容だけ。ほかの新規の経路は空を許さない
         let empty = After {
             tmp_complete: true,
+            flag_new_file: true,
             ..after(Some(b""), false, true)
         };
-        assert!(judge(Mode::NewFileOverEmpty, true, ORIG, NEW, &empty).is_err());
-        assert!(judge(Mode::NewFile, false, ORIG, NEW, &empty).is_err());
+        assert!(judge(Mode::NewFileOverEmpty, None, true, ORIG, NEW, &empty).is_err());
+        assert!(judge(Mode::NewFile, Some(before), false, ORIG, NEW, &empty).is_err());
+    }
+
+    #[test]
+    fn フラグは読めて新規作成で一時ファイルを指すときだけ認める() {
+        let tmps = [PathBuf::from("/d/.t.txt.eve-tmp-1-a")];
+        let ok = "format_version = 1\nmethod = \"new_file\"\ntmp = \"/d/.t.txt.eve-tmp-1-a\"\n";
+        assert!(flag_points_to(ok, &tmps));
+        assert!(!flag_points_to(&ok.replace("new_file", "atomic"), &tmps));
+        assert!(!flag_points_to(&ok.replace("tmp-1-a", "tmp-1-b"), &tmps));
+        assert!(!flag_points_to("", &tmps), "空のフラグ");
+        assert!(!flag_points_to(&ok[..40], &tmps), "途中で切れたフラグ");
     }
 
     #[test]
@@ -760,6 +847,7 @@ mod tests {
         assert!(
             judge(
                 Mode::InPlace,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -770,6 +858,7 @@ mod tests {
         assert!(
             judge(
                 Mode::InPlace,
+                None,
                 false,
                 ORIG,
                 NEW,
@@ -780,6 +869,7 @@ mod tests {
         assert!(
             judge(
                 Mode::InPlace,
+                None,
                 false,
                 ORIG,
                 NEW,

@@ -188,14 +188,14 @@ fn 作りかけの空のファイルが残った文書は_一覧にそのこと�
     h.fs.fail_next_with(
         eve_testkit::FsOp::WriteAtomic,
         eve_core::FsErrorKind::Other,
-        eve_core::FsErrorDetail::EmptyFileLeft,
+        eve_core::FsErrorDetail::EmptyFileLeft { in_use: false },
     );
     run(&mut h, "file.save_all");
     let (_, details) = dialog(&mut h);
     assert!(
         details
             .iter()
-            .any(|d| d.contains("/w/new.txt") && d.contains("空のファイルが残っています")),
+            .any(|d| d.contains("/w/new.txt") && d.contains("空のファイルが残って")),
         "{details:?}"
     );
 }

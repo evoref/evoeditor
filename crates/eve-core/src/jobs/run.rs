@@ -857,7 +857,7 @@ mod tests {
     // 05 §4.1 の「空の T の上への置き換え」の 4: 作りかけの空のファイルが残ったことは、取消しの後でも知らせる (Issue #635)
     #[test]
     fn 空のファイルが残った失敗は_取消しが届いていても失敗のまま返す() {
-        let left = crate::FsErrorDetail::EmptyFileLeft;
+        let left = crate::FsErrorDetail::EmptyFileLeft { in_use: true };
         let r = save_cancelled_mid_with(FsErrorKind::Other, Some(left.clone()));
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.detail == Some(left)),

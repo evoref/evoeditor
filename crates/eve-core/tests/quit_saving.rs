@@ -189,7 +189,7 @@ fn 中止して終了の後に空のファイルが残った失敗は_標準エ�
         body: eve_core::JobResult::Failed {
             err: eve_core::JobError::Fs(eve_core::FsError::with_detail(
                 eve_core::FsErrorKind::Other,
-                eve_core::FsErrorDetail::EmptyFileLeft,
+                eve_core::FsErrorDetail::EmptyFileLeft { in_use: false },
             )),
         },
     });

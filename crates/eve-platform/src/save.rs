@@ -26,6 +26,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 use crate::fs::{WinFs, map_io_error};
+use crate::fs_common::SHARING_RETRY_MS;
 use crate::hooks;
 use crate::inflight::FlagGuard;
 use crate::path::simplify_verbatim;
@@ -34,9 +35,6 @@ use crate::sys::{
     OwnerOnly, attributes, create_new, delete, flush, matches, move_no_replace, replace_file_once,
     same_file_state, set_attributes,
 };
-
-/// 共有違反の再試行の待ち (ミリ秒、05 §4.2。合計 2.55 s)。
-pub(crate) const SHARING_RETRY_MS: [u64; 6] = [50, 100, 200, 400, 800, 1000];
 
 // Windows のエラーコード (windows-sys の定数の型の違いを避けて数値で持つ)
 const ERROR_ACCESS_DENIED: u32 = 5;

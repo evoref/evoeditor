@@ -13,7 +13,7 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ### Fixed
 
-- **Saving on file systems where new files could not be created**: new files can now be saved on file systems that have neither a no-overwrite move nor hard links, such as WSL DrvFs backed by a FAT / exFAT drive. An empty file is created and then replaced, so a forced kill or power loss partway may leave an empty file; the next time you open it, the location of the temporary file that still holds the content is shown. If the replacement fails and the empty file cannot be cleaned up, you are told that it remains. (#635)
+- **Saving on file systems where new files could not be created (Linux build)**: new files can now be saved on file systems that have neither a no-overwrite move nor hard links (WSL DrvFs backed by a FAT / exFAT drive, FUSE file systems without hard links, and so on). **This has not yet been tried on real hardware with DrvFs backed by exFAT, nor on macOS.** An empty file is created first and then replaced, so a forced termination or power loss in the middle can leave an empty file; the next time you open it, evoeditor shows where the temporary file with the content is. It also tells you when the replacement failed (for example because another program is using the file) and an empty file was left. (#635)
 
 ## [0.5.1] - 2026-12-01
 

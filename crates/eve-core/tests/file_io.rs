@@ -1692,6 +1692,12 @@ fn 新規ファイルを作れない_fs_の失敗は専用の文言で示し_読
 // spec: 05 §4.1 の「空の T の上への置き換え」の 4、03 §9.7 (e) のその他の行 (`EmptyFileLeft`。Issue #635)
 #[test]
 fn 作りかけの空のファイルが残った失敗は残ったことを示し_読み取り専用にしない() {
+    for in_use in [false, true] {
+        empty_file_left(in_use);
+    }
+}
+
+fn empty_file_left(in_use: bool) {
     let mut s = env();
     s.fs.add_dir("/w");
     open(&mut s, "/w/new.txt");
@@ -1700,7 +1706,7 @@ fn 作りかけの空のファイルが残った失敗は残ったことを示�
     s.fs.fail_next_with(
         eve_testkit::FsOp::WriteAtomic,
         eve_core::FsErrorKind::Other,
-        eve_core::FsErrorDetail::EmptyFileLeft,
+        eve_core::FsErrorDetail::EmptyFileLeft { in_use },
     );
     s.cmd("file.save");
     s.run_jobs();
@@ -1710,7 +1716,16 @@ fn 作りかけの空のファイルが残った失敗は残ったことを示�
         panic!("確認が出ていない")
     };
     let body = eve_testkit::helpers::cell_text(message);
-    assert!(body.contains("空のファイルが残っています"), "{body}");
+    // 確認は本文 (text) だけを出す: 編集した内容が無事なこと・次にすること・空でなければ消さないことが本文に入る
+    for part in [
+        "空のファイルが残って",
+        "編集した内容は失われていません",
+        "別の場所に保存",
+        "空でなければ消さないで",
+    ] {
+        assert!(body.contains(part), "{part}: {body}");
+    }
+    assert_eq!(body.contains("使用中"), in_use, "{body}");
     // 残った空のファイルへもう一度保存すると、黙って上書きせずに確認する
     keys(&mut s, "esc");
     s.run_jobs();

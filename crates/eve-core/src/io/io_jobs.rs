@@ -1336,7 +1336,7 @@ fn wrote_target(e: &crate::FsError) -> bool {
     matches!(
         e.kind,
         crate::FsErrorKind::ReplacedMovedToBackup { .. } | crate::FsErrorKind::InPlaceFailed { .. }
-    ) || e.detail == Some(FsErrorDetail::EmptyFileLeft)
+    ) || matches!(e.detail, Some(FsErrorDetail::EmptyFileLeft { .. }))
 }
 
 /// 保存ジョブの引数。

@@ -142,6 +142,7 @@ pub(crate) const MSG_SAVE_CHECK_FAILED: &str = "msg.save.check_failed";
 pub(crate) const MSG_SAVE_DANGLING_LINK: &str = "msg.save.dangling_link";
 pub(crate) const MSG_SAVE_DISK_FULL: &str = "msg.save.disk_full";
 pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT: &str = "msg.save.empty_file_left";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT_IN_USE: &str = "msg.save.empty_file_left_in_use";
 pub(crate) const MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022: &str =
     "msg.save.encoding_unsupported_iso2022";
 pub(crate) const MSG_SAVE_FAILED: &str = "msg.save.failed";
@@ -252,6 +253,7 @@ pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_merge";
 pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_restore";
+pub(crate) const UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY: &str = "ui.confirm.leftover_tmp.only_copy";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM: &str = "ui.confirm.save.escape_merge.item";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE: &str = "ui.confirm.save.escape_merge.more";
 pub(crate) const UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM: &str =
@@ -544,6 +546,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_DANGLING_LINK,
     MSG_SAVE_DISK_FULL,
     MSG_SAVE_EMPTY_FILE_LEFT,
+    MSG_SAVE_EMPTY_FILE_LEFT_IN_USE,
     MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022,
     MSG_SAVE_FAILED,
     MSG_SAVE_FSYNC_FAILED,
@@ -645,6 +648,7 @@ const ALL: &[&str] = &[
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_DELETE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE,
+    UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE,
     UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM,
