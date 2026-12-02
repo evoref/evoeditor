@@ -22,6 +22,15 @@ pub(crate) fn can_write(p: &Path) -> bool {
     }
 }
 
+/// 自分が読み書きの両方をできると OS が答えるか (`access(R_OK | W_OK)`)。
+pub(crate) fn can_read_write(p: &Path) -> bool {
+    match c_path(p) {
+        // SAFETY: NUL 終端のパス。
+        Ok(c) => unsafe { libc::access(c.as_ptr(), libc::R_OK | libc::W_OK) == 0 },
+        Err(_) => false,
+    }
+}
+
 /// ファイルの fsync (`sync_all`)。差し替え点: std の `sync_all` は Apple ではすでに `F_FULLFSYNC` を呼ぶが、FS が受け付けない
 /// (ENOTSUP / EINVAL) ときに `fsync` へ戻して警告にする部分 (05 §4.1 手順 3) は v1.x。今これを通るのは `unix_fs` の一時ファイルと
 /// ディレクトリだけで、`inplace`・`inflight`・`state_file`・`rescue` は `sync_all` を直に呼ぶ (macOS へ移すときにここへ寄せる)。

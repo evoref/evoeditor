@@ -698,7 +698,7 @@ enum FsErrorDetail {
     NewFileUnsupported               /*v0.5.1 (Issue #635)。新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。05 §4.1 の「新規ファイル」)。
                                        v0.6 からは、第 3 の退路 (空の T の上への置き換え) も使えなかったときだけ返す。
                                        kind は Other (PermissionDenied にしない。文書に NoWritePermission を付けない、03 §9.7 (e))。何も書いていない*/,
-    TargetUncertain                  /*v0.6 の M36。write_atomic の置換が失敗し、保存先が手順 0b の状態と同じと確かめられない (Unix の rename。05 §4.1 手順 8)。kind は OS のエラーのまま。
+    TargetUncertain                  /*v0.6 の M36。write_atomic の置換が失敗し、保存先が手順 0b の状態と同じと確かめられない (Unix の rename。05 §4.1 手順 8)。kind は OS のエラーのまま (WSL の DrvFs の使用中の見込みなら Busy、05 §4.3)。
                                        一時ファイル (新しい内容) と保存中フラグを残している。新規ファイルの第 3 の退路が Busy で終わったときにも付ける (一時ファイルは残さない、05 §4.1)。core は文書を変更ありにし、取消しより優先して返す (03 §9.7.1 の (a))*/,
     EmptyFileLeft { in_use: bool }   /*v0.6 (Issue #635)。新規ファイルの第 3 の退路で作った空の T が残った、または残ったかもしれない (05 §4.1 の「空の T の上への置き換え」の 2〜4)。
                                        in_use は、他のプログラムが T を開いている見込み (再試行しても置き換えられなかった)。

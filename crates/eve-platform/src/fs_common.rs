@@ -7,6 +7,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::Path;
+use std::time::Duration;
 
 use eve_core::{
     ChunkError, FileKind, FsError, FsErrorDetail, FsErrorKind, FsPath, LinkInfo, LinkKind,
@@ -18,8 +19,31 @@ use crate::sys::map_io_error;
 /// 読込のチャンクの大きさ (05 §4.5。64 KiB〜1 MiB でベンチで決める。既定は 1 MiB)。
 pub const READ_CHUNK_BYTES: usize = 1024 * 1024;
 
-/// 共有違反の再試行の待ち (ミリ秒、05 §4.2。合計 2.55 s)。Unix は新規ファイルの第 3 の退路の置き換えだけが使う (05 §4.1)。
+/// 共有違反の再試行の待ち (ミリ秒、05 §4.2。合計 2.55 s)。待つのは `SharingWaits` だけ。
 pub(crate) const SHARING_RETRY_MS: [u64; 6] = [50, 100, 200, 400, 800, 1000];
+
+/// 他のプログラムが使用中の見込みの失敗の、再試行の待ち (1 つの操作につき 1 つ作る)。使うのは、Windows の `ReplaceFileW` と
+/// 直接上書きで開くとき、Unix の既存の T の置換・直接上書きで開くとき (どちらも `DrvFs` の使用中。05 §4.3) と新規ファイルの第 3 の
+/// 退路の置き換え (05 §4.1)。
+#[derive(Debug, Default)]
+pub(crate) struct SharingWaits {
+    used: usize,
+}
+
+impl SharingWaits {
+    /// 次の間隔だけ待つ。使い切っていれば待たずに偽 (もう再試行しない)。
+    // spec: 05 §4.2
+    pub(crate) fn pause(&mut self) -> bool {
+        let Some(ms) = SHARING_RETRY_MS.get(self.used) else {
+            return false;
+        };
+        self.used += 1;
+        // Unix の単体試験は errno を差し替えるので、待つ相手がいない
+        let ms = if cfg!(all(test, unix)) { 1 } else { *ms };
+        std::thread::sleep(Duration::from_millis(ms));
+        true
+    }
+}
 
 pub(crate) fn file_kind(meta: &fs::Metadata) -> FileKind {
     if meta.is_file() {
@@ -84,6 +108,12 @@ pub(crate) fn open_read(path: &FsPath) -> Result<Box<dyn ReadChunks + Send>, FsE
         Err(_) if fs::metadata(path.as_path()).is_ok_and(|m| !m.is_file()) => {
             return Err(not_a_file());
         }
+        // `DrvFs` の共有違反は `EACCES` で来る。保存の前の照合 (内容ハッシュ) もここで読むので、`PermissionDenied` にすると
+        // 文書に書けない印が付く (05 §4.3、Issue #705)。Windows の共有違反と同じく再試行しない
+        #[cfg(unix)]
+        Err(e) if crate::unix_fs::held_on_drvfs(&e, path.as_path()) => {
+            return Err(crate::unix_fs::held_error(e));
+        }
         Err(e) => return Err(map_io_error(e, path)),
     };
     // Windows の `NUL`・コンソール・パイプ。種類を問い合わせられない (`FILE_TYPE_UNKNOWN`) ときは下の属性で決める
@@ -125,6 +155,9 @@ fn open_file(path: &FsPath) -> io::Result<File> {
     {
         use std::os::unix::fs::OpenOptionsExt as _;
         let open = |flags| {
+            if let Some(e) = crate::hooks::fail("open_read") {
+                return Err(e);
+            }
             fs::OpenOptions::new()
                 .read(true)
                 .custom_flags(flags)

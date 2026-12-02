@@ -14,7 +14,6 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use eve_core::{
     AttrKind, ChunkError, Expect, FileId, FileKind, FileMeta, FileStamp, FileSystem, FileTime,
@@ -84,13 +83,13 @@ pub fn map_io_error(e: io::Error, path: &FsPath) -> FsError {
     }
 }
 
-use crate::fs_common::SHARING_RETRY_MS;
+use crate::fs_common::SharingWaits;
 use crate::hooks;
 use crate::inflight::FlagGuard;
 use crate::save_check::{self, Written};
 use crate::sys::{
-    can_write, euid, fsync, get_xattr, list_xattrs, matches, rename_noreplace, same_file_state,
-    set_xattr,
+    can_read_write, can_write, euid, fsync, get_xattr, list_xattrs, matches, rename_noreplace,
+    same_file_state, set_xattr,
 };
 
 fn meta_of(p: &Path, meta: &fs::Metadata) -> FileMeta {
@@ -370,6 +369,39 @@ fn held_by_other(e: &io::Error) -> bool {
         .is_some_and(|c| [libc::EACCES, libc::EBUSY, libc::ETXTBSY].contains(&c))
 }
 
+/// `t` への操作の `EACCES` が、権限の不足ではなく、Windows 側の他のプログラムが `t` を開いているため (共有違反) と見込めるか。
+/// 9p (WSL2 の `DrvFs`) の上で、`t` の mode と `access` が読み書きの両方を許すときだけ (`DrvFs` の mode は Windows の ACL と
+/// 読み取り専用の属性から作られるので、書く・読む権限の不足はここで除かれる)。mode も見るのは、root の `access` が mode に
+/// 依らず通るため。`t` が無いときは、`t` の権限の不足ではない。ほかの FS の `EACCES` は、これまでどおり権限の不足とみなす。
+// spec: 05 §4.3 の「使用中と権限の不足の見分け」(Issue #705)
+pub(crate) fn held_on_drvfs(e: &io::Error, t: &Path) -> bool {
+    if e.raw_os_error() != Some(libc::EACCES) || !(hooks::on_9p_override() || crate::sys::on_9p(t))
+    {
+        return false;
+    }
+    match fs::metadata(t) {
+        Ok(m) => m.mode() & 0o444 != 0 && m.mode() & 0o222 != 0 && can_read_write(t),
+        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    }
+}
+
+/// 使用中の見込み (`held_on_drvfs`) の失敗。何も書いていない。
+pub(crate) fn held_error(e: io::Error) -> FsError {
+    FsError {
+        kind: FsErrorKind::Busy,
+        detail: None,
+        source: Some(e),
+    }
+}
+
+/// 既存の T の置換の失敗。
+enum ReplaceFailed {
+    /// T に触れていない (無傷か、他者が変えた): 一時ファイルとフラグを片付けて返す。
+    Untouched(FsError),
+    /// T が無傷と確かめられない: 一時ファイルは新しい内容の唯一の写しかもしれないので、フラグと一緒に残す (05 §4.1 手順 8)。
+    Uncertain(FsError),
+}
+
 /// 第 3 の退路の失敗 (何も残っていない) の写像。空の T の作成と、その上への rename に使う。`PermissionDenied` に写すと文書に
 /// 書けない印が付くので、EACCES は `Busy`、EPERM などの「FS が受け付けない」値は `NewFileUnsupported` にする。フォルダが在るのに
 /// ENOENT なら、削除の共有を許して開かれた T が削除待ちの見込みなので `Busy` (後ろが exFAT の `DrvFs` で実測)。
@@ -451,6 +483,62 @@ fn fsync_dir(dir: &Path) -> bool {
 }
 
 impl UnixFs {
+    /// 既存の T (`orig` は手順 0b の状態) を `tmp` で置き換える。他のプログラムが使用中の見込みの失敗 (`held_on_drvfs`) は、共有違反の
+    /// 間隔で再試行する。失敗のたびに T が無傷かを、待った後には他者が T を変えていないかを確かめてからやり直す (手順 4b と同じ。
+    /// 照合しない `Expect::Any` では見直さない)。
+    // spec: 05 §4.1 手順 5・8、05 §4.3 の「使用中と権限の不足の見分け」(Issue #705)
+    fn replace_existing(
+        &self,
+        tmp: &Path,
+        target: &FsPath,
+        orig: &FileMeta,
+        expected: Expect,
+        path: &FsPath,
+    ) -> Result<(), ReplaceFailed> {
+        let t = target.as_path();
+        let mut waits = SharingWaits::default();
+        loop {
+            let Err(e) = hooked("replace", || fs::rename(tmp, t)) else {
+                return Ok(());
+            };
+            hooks::point("replace_failed");
+            // T が無傷か (手順 0b の値と同じか) を取り直して確かめる。無傷でなければ AtomicUnsupported にしない
+            let intact = self
+                .metadata(target)
+                .is_ok_and(|now| same_file_state(orig, &now));
+            let held = held_on_drvfs(&e, t);
+            if !intact {
+                return Err(ReplaceFailed::Uncertain(if held {
+                    held_error(e)
+                } else {
+                    rename_error(e, path, false)
+                }));
+            }
+            if !held {
+                return Err(ReplaceFailed::Untouched(rename_error(e, path, true)));
+            }
+            if !waits.pause() {
+                return Err(ReplaceFailed::Untouched(held_error(e)));
+            }
+            hooks::point("replace_waited");
+            if expected == Expect::Any {
+                continue;
+            }
+            match self.metadata(target) {
+                Ok(now) if same_file_state(orig, &now) => {}
+                Ok(now) => {
+                    return Err(ReplaceFailed::Untouched(FsError::conflict(Some(
+                        FileStamp::from_meta(&now, None),
+                    ))));
+                }
+                Err(gone) if gone.kind == FsErrorKind::NotFound => {
+                    return Err(ReplaceFailed::Untouched(FsError::conflict(None)));
+                }
+                Err(_) => return Err(ReplaceFailed::Uncertain(held_error(e))),
+            }
+        }
+    }
+
     /// 新規ファイルの第 3 の退路: 空の T を `O_EXCL` で作り、その上に `tmp` を rename する (上書きしない移動もハードリンクも
     /// 持たない FS だけ。WSL の `DrvFs` (後ろが FAT / exFAT)・macOS の exFAT など)。`tmp` は fsync 済みで、片付けは呼び側。
     /// `mode` は `tmp` を作った mode と同じもの。
@@ -489,7 +577,7 @@ impl UnixFs {
         };
         // 3. 置き換える。他者が T を開いている見込みの失敗は、共有違反の間隔で再試行する。待つ間に他者が書く・作り直すことが
         // あるので、毎回調べ直してから置き換える
-        let mut waits = SHARING_RETRY_MS.iter();
+        let mut waits = SharingWaits::default();
         let mut held = false;
         let e = loop {
             let Err(e) = hooked("replace_empty", || fs::rename(tmp, t)) else {
@@ -500,14 +588,11 @@ impl UnixFs {
                 break e;
             }
             held = true;
-            let wait = waits.next();
-            if let Some(ms) = wait {
-                retry_pause(*ms);
-            }
+            let waited = waits.pause();
             match look_at_empty(t) {
                 EmptyNow::Empty(now)
                     if mine.is_none_or(|m| (m.dev, m.ino) == (now.dev, now.ino)) => {}
-                EmptyNow::Gone if wait.is_none() => return Err(over_empty_error(e, target)),
+                EmptyNow::Gone if !waited => return Err(over_empty_error(e, target)),
                 EmptyNow::Empty(_) | EmptyNow::Written | EmptyNow::Gone => {
                     return Err(created_by_other());
                 }
@@ -515,7 +600,7 @@ impl UnixFs {
             }
             // 尽きた: 開いている相手がこれから書くかもしれないので、空の T を消さずに残す (削除の共有を許して開かれていると、
             // 消せてしまい、その後に書いた内容が失われる)
-            if wait.is_none() {
+            if !waited {
                 return Err(empty_left(e, true));
             }
         };
@@ -526,11 +611,6 @@ impl UnixFs {
             EmptyCleanup::Written => created_by_other(),
         })
     }
-}
-
-/// 再試行の間隔だけ待つ (単体試験では待たない)。
-fn retry_pause(ms: u64) {
-    std::thread::sleep(Duration::from_millis(if cfg!(test) { 1 } else { ms }));
 }
 
 impl FileSystem for UnixFs {
@@ -878,24 +958,26 @@ impl FileSystem for UnixFs {
         };
         hooks::point("before_replace");
         let mut leftover_tmp = None;
-        let method = if existing.is_some() {
-            if let Err(e) = hooked("replace", || fs::rename(&tmp, &target)) {
-                // T が無傷か (手順 0b の値と同じか) を取り直して確かめる。無傷でなければ AtomicUnsupported にしない
-                let intact = matches!(
-                    (&existing, self.metadata(&target_path).ok()),
-                    (Some(a), Some(b)) if same_file_state(a, &b)
-                );
+        let method = if let Some(orig) = &existing {
+            if let Err(failed) =
+                self.replace_existing(&tmp, &target_path, orig, opts.expected, path)
+            {
                 drop(replacing);
+                let (mut e, uncertain) = match failed {
+                    ReplaceFailed::Untouched(e) => (e, false),
+                    ReplaceFailed::Uncertain(e) => (e, true),
+                };
                 // 無傷と確かめられなければ、一時ファイルは新しい内容の唯一の写しかもしれない: フラグと一緒に残し、core に
                 // 伝える (05 §4.1 手順 8、03 §9.7.1 の (a)。Windows の `ReplacedMovedToBackup` と揃える)
-                if !intact && !opts.state_file {
-                    flag.log_leftover_tmp(&tmp, &e);
-                    let mut err = rename_error(e, path, intact);
-                    err.detail = Some(FsErrorDetail::TargetUncertain);
-                    return Err(err);
+                if uncertain && !opts.state_file {
+                    if let Some(os) = &e.source {
+                        flag.log_leftover_tmp(&tmp, os);
+                    }
+                    e.detail = Some(FsErrorDetail::TargetUncertain);
+                    return Err(e);
                 }
                 abort(None, &mut flag);
-                return Err(rename_error(e, path, intact));
+                return Err(e);
             }
             SaveMethod::Atomic
         } else {
@@ -975,7 +1057,9 @@ impl FileSystem for UnixFs {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fs_common::SHARING_RETRY_MS;
     use eve_core::{Expect, SaveOptions};
+    use std::time::Duration;
 
     struct Tmp(PathBuf);
 
@@ -1446,11 +1530,7 @@ true
     /// 残っている保存中フラグを、終わったプロセスが書いたものに付け替える (次の起動から見た形)。付け替えた数を返す。
     fn disown_flags(t: &Tmp) -> usize {
         let dead = 0xFFFF_FFF0_u32;
-        let mine = format!(
-            "pid = {}
-",
-            std::process::id()
-        );
+        let mine = format!("pid = {}\n", std::process::id());
         let mut n = 0;
         for key in fs::read_dir(t.p("state").join("recovery").join("inflight"))
             .unwrap()
@@ -1461,13 +1541,7 @@ true
             for (i, e) in flags.iter().enumerate() {
                 let body = fs::read_to_string(e.path()).unwrap();
                 assert!(body.contains(&mine), "{body}");
-                let body = body.replace(
-                    &mine,
-                    &format!(
-                        "pid = {dead}
-"
-                    ),
-                );
+                let body = body.replace(&mine, &format!("pid = {dead}\n"));
                 fs::write(key.path().join(format!("{dead}-{}.toml", 900 + i)), body).unwrap();
                 fs::remove_file(e.path()).unwrap();
                 n += 1;
@@ -1487,31 +1561,18 @@ true
             let t = Tmp::new(&format!("uncertain-next-{replaced}-{saved_again}"));
             let ufs = with_state(&t);
             let a = t.p("a.txt");
-            fs::write(
-                &a, b"old
-",
-            )
-            .unwrap();
+            fs::write(&a, b"old\n").unwrap();
             let expect = stamp_of(&ufs, &a);
             let target = a.clone();
             hooks::on_point("before_replace", move || {
                 fs::remove_file(&target).unwrap();
                 if replaced {
-                    fs::write(
-                        &target,
-                        b"other writer
-",
-                    )
-                    .unwrap();
+                    fs::write(&target, b"other writer\n").unwrap();
                 }
             });
             {
                 let _g = hooks::inject_errno("replace", libc::EIO);
-                let e = save(
-                    &ufs, &a, b"new
-", expect,
-                )
-                .unwrap_err();
+                let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
                 assert_eq!(e.detail, Some(FsErrorDetail::TargetUncertain));
             }
             let case = format!("replaced={replaced} saved_again={saved_again}");
@@ -1525,14 +1586,7 @@ true
             );
             assert_eq!(flag_files(&t), 1, "{case}: 開く読込");
             if saved_again {
-                save(
-                    &ufs,
-                    &a,
-                    b"again
-",
-                    Expect::Any,
-                )
-                .unwrap();
+                save(&ufs, &a, b"again\n", Expect::Any).unwrap();
                 assert_eq!(flag_files(&t), 1, "{case}: 保存の後片付け");
             }
             assert_eq!(disown_flags(&t), 1, "{case}");
@@ -1544,12 +1598,7 @@ true
             let l = &leftovers[0];
             assert_eq!(l.kind, eve_core::LeftoverKind::Tmp, "{case}");
             let tmp = l.tmp.as_ref().expect("一時ファイルの場所");
-            assert_eq!(
-                fs::read(tmp.as_path()).unwrap(),
-                b"new
-",
-                "{case}"
-            );
+            assert_eq!(fs::read(tmp.as_path()).unwrap(), b"new\n", "{case}");
             assert_eq!(flag_files(&t), 1, "{case}: 片付けるまで残す");
         }
     }
@@ -1564,28 +1613,15 @@ true
             let ufs = with_state(&t).with_replacing(count.clone());
             let a = t.p("a.txt");
             let expect = if existing {
-                fs::write(
-                    &a, b"old
-",
-                )
-                .unwrap();
+                fs::write(&a, b"old\n").unwrap();
                 stamp_of(&ufs, &a)
             } else {
                 Expect::Absent
             };
             assert!(count.close_if_idle());
-            let e = save(
-                &ufs, &a, b"new
-", expect,
-            )
-            .unwrap_err();
+            let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
             assert_eq!(e.kind, FsErrorKind::SourceFailed);
-            assert_eq!(
-                fs::read(&a).ok(),
-                existing.then(|| b"old
-"
-                .to_vec())
-            );
+            assert_eq!(fs::read(&a).ok(), existing.then(|| b"old\n".to_vec()));
             assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
             assert_eq!(flag_files(&t), 0, "existing={existing}");
         }
@@ -2268,6 +2304,222 @@ true
         let p = FsPath::new(PathBuf::from("/x/a.txt"));
         let e = rename_error(io::Error::from_raw_os_error(libc::EBUSY), &p, false);
         assert_eq!(e.kind, FsErrorKind::Busy);
+    }
+
+    /// 点 `point` を `errno` で `n` 回失敗させる。
+    fn fail_times(point: &str, n: usize, errno: i32) -> Vec<hooks::Injected> {
+        (0..n).map(|_| hooks::inject_errno(point, errno)).collect()
+    }
+
+    // Issue #705: DrvFs で Windows 側の他のプログラムが T を開いている間の EACCES は再試行し、相手が閉じれば保存できる。
+    // 待つ間も「置換中」で、終了は門を閉じられない
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」、05 §4.1 の「置換中の計数」
+    // verifies: FR-105
+    #[test]
+    fn drvfs_の使用中の置換は再試行して保存できる() {
+        let t = Tmp::new("drvfs-retry");
+        let count = eve_core::ReplacingCount::default();
+        let ufs = with_state(&t).with_replacing(count.clone());
+        let a = t.p("a.txt");
+        fs::write(&a, b"old\n").unwrap();
+        let expect = stamp_of(&ufs, &a);
+        let _p = hooks::pretend_9p();
+        let _g = fail_times("replace", SHARING_RETRY_MS.len(), libc::EACCES);
+        let gate = std::rc::Rc::new(std::cell::Cell::new(true));
+        let seen = gate.clone();
+        hooks::on_point("replace_waited", move || seen.set(count.close_if_idle()));
+        let r = save(&ufs, &a, b"new\n", expect).expect("再試行の最後の 1 回で成功する");
+        assert_eq!(r.method, SaveMethod::Atomic);
+        assert!(!gate.get(), "待つ間は置換中");
+        assert_eq!(fs::read(&a).unwrap(), b"new\n");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_files(&t), 0);
+    }
+
+    // 尽きたら、T は元の内容のまま、一時ファイルとフラグを片付けて Busy (`PermissionDenied` にすると文書に書けない印が付く)。
+    // T は無傷と確かめてあるので detail は無い (文書を変更ありにしない)
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」、03 §9.7.1 の (a)
+    #[test]
+    fn drvfs_の使用中の置換の再試行が尽きたら_busy_で何も残さない() {
+        let t = Tmp::new("drvfs-held");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        fs::write(&a, b"old\n").unwrap();
+        let expect = stamp_of(&ufs, &a);
+        let _p = hooks::pretend_9p();
+        let _g = fail_times("replace", SHARING_RETRY_MS.len() + 1, libc::EACCES);
+        let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+        assert_eq!(e.source.and_then(|e| e.raw_os_error()), Some(libc::EACCES));
+        assert_eq!((e.kind, e.detail), (FsErrorKind::Busy, None));
+        assert_eq!(fs::read(&a).unwrap(), b"old\n");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_files(&t), 0);
+    }
+
+    // 権限の不足は、どの場合もこれまでどおり PermissionDenied で、再試行しない: 9p でない FS の EACCES (LSM など)、9p の
+    // 書けない・読めない T (DrvFs の mode は Windows の ACL と読み取り専用の属性を映す)、EPERM (sticky・不変フラグ)
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」
+    // verifies: FR-116
+    #[test]
+    fn 権限の不足は使用中とみなさない() {
+        for (tag, on_9p, mode, errno) in [
+            ("local", false, 0o644, libc::EACCES),
+            ("no-write", true, 0o444, libc::EACCES),
+            ("no-read", true, 0o222, libc::EACCES),
+            ("eperm", true, 0o644, libc::EPERM),
+        ] {
+            let t = Tmp::new(&format!("drvfs-denied-{tag}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            fs::write(&a, b"old\n").unwrap();
+            fs::set_permissions(&a, fs::Permissions::from_mode(mode)).unwrap();
+            let opts = SaveOptions {
+                clear_readonly: true,
+                ..SaveOptions::user_file(stamp_of(&ufs, &a))
+            };
+            let _p = on_9p.then(hooks::pretend_9p);
+            // 1 回だけ: 再試行すると保存が成功して、下の unwrap_err が落ちる
+            let _g = hooks::inject_errno("replace", errno);
+            let e = ufs
+                .write_atomic(&FsPath::new(a.clone()), &mut Bytes(Some(b"new\n")), &opts)
+                .unwrap_err();
+            assert_eq!((e.kind, e.detail), (FsErrorKind::PermissionDenied, None));
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new(), "{tag}");
+            assert_eq!(flag_files(&t), 0, "{tag}");
+        }
+    }
+
+    // 再試行の待ちの間に他者が T を書いた・消したら、置き換えずに Conflict (手順 4b と同じ)
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」
+    // verifies: FR-117
+    #[test]
+    fn drvfs_の再試行の間に他者が変えたら置き換えない() {
+        for gone in [false, true] {
+            let t = Tmp::new(&format!("drvfs-changed-{gone}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            fs::write(&a, b"old\n").unwrap();
+            let expect = stamp_of(&ufs, &a);
+            let _p = hooks::pretend_9p();
+            let _g = hooks::inject_errno("replace", libc::EACCES);
+            let b = a.clone();
+            hooks::on_point("replace_waited", move || {
+                if gone {
+                    fs::remove_file(&b).unwrap();
+                } else {
+                    fs::write(&b, b"theirs, longer\n").unwrap();
+                }
+            });
+            let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+            assert!(
+                matches!(&e.kind, FsErrorKind::Conflict { current } if current.is_none() == gone),
+                "{e:?}"
+            );
+            let want: Option<&[u8]> = (!gone).then_some(b"theirs, longer\n");
+            assert_eq!(fs::read(&a).ok().as_deref(), want);
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+            assert_eq!(flag_files(&t), 0);
+        }
+    }
+
+    // 置換の失敗の後に T が無傷と確かめられなければ、使用中の見込みでも再試行せず、一時ファイルとフラグを残す。種類は Busy
+    // (`PermissionDenied` にすると書けない印が付く)
+    // spec: 05 §4.1 手順 8、05 §4.3 の「使用中と権限の不足の見分け」
+    // verifies: FR-107
+    #[test]
+    fn drvfs_の使用中でも_t_が無傷と確かめられなければ一時ファイルを残す() {
+        for replaced in [false, true] {
+            // 2 回目の失敗の後でも同じ (再試行の間も一時ファイルを失わない)
+            for before in [0, 1] {
+                let t = Tmp::new(&format!("drvfs-uncertain-{replaced}-{before}"));
+                let ufs = with_state(&t);
+                let a = t.p("a.txt");
+                fs::write(&a, b"old\n").unwrap();
+                let expect = stamp_of(&ufs, &a);
+                let _p = hooks::pretend_9p();
+                let _g = fail_times("replace", before + 1, libc::EACCES);
+                for _ in 0..before {
+                    hooks::on_point("replace_failed", || {});
+                }
+                let b = a.clone();
+                hooks::on_point("replace_failed", move || {
+                    fs::remove_file(&b).unwrap();
+                    if replaced {
+                        fs::write(&b, b"other writer\n").unwrap();
+                    }
+                });
+                let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+                assert_eq!(e.kind, FsErrorKind::Busy);
+                assert_eq!(e.detail, Some(FsErrorDetail::TargetUncertain));
+                let left = leftovers_outside_state(&t);
+                assert_eq!(left.len(), 1, "{left:?}");
+                assert_eq!(fs::read(t.p(&left[0])).unwrap(), b"new\n");
+                assert_eq!(flag_files(&t), 1);
+            }
+        }
+    }
+
+    // 直接上書きで T を開くときも同じ: 使用中なら再試行し、尽きたら Busy。取消しが届いたら待たずにやめる。どの場合も T は無傷で、
+    // フラグと事前バックアップを残さない。9p でなければ、これまでどおり 1 回で PermissionDenied
+    // spec: 05 §4.4 手順 3、05 §4.3 の「使用中と権限の不足の見分け」
+    // verifies: FR-105
+    #[test]
+    fn drvfs_の使用中の直接上書きは開く前に再試行する() {
+        let n = SHARING_RETRY_MS.len();
+        for (on_9p, fails, cancelled, want) in [
+            (true, n, false, None),
+            (true, n + 1, false, Some(FsErrorKind::Busy)),
+            (true, 2, true, Some(FsErrorKind::Busy)),
+            (false, 1, false, Some(FsErrorKind::PermissionDenied)),
+        ] {
+            let t = Tmp::new(&format!("drvfs-inplace-{on_9p}-{fails}-{cancelled}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            fs::write(&a, b"old\n").unwrap();
+            let expect = stamp_of(&ufs, &a);
+            let _p = on_9p.then(hooks::pretend_9p);
+            let _g = fail_times("in_place_open", fails, libc::EACCES);
+            let cancel = eve_core::CancelToken::new();
+            if cancelled {
+                let c = cancel.clone();
+                hooks::on_point("in_place_open_failed", || {});
+                hooks::on_point("in_place_open_failed", move || c.cancel());
+            }
+            let r = ufs.write_in_place(
+                &FsPath::new(a.clone()),
+                &mut Bytes(Some(b"new\n")),
+                4,
+                &SaveOptions::user_file(expect),
+                &cancel,
+            );
+            assert_eq!(r.err().map(|e| e.kind), want);
+            let body: &[u8] = if want.is_none() { b"new\n" } else { b"old\n" };
+            assert_eq!(fs::read(&a).unwrap(), body);
+            assert_eq!(flag_files(&t), 0);
+            let backups = fs::read_dir(t.p("state").join("backup")).map_or(0, Iterator::count);
+            assert_eq!(backups, 0);
+        }
+    }
+
+    // 読むために開くとき (開く・再読込・保存の前の照合) も同じ。読めない mode なら、これまでどおり PermissionDenied
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」
+    #[test]
+    fn drvfs_の使用中で読めなければ_busy() {
+        let t = Tmp::new("drvfs-read");
+        let ufs = UnixFs::default();
+        let a = t.p("a.txt");
+        fs::write(&a, b"x").unwrap();
+        for (on_9p, mode, want) in [
+            (true, 0o644, FsErrorKind::Busy),
+            (true, 0o200, FsErrorKind::PermissionDenied),
+            (false, 0o644, FsErrorKind::PermissionDenied),
+        ] {
+            fs::set_permissions(&a, fs::Permissions::from_mode(mode)).unwrap();
+            let _p = on_9p.then(hooks::pretend_9p);
+            let _g = hooks::inject_errno("open_read", libc::EACCES);
+            let e = ufs.open_read(&FsPath::new(a.clone())).err().expect("失敗");
+            assert_eq!(e.kind, want, "on_9p={on_9p} mode={mode:o}");
+        }
     }
 
     // SAF-40: 退路の link が成功した後に一時ファイルを消せなくても、T は完成しているので成功を返す。一時ファイル (T のハードリンク)
