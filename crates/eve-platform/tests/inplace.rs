@@ -440,3 +440,77 @@ fn 直接上書きの書込の間だけ置換中の計数が上がる() {
     assert!(count.is_zero(), "終われば下りる");
     assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"new content");
 }
+
+/// 終わりまで読むと門を閉じる供給側 (書き出しの後、置換の前に「保存を中止して終了」が確定した形)。
+struct ClosingSource {
+    count: eve_core::ReplacingCount,
+    done: bool,
+}
+
+impl ReadChunks for ClosingSource {
+    fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+        if self.done {
+            assert!(self.count.close_if_idle(), "置換の前は上がっていない");
+            return Ok(None);
+        }
+        self.done = true;
+        Ok(Some(b"new content"))
+    }
+}
+
+// spec: 05 §4.1 の「置換中の計数」の門、03 §9.7.1 の (c)
+// verifies: FR-107
+#[test]
+fn 門が閉じた後は_元のファイルを置き換えず_残り物も作らない() {
+    // 原子的置換: 一時ファイルに書き終えてから、置換の前に閉じた
+    let mut e = Env::new("gate-atomic");
+    let count = eve_core::ReplacingCount::default();
+    e.fs = NativeFs::new(&e.state).with_replacing(count.clone());
+    fs::write(e.file("a.txt"), b"old").unwrap();
+    let mut src = ClosingSource {
+        count: count.clone(),
+        done: false,
+    };
+    let opts = SaveOptions::user_file(Expect::Stamp(e.stamp("a.txt")));
+    let err =
+        e.fs.write_atomic(&e.path("a.txt"), &mut src, &opts)
+            .expect_err("置換しない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    // 直接上書きと、新規ファイル: 始める前に閉じている
+    let err =
+        e.fs.write_in_place(
+            &e.path("a.txt"),
+            &mut Probe {
+                count: count.clone(),
+                seen: std::rc::Rc::new(Cell::new(None)),
+                done: false,
+            },
+            11,
+            &SaveOptions::user_file(Expect::Stamp(e.stamp("a.txt"))),
+            &CancelToken::new(),
+        )
+        .expect_err("上書きしない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    let mut src = Probe {
+        count,
+        seen: std::rc::Rc::new(Cell::new(None)),
+        done: false,
+    };
+    let opts = SaveOptions::user_file(Expect::Absent);
+    let err =
+        e.fs.write_atomic(&e.path("new.txt"), &mut src, &opts)
+            .expect_err("作らない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"old");
+    let left: Vec<_> = fs::read_dir(e.file("a.txt").parent().expect("親"))
+        .unwrap()
+        .flatten()
+        .map(|d| d.file_name())
+        .filter(|n| n != "state")
+        .collect();
+    assert_eq!(left, ["a.txt"], "一時ファイルを残さない");
+    assert!(
+        e.fs.list_inflight().expect("一覧").is_empty(),
+        "保存中フラグを残さない"
+    );
+}

@@ -252,7 +252,7 @@ impl EditorState {
                 && d.load_state == LoadState::Ready
         });
         quiet
-            && !self.io.closing_snapshots.contains_key(&doc)
+            && !self.io.closing.contains_key(&doc)
             && !self
                 .io
                 .pending

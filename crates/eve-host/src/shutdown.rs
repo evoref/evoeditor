@@ -379,7 +379,8 @@ mod tests {
 
     impl Rig {
         fn hold_replacing_until(&self, at: u64) {
-            *self.guard.lock().unwrap() = Some((at, self.replacing.guard("T.txt")));
+            *self.guard.lock().unwrap() =
+                Some((at, self.replacing.guard("T.txt").expect("門は開いている")));
         }
 
         fn finish_main_at(&self, at: u64) {

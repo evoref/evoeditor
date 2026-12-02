@@ -380,7 +380,14 @@ pub(crate) fn write_in_place(
     hooks::hit("kill_after_inplace_alloc");
 
     // 6. 上書き (ここから取消しは見ない)。書込の全体 (手順 7 の fsync まで) が元のファイルを壊し得る区間
-    let _replacing = replacing.guard(&target_path.display());
+    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)
+    let Some(replacing) = replacing.guard(&target_path.display()) else {
+        if let Some(b) = backup_final.as_ref() {
+            delete(b);
+        }
+        remove_flag(&mut flag);
+        return Err(source_failed());
+    };
     let in_place_failed = |e: io::Error| {
         let mut err = FsError::new(FsErrorKind::InPlaceFailed {
             backup: backup_final.as_ref().map(FsPath::new),
@@ -445,6 +452,8 @@ pub(crate) fn write_in_place(
     let mine = Written::in_place(handle_id, written)
         .or_reread_id(orig.file_id)
         .with_reread(fsys.metadata(&target_path).ok().as_ref());
+    // 元のファイルは書き終えた: 状態ディレクトリに触れる後片付けの前に落とす (05 §4.1)
+    drop(replacing);
 
     // 9. 後片付け: 先にフラグ (他の記録も)、その後でバックアップ
     if let Some(f) = flag.as_mut() {
