@@ -105,9 +105,9 @@ fn 進捗はステータスバーに百分率で出る() {
     let mut h = Harness::new().with_file("/w/a.txt", b"hello");
     h.open("/w/a.txt");
     // 読込中の文書に進捗が届く (起動時は JobId(1) がルートの検出 (03 §12.7.1)、2 が前回の版の記録 (FR-518)、3 が退避の
-    // 走査、4 が読込)
+    // 走査、4 が置換途中の痕跡の走査 (05 §4.6)、5 が読込)
     h.editor.on_job_result(JobOutput {
-        job: JobId(4),
+        job: JobId(5),
         body: JobResult::Progress {
             bytes: 50,
             total: 200,

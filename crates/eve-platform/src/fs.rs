@@ -50,8 +50,8 @@ pub fn map_io_error(e: io::Error, path: &FsPath) -> FsError {
     let (kind, detail) = match e.raw_os_error() {
         // ERROR_FILE_NOT_FOUND
         Some(2) => (FsErrorKind::NotFound, None),
-        // ERROR_PATH_NOT_FOUND: 親フォルダが無い (フォルダは作らない)
-        Some(3) => (
+        // ERROR_PATH_NOT_FOUND / ERROR_INVALID_DRIVE: 親フォルダ・ドライブが無い (フォルダは作らない)
+        Some(3 | 15) => (
             FsErrorKind::NotFound,
             path.parent()
                 .map(|dir| FsErrorDetail::ParentMissing { dir }),
@@ -396,10 +396,14 @@ mod tests {
         let p = FsPath::new("C:\\a\\b.txt");
         let k = |code: i32| map_io_error(io::Error::from_raw_os_error(code), &p);
         assert_eq!(k(2).kind, FsErrorKind::NotFound);
-        assert!(matches!(
-            k(3).detail,
-            Some(FsErrorDetail::ParentMissing { .. })
-        ));
+        for code in [3, 15] {
+            let e = k(code);
+            assert_eq!(e.kind, FsErrorKind::NotFound);
+            assert!(
+                matches!(e.detail, Some(FsErrorDetail::ParentMissing { .. })),
+                "{code}: 「確かに無い」と見分ける (05 §4.6)"
+            );
+        }
         assert_eq!(k(5).kind, FsErrorKind::PermissionDenied);
         assert_eq!(k(19).kind, FsErrorKind::ReadOnlyFs);
         assert_eq!(k(32).kind, FsErrorKind::Busy);

@@ -568,6 +568,7 @@ fn pending_doc(state: &EditorState, p: &Pending) -> Option<DocumentId> {
         | Pending::WorkspaceConfig { .. }
         | Pending::LanguagesPrecompile { .. }
         | Pending::RecoveryScan
+        | Pending::LeftoverScan
         | Pending::LastVersion
         | Pending::WorkspaceRoot
         | Pending::WorkspaceScan { .. }

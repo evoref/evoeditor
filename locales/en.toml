@@ -1000,7 +1000,7 @@ hint = "Check the path and permissions"
 text = "Could not open {path}: {reason}"
 
 [msg.open.interrupted_new]
-hint = "It was opened as a new file. Type the content again and save. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "It was opened as a new file. Type the content again and save. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save (creation) of {path} did not finish. The file was not created"
 
 [msg.open.interrupted_new_empty]
@@ -1008,7 +1008,7 @@ hint = "The content to be saved probably remains in the temporary file {tmp} (it
 text = "The previous save (creation) of {path} did not finish. Only an empty file remains"
 
 [msg.open.interrupted_save]
-hint = "The original content may remain in {backup}. Check it before reopening. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "The original content may remain in {backup}. Check it before reopening. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save of {path} was interrupted"
 
 [msg.open.interrupted_save_incomplete]
@@ -1016,7 +1016,7 @@ hint = "The file {path} was probably interrupted before it was rewritten. Check 
 text = "The previous save of {path} was interrupted. The backup {backup} is only partly written"
 
 [msg.open.interrupted_save_no_backup]
-hint = "Check the content before editing. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "Check the content before editing. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save of {path} may have been interrupted while overwriting. The file may be damaged, and no backup could be found"
 
 [msg.open.not_a_file]
