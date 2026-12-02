@@ -1,6 +1,6 @@
 //! `Selection` のプロパティテスト (docs/03-core-design.md §4.4 の N2〜N6、§6.4 の写像)。
 
-use eve_text::{ByteOff, ByteRange, ChangeSet, Edit, MapPolicy, Range, Selection, Text};
+use eve_text::{Bias, ByteOff, ByteRange, ChangeSet, Edit, MapPolicy, Range, Selection, Text};
 use proptest::prelude::*;
 
 const LEN: usize = 40;
@@ -138,6 +138,50 @@ fn reference_merged(
     (out.into_iter().map(|(r, _)| r).collect(), primary)
 }
 
+/// 重ならない編集の `ChangeSet` (`LEN` バイトの文書)。編集は (位置, 位置, 入れる文字列)。
+fn cs_of(edits: &[(usize, usize, String)]) -> ChangeSet {
+    let text = Text::from("x".repeat(LEN).as_str());
+    // 位置を昇順にして重ならない編集を作る
+    let mut cuts: Vec<usize> = edits.iter().flat_map(|e| [e.0, e.1]).collect();
+    cuts.sort_unstable();
+    let es: Vec<Edit> = cuts
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .zip(edits)
+        .map(|(c, e)| Edit {
+            range: ByteRange::from(c[0]..c[1]),
+            insert: e.2.as_str().into(),
+        })
+        .collect();
+    ChangeSet::from_sorted_edits(&text.snapshot(), es).unwrap()
+}
+
+/// まとめて写す前の `Selection::map` (Range ごとに `map_pos` を呼ぶ)。
+fn old_selection_map(s: &Selection, cs: &ChangeSet, policy: MapPolicy) -> Selection {
+    let bias = match policy {
+        MapPolicy::Own => Bias::After,
+        MapPolicy::Other => Bias::Before,
+    };
+    let ranges = s
+        .iter()
+        .map(|r| Range::new(cs.map_pos(r.anchor, bias), cs.map_pos(r.head, bias)))
+        .collect();
+    Selection::new(ranges, s.primary_index())
+        .unwrap()
+        .merged(cs.len_after())
+}
+
+/// `start` と `end` を別の向きで、Range ごとに写す (まとめて写す前の、向きを保つ写像)。
+fn old_map_ends(r: &Range, start: Bias, end: Bias, cs: &ChangeSet) -> Range {
+    let (s, e) = (cs.map_pos(r.start(), start), cs.map_pos(r.end(), end));
+    if r.anchor <= r.head {
+        Range::new(s, e)
+    } else {
+        Range::new(e, s)
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig { cases: 512, ..ProptestConfig::default() })]
 
@@ -186,20 +230,47 @@ proptest! {
         own in any::<bool>(),
     ) {
         let (rs, primary) = raw;
-        let text = Text::from("x".repeat(LEN).as_str());
-        let snap = text.snapshot();
-        // 位置を昇順にして重ならない編集を作る
-        let mut cuts: Vec<usize> = edits.iter().flat_map(|e| [e.0, e.1]).collect();
-        cuts.sort_unstable();
-        let es: Vec<Edit> = cuts
-            .as_chunks::<2>().0.iter()
-            .zip(edits.iter())
-            .map(|(c, e)| Edit { range: ByteRange::from(c[0]..c[1]), insert: e.2.as_str().into() })
-            .collect();
-        let cs = ChangeSet::from_sorted_edits(&snap, es).unwrap();
+        let cs = cs_of(&edits);
         let policy = if own { MapPolicy::Own } else { MapPolicy::Other };
         let before = build(&rs, primary).merged(LEN);
         let after = before.map(&cs, policy);
         check_invariants(&after, cs.len_after());
+    }
+
+    // spec: 03 §4.6, 03 §6.4: 並べ替え・併合をしていない (昇順でない・重なる) Selection でも、Range ごとに写した結果と同じ
+    #[test]
+    fn selection_の写像は_range_ごとの写像と同じ(
+        raw in raw_selection(),
+        merge in any::<bool>(),
+        edits in proptest::collection::vec((0usize..=LEN, 0usize..=LEN, "[a-z]{0,4}"), 0..6),
+        own in any::<bool>(),
+    ) {
+        let (rs, primary) = raw;
+        let cs = cs_of(&edits);
+        let policy = if own { MapPolicy::Own } else { MapPolicy::Other };
+        let s = build(&rs, primary);
+        let s = if merge { s.merged(LEN) } else { s };
+        prop_assert_eq!(s.map(&cs, policy), old_selection_map(&s, &cs, policy));
+    }
+
+    // spec: 03 §6.4: 寄せる向きの混ざった Range の並びでも、Range ごとに写した結果と同じ (向き・順・数)
+    #[test]
+    fn range_の並びの写像は_range_ごとの写像と同じ(
+        raw in proptest::collection::vec(
+            (0usize..=LEN + 5, 0usize..=LEN + 5, any::<bool>(), any::<bool>()),
+            0..10,
+        ),
+        edits in proptest::collection::vec((0usize..=LEN, 0usize..=LEN, "[a-z]{0,4}"), 0..6),
+    ) {
+        let cs = cs_of(&edits);
+        let bias = |after: bool| if after { Bias::After } else { Bias::Before };
+        let rs: Vec<(Range, Bias, Bias)> = raw
+            .iter()
+            .map(|&(a, h, s, e)| (Range::new(ByteOff(a), ByteOff(h)), bias(s), bias(e)))
+            .collect();
+        let want: Vec<Range> = rs.iter().map(|(r, s, e)| old_map_ends(r, *s, *e, &cs)).collect();
+        prop_assert_eq!(Range::map_all(rs.iter().copied(), &cs), want);
+        let same: Vec<Range> = rs.iter().map(|(r, s, _)| r.map(&cs, *s)).collect();
+        prop_assert_eq!(Range::map_all(rs.iter().map(|(r, s, _)| (*r, *s, *s)), &cs), same);
     }
 }

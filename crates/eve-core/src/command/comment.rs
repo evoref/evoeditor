@@ -9,7 +9,7 @@
 use eve_text::{ByteOff, ByteRange, Edit, LineIdx, Selection, TextRead};
 use eve_view::MessageLevel;
 
-use crate::command::line_ops::{active, commit, heads_at_line_start, map_range, target_blocks};
+use crate::command::line_ops::{active, commit, heads_at_line_start, map_ranges, target_blocks};
 use crate::command::{
     CommandCtx, CommandKind, CommandRegistry, CommandResult, Permission, RejectReason, ids,
 };
@@ -170,10 +170,7 @@ fn toggle_comment(ctx: &mut CommandCtx<'_>) -> CommandResult {
     // 写し方は §15.4 のインデントの操作と同じ (CMT-5)
     let at_line_start = heads_at_line_start(doc.text(), &sel);
     commit(ctx, ids::EDIT_TOGGLE_COMMENT, edits, move |_, cs| {
-        sel.iter()
-            .zip(&at_line_start)
-            .map(|(r, &s)| map_range(r, s, cs))
-            .collect()
+        map_ranges(&sel, &at_line_start, cs)
     })
 }
 

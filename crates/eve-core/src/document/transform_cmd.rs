@@ -6,7 +6,7 @@
 //! 再読込 (`Origin::Reload` の置き換え) を始めたら、待っている変換は取り消す。適用は 1 つの Transaction
 //! (`Origin::Command`・`UndoGroupHint::Break`) で、選択は TXT-5 のとおりに置く。
 //!
-//! 適用の後の選択は、Range の数と `ChangeSet` の演算の数に比例する費用で決める (位置の写像は昇順に 1 回だけ進める。文書の
+//! 適用の後の選択は、Range の数と `ChangeSet` の演算の数に比例する費用で決める (位置はまとめて 1 回で写す。文書の
 //! 大きさに比例する複写と走査をしない)。単語の位置と、文書の全体の並べ替えの主のカーソルは、適用の後の本文で、その単語・
 //! その行の書記素だけを数えて決める。
 //!
@@ -17,7 +17,7 @@
 #![deny(clippy::disallowed_methods)]
 
 use eve_text::{
-    Bias, ByteOff, ByteRange, ChangeSet, Op, Range, Selection, TextRead, next_grapheme_boundary,
+    Bias, ByteOff, ByteRange, ChangeSet, Range, Selection, TextRead, next_grapheme_boundary,
     word_at,
 };
 use eve_view::{CommandId, DocumentId, MessageLevel, Revision, ViewId};
@@ -154,67 +154,8 @@ fn graphemes_between(t: &dyn TextRead, start: ByteOff, end: ByteOff) -> usize {
     n
 }
 
-/// 昇順の位置を `ChangeSet` で写す (`ChangeSet::map_pos` と同じ結果)。通り過ぎた演算は読み直さないので、昇順に問い合わせる
-/// 限り、全体の費用は問い合わせの数と演算の数の和に比例する。昇順でない問い合わせは `map_pos` で答える。
-struct Mapper<'a> {
-    cs: &'a ChangeSet,
-    /// 次に読む演算と、その演算の始まりの (変換の前, 変換の後) の位置。
-    i: usize,
-    old: usize,
-    new: usize,
-}
-
-impl<'a> Mapper<'a> {
-    fn new(cs: &'a ChangeSet) -> Mapper<'a> {
-        Mapper {
-            cs,
-            i: 0,
-            old: 0,
-            new: 0,
-        }
-    }
-
-    fn map(&mut self, p: ByteOff, bias: Bias) -> ByteOff {
-        let p = p.0;
-        if p < self.old {
-            return self.cs.map_pos(ByteOff(p), bias);
-        }
-        let ops = self.cs.ops();
-        while let Some(op) = ops.get(self.i) {
-            match op {
-                Op::Retain(k) => {
-                    if p < self.old + k {
-                        return ByteOff(self.new + (p - self.old));
-                    }
-                    self.old += k;
-                    self.new += k;
-                }
-                Op::Delete(k) => {
-                    if p <= self.old + k {
-                        return match (bias, ops.get(self.i + 1)) {
-                            (Bias::After, Some(Op::Insert(s))) => ByteOff(self.new + s.len()),
-                            _ => ByteOff(self.new),
-                        };
-                    }
-                    self.old += k;
-                }
-                Op::Insert(s) => {
-                    if p == self.old {
-                        return match bias {
-                            Bias::Before => ByteOff(self.new),
-                            Bias::After => ByteOff(self.new + s.len()),
-                        };
-                    }
-                    self.new += s.len();
-                }
-            }
-            self.i += 1;
-        }
-        ByteOff(self.new)
-    }
-}
-
 /// 変換の後の選択の Range の置き方 (適用の前に決め、適用の後の本文で位置にする)。
+#[derive(Debug, PartialEq)]
 enum Place {
     /// 写像で決まる Range。
     Mapped(Range),
@@ -229,30 +170,10 @@ enum Place {
     LineCol { line: usize, col: usize },
 }
 
-/// 空でない Range: 始まりを前寄り・終わりを後ろ寄りに写し、向きを保つ (変換した文字列の全体を選ぶ。待つ間に選択を変えて
-/// いても同じ規則)。
-fn map_spanning(m: &mut Mapper<'_>, r: &Range) -> Range {
-    let s = m.map(r.start(), Bias::Before);
-    let e = m.map(r.end(), Bias::After);
-    if r.is_forward() {
-        Range::new(s, e)
-    } else {
-        Range::new(e, s)
-    }
-}
-
-/// 自分の編集として写す (`MapPolicy::Own`。消した空白の中のカーソルは行末へ寄る)。
-fn map_own(m: &mut Mapper<'_>, r: &Range) -> Range {
-    let (s, e) = (m.map(r.start(), Bias::After), m.map(r.end(), Bias::After));
-    if r.is_forward() {
-        Range::new(s, e)
-    } else {
-        Range::new(e, s)
-    }
-}
-
 /// 変換の後の選択の置き方 (TXT-5) と主の Range の番号。`doc` は変換の前の文書、`ranges` は `ChangeSet` を作った対象の範囲
 /// ([`target_ranges`]。昇順)。選択と対象は、どちらも昇順に 1 回だけ進めて照らす。
+///
+/// spec: 03 §15.8
 fn plan_selection(
     doc: &Document,
     ask: &TransformAsk,
@@ -278,80 +199,70 @@ fn plan_selection(
     let rs = before.ranges();
     let mut order: Vec<usize> = (0..rs.len()).collect();
     order.sort_by_key(|&i| (rs[i].start(), rs[i].end()));
-    let mut m = Mapper::new(cs);
-    let mut out: Vec<Option<Place>> = (0..rs.len()).map(|_| None).collect();
+    // Range ごとの、写す範囲 (始まりと終わりを寄せる向き) と、単語のカーソルの書記素の数。既定は自分の編集として写す
+    // (`MapPolicy::Own`。消した空白の中のカーソルは行末へ寄る)。全部を決めた後に、まとめて写す
+    let mut out: Vec<((Range, Bias, Bias), Option<usize>)> = rs
+        .iter()
+        .map(|r| ((*r, Bias::After, Bias::After), None))
+        .collect();
+    // 始まりを前寄り・終わりを後ろ寄りに写す (変換した文字列の全体)
+    let spanning = |r: Range| (r, Bias::Before, Bias::After);
     let mut j = 0usize;
     match ask.op {
         TransformOp::Upper | TransformOp::Lower => {
             let words = matches!(ask.target, Target::Ranges { words: true, .. });
-            // 同じ単語の続くカーソルは、前のカーソルの写した単語を使う (写像の問い合わせを昇順に保つ)
-            let mut last: Option<(usize, ByteOff, ByteOff)> = None;
             for i in order {
                 let r = &rs[i];
-                let place = if !r.is_empty() {
-                    Place::Mapped(map_spanning(&mut m, r))
+                if !r.is_empty() {
+                    // 向きを保って、変換した文字列の全体を選ぶ (待つ間に選択を変えていても同じ規則)
+                    out[i].0 = spanning(*r);
                 } else if words {
                     while j < ranges.len() && ranges[j].end < r.head {
                         j += 1;
                     }
-                    match ranges.get(j).filter(|w| w.start <= r.head) {
-                        Some(w) => {
-                            let (start, end) = match last {
-                                Some((k, s, e)) if k == j => (s, e),
-                                _ => (m.map(w.start, Bias::Before), m.map(w.end, Bias::After)),
-                            };
-                            last = Some((j, start, end));
-                            Place::Word {
-                                start,
-                                end,
-                                n: graphemes_between(t, w.start, r.head),
-                            }
-                        }
-                        None => Place::Mapped(map_own(&mut m, r)),
+                    if let Some(w) = ranges.get(j).filter(|w| w.start <= r.head) {
+                        out[i] = (
+                            spanning(Range::new(w.start, w.end)),
+                            Some(graphemes_between(t, w.start, r.head)),
+                        );
                     }
-                } else {
-                    Place::Mapped(map_own(&mut m, r))
-                };
-                out[i] = Some(place);
+                }
             }
         }
         TransformOp::SortAscending | TransformOp::SortDescending => {
             // 各ブロックの Range はブロックの全体 (最初の行の行頭から最後の行の区切りの直前まで、前向き)
             let blocks = line_blocks(t, ranges);
-            let mut last: Option<(usize, Range)> = None;
+            // 同じブロックの続く Range は、前の Range のブロックの範囲を使う
+            let mut last: Option<(usize, ByteRange)> = None;
             for i in order {
-                let r = &rs[i];
-                let line = t.byte_to_line(r.start()).0;
+                let line = t.byte_to_line(rs[i].start()).0;
                 while j < blocks.len() && blocks[j].1 < line {
                     j += 1;
                 }
-                let place = match blocks.get(j).filter(|b| b.0 <= line) {
-                    Some(&b) => {
-                        let range = match last {
-                            Some((k, r)) if k == j => r,
-                            _ => {
-                                let c = block_content(t, b);
-                                Range::new(m.map(c.start, Bias::Before), m.map(c.end, Bias::After))
-                            }
-                        };
-                        last = Some((j, range));
-                        Place::Mapped(range)
-                    }
-                    None => Place::Mapped(map_own(&mut m, r)),
-                };
-                out[i] = Some(place);
+                if let Some(&b) = blocks.get(j).filter(|b| b.0 <= line) {
+                    let c = match last {
+                        Some((k, c)) if k == j => c,
+                        _ => block_content(t, b),
+                    };
+                    last = Some((j, c));
+                    out[i].0 = spanning(Range::new(c.start, c.end));
+                }
             }
         }
-        TransformOp::TrimTrailing => {
-            for i in order {
-                out[i] = Some(Place::Mapped(map_own(&mut m, &rs[i])));
-            }
-        }
+        TransformOp::TrimTrailing => {}
     }
-    let places = out
+    let mapped = Range::map_all(out.iter().map(|(r, _)| *r), cs);
+    let places = mapped
         .into_iter()
-        .zip(rs)
-        .map(|(p, r)| p.unwrap_or(Place::Mapped(*r)))
+        .zip(out)
+        .map(|(r, (_, n))| match n {
+            Some(n) => Place::Word {
+                start: r.anchor,
+                end: r.head,
+                n,
+            },
+            None => Place::Mapped(r),
+        })
         .collect();
     (places, before.primary_index())
 }
@@ -634,19 +545,22 @@ impl EditorState {
 
     /// 文書の変更で、待っている変換の対象の範囲を写像する (TXT-6: 作り直すときは、投入したときの範囲をその後の
     /// `ChangeSet` で写像した範囲を使う)。始まりは後ろ寄り・終わりは前寄りで写し、端に足した文字を対象に入れない。
+    ///
+    /// spec: 03 §15.8
     pub(crate) fn map_text_transform(&mut self, doc: DocumentId, cs: &ChangeSet) {
         for p in self.io.pending.values_mut() {
             if let Pending::TextTransform(ask) = p
                 && ask.doc == doc
                 && let Target::Ranges { ranges, .. } = &mut ask.target
             {
-                // 範囲は昇順で重ならないので、始まりと終わりの問い合わせも昇順
-                let mut m = Mapper::new(cs);
-                for r in ranges.iter_mut() {
-                    let s = m.map(r.start, Bias::After);
-                    let e = m.map(r.end, Bias::Before);
-                    *r = ByteRange::new(s, e.max(s));
-                }
+                let ends = ranges
+                    .iter()
+                    .map(|r| (Range::new(r.start, r.end), Bias::After, Bias::Before));
+                // 消えた範囲は長さ 0 (`ByteRange::new` が、始まりより前の終わりを始まりに揃える)
+                *ranges = Range::map_all(ends, cs)
+                    .into_iter()
+                    .map(|q| ByteRange::new(q.anchor, q.head))
+                    .collect();
             }
         }
     }
@@ -671,50 +585,268 @@ impl EditorState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use eve_text::{Edit, Snapshot};
+    use crate::document::TextFormat;
+    use eve_text::{Op, Text};
+    use proptest::prelude::*;
 
-    #[test]
-    fn 昇順の写像は_map_pos_と同じ() {
-        let t = Snapshot::from("abcdefghij");
-        let cs = ChangeSet::from_sorted_edits(
-            &t,
-            [
-                Edit {
-                    range: ByteRange::new(ByteOff(1), ByteOff(3)),
-                    insert: "XYZ".into(),
-                },
-                Edit {
-                    range: ByteRange::new(ByteOff(5), ByteOff(5)),
-                    insert: "Q".into(),
-                },
-                Edit {
-                    range: ByteRange::new(ByteOff(7), ByteOff(9)),
-                    insert: "".into(),
-                },
+    // 前の実装: 昇順の問い合わせを 1 つずつ写す `Mapper` と、それを使う `plan_selection`。
+    struct Mapper<'a> {
+        cs: &'a ChangeSet,
+        /// 次に読む演算と、その演算の始まりの (変換の前, 変換の後) の位置。
+        i: usize,
+        old: usize,
+        new: usize,
+    }
+
+    impl<'a> Mapper<'a> {
+        fn new(cs: &'a ChangeSet) -> Mapper<'a> {
+            Mapper {
+                cs,
+                i: 0,
+                old: 0,
+                new: 0,
+            }
+        }
+
+        fn map(&mut self, p: ByteOff, bias: Bias) -> ByteOff {
+            let p = p.0;
+            if p < self.old {
+                return self.cs.map_pos(ByteOff(p), bias);
+            }
+            let ops = self.cs.ops();
+            while let Some(op) = ops.get(self.i) {
+                match op {
+                    Op::Retain(k) => {
+                        if p < self.old + k {
+                            return ByteOff(self.new + (p - self.old));
+                        }
+                        self.old += k;
+                        self.new += k;
+                    }
+                    Op::Delete(k) => {
+                        if p <= self.old + k {
+                            return match (bias, ops.get(self.i + 1)) {
+                                (Bias::After, Some(Op::Insert(s))) => ByteOff(self.new + s.len()),
+                                _ => ByteOff(self.new),
+                            };
+                        }
+                        self.old += k;
+                    }
+                    Op::Insert(s) => {
+                        if p == self.old {
+                            return match bias {
+                                Bias::Before => ByteOff(self.new),
+                                Bias::After => ByteOff(self.new + s.len()),
+                            };
+                        }
+                        self.new += s.len();
+                    }
+                }
+                self.i += 1;
+            }
+            ByteOff(self.new)
+        }
+    }
+
+    /// 空でない Range: 始まりを前寄り・終わりを後ろ寄りに写し、向きを保つ (変換した文字列の全体を選ぶ。待つ間に選択を変えて
+    /// いても同じ規則)。
+    fn map_spanning(m: &mut Mapper<'_>, r: &Range) -> Range {
+        let s = m.map(r.start(), Bias::Before);
+        let e = m.map(r.end(), Bias::After);
+        if r.is_forward() {
+            Range::new(s, e)
+        } else {
+            Range::new(e, s)
+        }
+    }
+
+    /// 自分の編集として写す (`MapPolicy::Own`。消した空白の中のカーソルは行末へ寄る)。
+    fn map_own(m: &mut Mapper<'_>, r: &Range) -> Range {
+        let (s, e) = (m.map(r.start(), Bias::After), m.map(r.end(), Bias::After));
+        if r.is_forward() {
+            Range::new(s, e)
+        } else {
+            Range::new(e, s)
+        }
+    }
+
+    fn old_plan_selection(
+        doc: &Document,
+        ask: &TransformAsk,
+        ranges: &[ByteRange],
+        before: &Selection,
+        cs: &ChangeSet,
+    ) -> (Vec<Place>, usize) {
+        let t = doc.text();
+        if matches!(
+            (ask.op, &ask.target),
+            (
+                TransformOp::SortAscending | TransformOp::SortDescending,
+                Target::Whole
+            )
+        ) {
+            // 文書の全体の並べ替え: 主のカーソルを同じ行・桁 (書記素) に置いた 1 つのカーソル (区切りは動かないので行の番号は
+            // 変わらない)。桁は今の行の書記素だけを数える (長大行は列の索引、03 §14.4)
+            let head = before.primary().head;
+            let line = t.byte_to_line(head).0;
+            let col = crate::ui_model::chrome::grapheme_column(doc, head);
+            return (vec![Place::LineCol { line, col }], 0);
+        }
+        let rs = before.ranges();
+        let mut order: Vec<usize> = (0..rs.len()).collect();
+        order.sort_by_key(|&i| (rs[i].start(), rs[i].end()));
+        let mut m = Mapper::new(cs);
+        let mut out: Vec<Option<Place>> = (0..rs.len()).map(|_| None).collect();
+        let mut j = 0usize;
+        match ask.op {
+            TransformOp::Upper | TransformOp::Lower => {
+                let words = matches!(ask.target, Target::Ranges { words: true, .. });
+                // 同じ単語の続くカーソルは、前のカーソルの写した単語を使う (写像の問い合わせを昇順に保つ)
+                let mut last: Option<(usize, ByteOff, ByteOff)> = None;
+                for i in order {
+                    let r = &rs[i];
+                    let place = if !r.is_empty() {
+                        Place::Mapped(map_spanning(&mut m, r))
+                    } else if words {
+                        while j < ranges.len() && ranges[j].end < r.head {
+                            j += 1;
+                        }
+                        match ranges.get(j).filter(|w| w.start <= r.head) {
+                            Some(w) => {
+                                let (start, end) = match last {
+                                    Some((k, s, e)) if k == j => (s, e),
+                                    _ => (m.map(w.start, Bias::Before), m.map(w.end, Bias::After)),
+                                };
+                                last = Some((j, start, end));
+                                Place::Word {
+                                    start,
+                                    end,
+                                    n: graphemes_between(t, w.start, r.head),
+                                }
+                            }
+                            None => Place::Mapped(map_own(&mut m, r)),
+                        }
+                    } else {
+                        Place::Mapped(map_own(&mut m, r))
+                    };
+                    out[i] = Some(place);
+                }
+            }
+            TransformOp::SortAscending | TransformOp::SortDescending => {
+                // 各ブロックの Range はブロックの全体 (最初の行の行頭から最後の行の区切りの直前まで、前向き)
+                let blocks = line_blocks(t, ranges);
+                let mut last: Option<(usize, Range)> = None;
+                for i in order {
+                    let r = &rs[i];
+                    let line = t.byte_to_line(r.start()).0;
+                    while j < blocks.len() && blocks[j].1 < line {
+                        j += 1;
+                    }
+                    let place = match blocks.get(j).filter(|b| b.0 <= line) {
+                        Some(&b) => {
+                            let range = match last {
+                                Some((k, r)) if k == j => r,
+                                _ => {
+                                    let c = block_content(t, b);
+                                    Range::new(
+                                        m.map(c.start, Bias::Before),
+                                        m.map(c.end, Bias::After),
+                                    )
+                                }
+                            };
+                            last = Some((j, range));
+                            Place::Mapped(range)
+                        }
+                        None => Place::Mapped(map_own(&mut m, r)),
+                    };
+                    out[i] = Some(place);
+                }
+            }
+            TransformOp::TrimTrailing => {
+                for i in order {
+                    out[i] = Some(Place::Mapped(map_own(&mut m, &rs[i])));
+                }
+            }
+        }
+        let places = out
+            .into_iter()
+            .zip(rs)
+            .map(|(p, r)| p.unwrap_or(Place::Mapped(*r)))
+            .collect();
+        (places, before.primary_index())
+    }
+
+    fn ask(op: TransformOp, target: Target) -> TransformAsk {
+        TransformAsk {
+            doc: DocumentId(1),
+            view: ViewId(1),
+            op,
+            target,
+            revision: Revision::default(),
+            retried: false,
+        }
+    }
+
+    proptest! {
+        // spec: 03 §15.8 (TXT-5): まとめて写した選択の置き方は、1 つずつ写した (前の実装の) 置き方と同じ
+        #[test]
+        fn 変換の後の選択の置き方は前の実装と同じ(
+            pieces in proptest::collection::vec(
+                prop_oneof![Just("ab"), Just("B"), Just("ß"), Just("ŉ"), Just(" "), Just("  "), Just("\n"), Just("あ")],
+                0..40,
+            ),
+            picks in proptest::collection::vec((0usize..60, 0usize..60, any::<bool>()), 1..8),
+            primary in 0usize..8,
+            // 待つ間に選択が変わった場合 (対象と選択が別)
+            other in proptest::option::of(proptest::collection::vec((0usize..60, 0usize..60), 1..4)),
+            op in prop_oneof![
+                Just(TransformOp::Upper),
+                Just(TransformOp::Lower),
+                Just(TransformOp::SortAscending),
+                Just(TransformOp::SortDescending),
+                Just(TransformOp::TrimTrailing),
             ],
-        )
-        .expect("編集");
-        for bias in [Bias::Before, Bias::After] {
-            let mut m = Mapper::new(&cs);
-            for p in 0..=11 {
-                assert_eq!(
-                    m.map(ByteOff(p), bias),
-                    cs.map_pos(ByteOff(p), bias),
-                    "{p} {bias:?}"
-                );
-            }
+        ) {
+            let body: String = pieces.concat();
+            let doc = Document::from_text(Text::from(body.as_str()), TextFormat::new_document());
+            let t = doc.text();
+            let range = |a: usize, h: usize| {
+                Range::new(ByteOff(a % (body.len() + 1)), ByteOff(h % (body.len() + 1)))
+            };
+            let rs: Vec<Range> = picks
+                .iter()
+                .map(|&(a, h, empty)| if empty { range(h, h) } else { range(a, h) })
+                .collect();
+            let primary = primary % rs.len();
+            let before = Selection::new(rs, primary).expect("1 つ以上").normalized(t);
+            // 対象の決め方 (TXT-1)
+            let asked = match other {
+                Some(v) => Selection::new(v.iter().map(|&(a, h)| range(a, h)).collect(), 0)
+                    .expect("1 つ以上")
+                    .normalized(t),
+                None => before.clone(),
+            };
+            let nonempty: Vec<ByteRange> = asked
+                .iter()
+                .filter(|r| !r.is_empty())
+                .map(|r| ByteRange::new(r.start(), r.end()))
+                .collect();
+            let target = if !nonempty.is_empty() {
+                Target::Ranges { ranges: nonempty, words: false }
+            } else if op.is_line_op() {
+                Target::Whole
+            } else {
+                Target::Ranges { ranges: cursor_words(t, &asked), words: true }
+            };
+            let ask = ask(op, target);
+            let ranges = target_ranges(t, op, &ask.target);
+            let cs = build_text_transform(t, op, &ranges, &CancelToken::new())
+                .expect("取り消していない")
+                .changes;
+            prop_assert_eq!(
+                plan_selection(&doc, &ask, &ranges, &before, &cs),
+                old_plan_selection(&doc, &ask, &ranges, &before, &cs)
+            );
         }
-        // 前後の向きを混ぜた昇順の問い合わせ (同じ位置を Before → After)
-        let mut m = Mapper::new(&cs);
-        for p in 0..=11 {
-            for bias in [Bias::Before, Bias::After] {
-                assert_eq!(m.map(ByteOff(p), bias), cs.map_pos(ByteOff(p), bias));
-            }
-        }
-        // 昇順でない問い合わせも同じ答え
-        assert_eq!(
-            m.map(ByteOff(2), Bias::After),
-            cs.map_pos(ByteOff(2), Bias::After)
-        );
     }
 }

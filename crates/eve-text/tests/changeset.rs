@@ -299,11 +299,33 @@ proptest! {
         let want: Vec<ByteOff> = ps.iter().map(|(p, b)| cs.map_pos(*p, *b)).collect();
         let before = eve_text::map_sorted_steps();
         prop_assert_eq!(cs.map_sorted(&ps), want);
-        // 費用は演算の数 + 位置の数
-        prop_assert_eq!(
-            eve_text::map_sorted_steps() - before,
-            (cs.ops().len() + ps.len()) as u64
-        );
+        // 費用は最後の位置までの演算の数 + 位置の数
+        let steps = eve_text::map_sorted_steps() - before;
+        prop_assert!(steps <= (cs.ops().len() + ps.len()) as u64, "{}", steps);
+        prop_assert!(!ps.is_empty() || steps == 0, "写すものが無ければ演算をたどらない: {}", steps);
+    }
+
+    // spec: 03 §6.4: 順を問わない位置の並びを写す map_all は、位置ごとの map_pos と同じ (費用は演算の数 + 位置の数のまま)
+    #[test]
+    fn map_all_は順を問わず位置ごとの_map_pos_と同じ(
+        s in any_text(),
+        raw in raw_edits(),
+        picks in prop::collection::vec((0usize..64, any::<bool>()), 0..24),
+    ) {
+        let t = Text::from(s.as_str());
+        let (cs, _) = make_cs(&t, &s, &raw);
+        let ps: Vec<(ByteOff, Bias)> = picks
+            .iter()
+            .map(|(p, after)| {
+                let bias = if *after { Bias::After } else { Bias::Before };
+                (ByteOff(p % (s.len() + 3)), bias)
+            })
+            .collect();
+        let want: Vec<ByteOff> = ps.iter().map(|(p, b)| cs.map_pos(*p, *b)).collect();
+        let before = eve_text::map_sorted_steps();
+        prop_assert_eq!(cs.map_all(&ps), want);
+        let steps = eve_text::map_sorted_steps() - before;
+        prop_assert!(steps <= (cs.ops().len() + ps.len()) as u64, "{}", steps);
     }
 
     // spec: 03 §6.4 CS4: map_pos は単調非減少。Before <= After。範囲は新しい文書の中
