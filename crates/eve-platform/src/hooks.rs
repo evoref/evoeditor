@@ -80,8 +80,9 @@ pub(crate) fn value(name: &str) -> Option<u64> {
 /// - feature `test-hooks`: 環境変数 `EVE_TEST_HOOK=fail_<point>=<errno>` で、その点を毎回失敗させる (別プロセスの試験用)。
 ///   errno は数で書く (読めなければ panic する: 黙って何も差し替えずに試験が通るのを防ぐ)。
 ///
-/// Unix の保存 (`unix_fs.rs`) だけが使う。呼び出し点 (名前は OS に依らない):
-/// `replace` (既存の T の置換の rename)・`in_place_open` (直接上書きで T を開く)・`open_read` (読むために開く)・`rename_noreplace` (新規ファイルの上書きしない移動。Linux は `renameat2`)・
+/// Unix の保存 (`unix_fs.rs` と、`inplace.rs` の T を開く所) と読込 (`fs_common.rs` の `open_read`) だけが使う。呼び出し点 (名前は
+/// OS に依らない): `replace` (既存の T の置換の rename)・`in_place_open` (直接上書きで T を開く)・`open_read` (読むために開く)・
+/// `rename_noreplace` (新規ファイルの上書きしない移動。Linux は `renameat2`)・
 /// `link` / `unlink_after_link` (その退路)・`excl_create` / `replace_empty` / `unlink_empty` (第 3 の退路の空の T の作成・
 /// 置き換えの rename・片付け)・`fsync` (一時ファイル)・`fsync_dir` (ディレクトリ)・
 /// `fsync_flag_dir` (保存中フラグの置き場所)・`fsync_dir_tmp` (第 3 の退路の前の、一時ファイルのフォルダ)・`stat_empty` (第 3 の退路で

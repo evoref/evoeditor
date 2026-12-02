@@ -298,7 +298,8 @@ pub(crate) fn write_in_place(
             return Err(conflict(Some(FileStamp::from_meta(&now, None))));
         }
     }
-    let orig_len = orig.len;
+    // 照合しない保存 (`Expect::Any`) では、開くまでの間に T の長さが変わり得る: 開いたハンドルの長さで見る
+    let orig_len = handle_meta.as_ref().map_or(orig.len, fs::Metadata::len);
 
     // 4. 事前バックアップ (開いたハンドルから読む)
     if let (Some(bak), Some(sd)) = (backup_final.as_ref(), state_dir) {

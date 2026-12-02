@@ -88,7 +88,7 @@ use crate::hooks;
 use crate::inflight::FlagGuard;
 use crate::save_check::{self, Written};
 use crate::sys::{
-    can_read_write, can_write, euid, fsync, get_xattr, list_xattrs, matches, rename_noreplace,
+    can_read_write, can_write, euid, fsync, get_xattr_at, list_xattrs, matches, rename_noreplace,
     same_file_state, set_xattr,
 };
 
@@ -195,11 +195,13 @@ const ACL_ACCESS: &[u8] = b"system.posix_acl_access";
 /// ディレクトリの既定 ACL (一時ファイルが継承する)。
 const ACL_DEFAULT: &[u8] = b"system.posix_acl_default";
 
-/// T の xattr と POSIX ACL を tmp に写す。写せなかった種類を返す。
+/// T (`src`) の xattr と POSIX ACL を tmp に写す。写せなかった種類を返す。T はパスで読む: 開けない T (他のプログラムが共有を
+/// 許さずに開いている `DrvFs` のファイル・読む権限の無いファイル) の属性も黙って失わない (05 §4.3、Issue #705)。読む間に T が
+/// 別のファイルに替わったら、置換の直前の照合 (手順 4b) が見つける。
 /// `with_acl` が偽なら、アクセス ACL (`system.posix_acl_access`) は写さずに `Security` を失ったとする
 /// (グループを合わせられないとき。写すと、ACL が mode のグループのビット (mask) と other のビットを
 /// 書き直し、元の mode を別のグループに当てたのと同じになる。05 §4.1 手順 4)。
-fn copy_xattrs(src: &File, dst: &File, with_acl: bool) -> Vec<AttrKind> {
+fn copy_xattrs(src: &Path, dst: &File, with_acl: bool) -> Vec<AttrKind> {
     let mut lost = Vec::new();
     let names = match list_xattrs(src) {
         Ok(n) => n,
@@ -219,7 +221,7 @@ fn copy_xattrs(src: &File, dst: &File, with_acl: bool) -> Vec<AttrKind> {
         } else {
             continue;
         };
-        let ok = get_xattr(src, &name)
+        let ok = get_xattr_at(src, &name)
             .and_then(|v| set_xattr(dst, &name, &v))
             .is_ok();
         if !ok && !lost.contains(&kind) {
@@ -370,18 +372,47 @@ fn held_by_other(e: &io::Error) -> bool {
 }
 
 /// `t` への操作の `EACCES` が、権限の不足ではなく、Windows 側の他のプログラムが `t` を開いているため (共有違反) と見込めるか。
-/// 9p (WSL2 の `DrvFs`) の上で、`t` の mode と `access` が読み書きの両方を許すときだけ (`DrvFs` の mode は Windows の ACL と
-/// 読み取り専用の属性から作られるので、書く・読む権限の不足はここで除かれる)。mode も見るのは、root の `access` が mode に
-/// 依らず通るため。`t` が無いときは、`t` の権限の不足ではない。ほかの FS の `EACCES` は、これまでどおり権限の不足とみなす。
+/// 9p (WSL2 の `DrvFs`) の上で、`t` の mode と `access` が読み書きの両方を許すときだけ (`metadata` なしの `DrvFs` の mode は
+/// Windows の ACL と読み取り専用の属性から作られるので、書く・読む権限の不足の多くはここで除かれる。ACL の削除・同期の拒否は
+/// 映らず、`metadata` 付きでは mode が ACL と違い得る)。mode も見るのは、root の `access` が mode に依らず通るため。`t` が無いときは、`t` の権限の不足ではない。ほかの FS の `EACCES` は、これまでどおり権限の不足とみなす。
 // spec: 05 §4.3 の「使用中と権限の不足の見分け」(Issue #705)
 pub(crate) fn held_on_drvfs(e: &io::Error, t: &Path) -> bool {
+    // ほとんどの失敗はここで決まる (T を調べない)
     if e.raw_os_error() != Some(libc::EACCES) || !(hooks::on_9p_override() || crate::sys::on_9p(t))
     {
         return false;
     }
-    match fs::metadata(t) {
-        Ok(m) => m.mode() & 0o444 != 0 && m.mode() & 0o222 != 0 && can_read_write(t),
-        Err(e) => e.kind() == io::ErrorKind::NotFound,
+    looks_held(match fs::metadata(t) {
+        Ok(m) => TargetAccess::Present {
+            mode: m.mode(),
+            rw_granted: can_read_write(t),
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => TargetAccess::Missing,
+        Err(_) => TargetAccess::Unknown,
+    })
+}
+
+/// 9p の上で `EACCES` になった T の様子 (`held_on_drvfs` の判定の材料)。
+#[derive(Clone, Copy, Debug)]
+enum TargetAccess {
+    Missing,
+    /// `rw_granted`: `access(R_OK | W_OK)` が通るか。
+    Present {
+        mode: u32,
+        rw_granted: bool,
+    },
+    Unknown,
+}
+
+/// 9p の上の `EACCES` を使用中と見込むか (`held_on_drvfs` の条件 (3))。mode と `access` の両方が要る。
+// spec: 05 §4.3 の「使用中と権限の不足の見分け」
+fn looks_held(t: TargetAccess) -> bool {
+    match t {
+        TargetAccess::Missing => true,
+        TargetAccess::Present { mode, rw_granted } => {
+            mode & 0o444 != 0 && mode & 0o222 != 0 && rw_granted
+        }
+        TargetAccess::Unknown => false,
     }
 }
 
@@ -531,9 +562,8 @@ impl UnixFs {
                         FileStamp::from_meta(&now, None),
                     ))));
                 }
-                Err(gone) if gone.kind == FsErrorKind::NotFound => {
-                    return Err(ReplaceFailed::Untouched(FsError::conflict(None)));
-                }
+                // T が無いときも: もう rename を試しているので、他者が消したのか、失敗した rename の途中なのかを確かめられない。
+                // 一時ファイルが新しい内容の唯一の写しかもしれない
                 Err(_) => return Err(ReplaceFailed::Uncertain(held_error(e))),
             }
         }
@@ -884,16 +914,14 @@ impl FileSystem for UnixFs {
                     lose(AttrKind::Security);
                 }
             }
-            if (opts.preserve.streams_xattr || opts.preserve.security)
-                && let Ok(src) = File::open(&target)
-            {
-                copy_xattrs(&src, &file, same_group)
+            if opts.preserve.streams_xattr || opts.preserve.security {
+                copy_xattrs(&target, &file, same_group)
                     .into_iter()
                     .for_each(&mut lose);
                 // T に ACL が無いのに親の既定 ACL を tmp が継承すると、元と違う相手に読める (05 §4.3)
                 if opts.preserve.security
-                    && get_xattr(&src, ACL_ACCESS).is_err()
-                    && File::open(&parent).is_ok_and(|d| get_xattr(&d, ACL_DEFAULT).is_ok())
+                    && get_xattr_at(&target, ACL_ACCESS).is_err()
+                    && get_xattr_at(&parent, ACL_DEFAULT).is_ok()
                 {
                     lose(AttrKind::Security);
                 }
@@ -1273,8 +1301,33 @@ true
         drop(f);
         let r = save(&ufs, &a, b"b", Expect::Any).unwrap();
         assert!(r.warnings.is_empty(), "{:?}", r.warnings);
-        let f = File::open(&a).unwrap();
-        assert_eq!(get_xattr(&f, b"user.eve_test").unwrap(), b"v1");
+        assert_eq!(get_xattr_at(&a, b"user.eve_test").unwrap(), b"v1");
+    }
+
+    // T を読むために開けなくても、拡張属性を黙って失わない: 値を読めなければ警告する (読む権限の無い T。DrvFs の共有なしで
+    // 開かれた T はパスで読めて写る。実機の試験は drvfs_in_use)
+    // spec: 05 §4.3 の「xattr / ACL の複製」
+    // verifies: FR-106
+    #[test]
+    fn 読めない_t_の_xattr_を黙って失わない() {
+        if euid() == 0 {
+            return; // root は読む権限に縛られない
+        }
+        let t = Tmp::new("xattr-unreadable");
+        let ufs = UnixFs::default();
+        let a = t.p("a.txt");
+        fs::write(&a, b"a").unwrap();
+        if set_xattr(&File::open(&a).unwrap(), b"user.eve_test", b"v1").is_err() {
+            return; // この FS は user xattr に対応しない
+        }
+        fs::set_permissions(&a, fs::Permissions::from_mode(0o200)).unwrap();
+        let r = save(&ufs, &a, b"b", Expect::Any).unwrap();
+        assert_eq!(
+            r.warnings,
+            vec![SaveWarning::AttrsNotPreserved {
+                what: vec![AttrKind::StreamsXattr]
+            }]
+        );
     }
 
     #[test]
@@ -2389,37 +2442,142 @@ true
         }
     }
 
-    // 再試行の待ちの間に他者が T を書いた・消したら、置き換えずに Conflict (手順 4b と同じ)
+    // 見分けの条件 (3) の表: mode の読み・書きと `access` のどれか 1 つでも欠ければ使用中とみなさない。root の `access` は mode に
+    // 依らず通るので、mode も要る
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」
+    #[test]
+    fn 使用中の見込みには_mode_と_access_の両方が要る() {
+        let at = |mode, rw_granted| TargetAccess::Present { mode, rw_granted };
+        for (t, want) in [
+            (at(0o100_777, true), true),
+            (at(0o100_644, true), true),
+            (at(0o100_555, true), false), // root で、書くビットが無い
+            (at(0o100_333, true), false), // root で、読むビットが無い
+            (at(0o100_000, true), false),
+            (at(0o100_777, false), false), // mode は許すが、access が通らない
+            (at(0o100_555, false), false),
+            (TargetAccess::Missing, true),
+            (TargetAccess::Unknown, false),
+        ] {
+            assert_eq!(looks_held(t), want, "{t:?}");
+        }
+    }
+
+    // 再試行の待ちの間に他者が T を書いたら、置き換えずに Conflict (手順 4b と同じ)
     // spec: 05 §4.3 の「使用中と権限の不足の見分け」
     // verifies: FR-117
     #[test]
     fn drvfs_の再試行の間に他者が変えたら置き換えない() {
-        for gone in [false, true] {
-            let t = Tmp::new(&format!("drvfs-changed-{gone}"));
+        let t = Tmp::new("drvfs-changed");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        fs::write(&a, b"old\n").unwrap();
+        let expect = stamp_of(&ufs, &a);
+        let _p = hooks::pretend_9p();
+        let _g = hooks::inject_errno("replace", libc::EACCES);
+        let b = a.clone();
+        hooks::on_point("replace_waited", move || {
+            fs::write(&b, b"theirs, longer\n").unwrap();
+        });
+        let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
+        assert!(
+            matches!(&e.kind, FsErrorKind::Conflict { current: Some(_) }),
+            "{e:?}"
+        );
+        assert_eq!(fs::read(&a).unwrap(), b"theirs, longer\n");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_files(&t), 0);
+    }
+
+    // 待った後に T が無い・調べられないときは、rename を試した後なので原因が分からない: Busy + TargetUncertain で、一時ファイルと
+    // フラグを残す
+    // spec: 05 §4.1 手順 8、05 §4.3 の「使用中と権限の不足の見分け」
+    // verifies: FR-107
+    #[test]
+    fn drvfs_の再試行の待ちの後に_t_を確かめられなければ一時ファイルを残す() {
+        for gone in [true, false] {
+            if !gone && euid() == 0 {
+                continue; // root は検索の権限に縛られない
+            }
+            let t = Tmp::new(&format!("drvfs-lost-{gone}"));
             let ufs = with_state(&t);
-            let a = t.p("a.txt");
+            let sub = t.p("sub");
+            fs::create_dir(&sub).unwrap();
+            let restore = RestoreMode(sub.clone());
+            let a = sub.join("a.txt");
             fs::write(&a, b"old\n").unwrap();
             let expect = stamp_of(&ufs, &a);
             let _p = hooks::pretend_9p();
             let _g = hooks::inject_errno("replace", libc::EACCES);
-            let b = a.clone();
+            let (b, dir) = (a.clone(), sub.clone());
             hooks::on_point("replace_waited", move || {
                 if gone {
                     fs::remove_file(&b).unwrap();
                 } else {
-                    fs::write(&b, b"theirs, longer\n").unwrap();
+                    fs::set_permissions(&dir, fs::Permissions::from_mode(0o600)).unwrap();
                 }
             });
             let e = save(&ufs, &a, b"new\n", expect).unwrap_err();
-            assert!(
-                matches!(&e.kind, FsErrorKind::Conflict { current } if current.is_none() == gone),
-                "{e:?}"
+            drop(restore);
+            assert_eq!(
+                (e.kind, e.detail),
+                (FsErrorKind::Busy, Some(FsErrorDetail::TargetUncertain)),
+                "gone={gone}"
             );
-            let want: Option<&[u8]> = (!gone).then_some(b"theirs, longer\n");
-            assert_eq!(fs::read(&a).ok().as_deref(), want);
-            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
-            assert_eq!(flag_files(&t), 0);
+            let left: Vec<PathBuf> = fs::read_dir(&sub)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .filter(|p| *p != a)
+                .collect();
+            assert_eq!(left.len(), 1, "gone={gone} {left:?}");
+            assert_eq!(fs::read(&left[0]).unwrap(), b"new\n");
+            assert_eq!(flag_files(&t), 1, "gone={gone}");
         }
+    }
+
+    // 照合しない保存 (`Expect::Any`) は待った後も見直さず、再試行した rename で置き換える (手順 4b を省くのと同じ)
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」
+    #[test]
+    fn drvfs_の照合しない保存は待った後に見直さない() {
+        let t = Tmp::new("drvfs-any");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        fs::write(&a, b"old\n").unwrap();
+        let _p = hooks::pretend_9p();
+        let _g = hooks::inject_errno("replace", libc::EACCES);
+        let b = a.clone();
+        hooks::on_point("replace_waited", move || {
+            fs::write(&b, b"theirs, longer\n").unwrap();
+        });
+        save(&ufs, &a, b"new\n", Expect::Any).expect("置き換える");
+        assert_eq!(fs::read(&a).unwrap(), b"new\n");
+        assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+        assert_eq!(flag_files(&t), 0);
+    }
+
+    // 照合しない直接上書きは、開く再試行の間に T が伸びても、古い末尾を残さない (長さは開いたハンドルで見る)
+    // spec: 05 §4.4 手順 7
+    #[test]
+    fn 直接上書きの再試行の間に伸びた末尾を残さない() {
+        let t = Tmp::new("drvfs-inplace-grown");
+        let ufs = with_state(&t);
+        let a = t.p("a.txt");
+        fs::write(&a, b"o\n").unwrap();
+        let _p = hooks::pretend_9p();
+        let _g = hooks::inject_errno("in_place_open", libc::EACCES);
+        let b = a.clone();
+        hooks::on_point("in_place_open_failed", move || {
+            fs::write(&b, b"theirs, much longer\n").unwrap();
+        });
+        ufs.write_in_place(
+            &FsPath::new(a.clone()),
+            &mut Bytes(Some(b"new\n")),
+            4,
+            &SaveOptions::user_file(Expect::Any),
+            &eve_core::CancelToken::new(),
+        )
+        .expect("書ける");
+        assert_eq!(fs::read(&a).unwrap(), b"new\n");
     }
 
     // 置換の失敗の後に T が無傷と確かめられなければ、使用中の見込みでも再試行せず、一時ファイルとフラグを残す。種類は Busy

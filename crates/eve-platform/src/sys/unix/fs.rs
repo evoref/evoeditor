@@ -110,12 +110,13 @@ pub(crate) fn fallocate_keep_size(file: &File, new_alloc: u64) -> io::Result<()>
 
 // ---------- xattr ----------
 
-/// `f` の xattr の名前の一覧。対応しない FS (ENOTSUP) は空。
+/// `p` の xattr の名前の一覧 (リンクは辿る)。対応しない FS (ENOTSUP) は空。開かずに読むので、読む権限が無くても、他のプログラムが
+/// 共有を許さずに開いていても (WSL の `DrvFs`。05 §4.3) 一覧できる。
 #[cfg(target_os = "linux")]
-pub(crate) fn list_xattrs(f: &File) -> io::Result<Vec<Vec<u8>>> {
-    let fd = f.as_raw_fd();
-    // SAFETY: 長さを問い合わせるだけ (バッファなし)。
-    let n = unsafe { libc::flistxattr(fd, std::ptr::null_mut(), 0) };
+pub(crate) fn list_xattrs(p: &Path) -> io::Result<Vec<Vec<u8>>> {
+    let path = c_path(p)?;
+    // SAFETY: NUL 終端のパス。長さを問い合わせるだけ (バッファなし)。
+    let n = unsafe { libc::listxattr(path.as_ptr(), std::ptr::null_mut(), 0) };
     if n < 0 {
         let e = io::Error::last_os_error();
         return if e.raw_os_error() == Some(libc::ENOTSUP) {
@@ -126,8 +127,8 @@ pub(crate) fn list_xattrs(f: &File) -> io::Result<Vec<Vec<u8>>> {
     }
     // n >= 0 を確かめた後
     let mut buf = vec![0u8; n.unsigned_abs()];
-    // SAFETY: `buf` は `n` バイト。
-    let n = unsafe { libc::flistxattr(fd, buf.as_mut_ptr().cast(), buf.len()) };
+    // SAFETY: NUL 終端のパス。`buf` は `buf.len()` バイト。
+    let n = unsafe { libc::listxattr(path.as_ptr(), buf.as_mut_ptr().cast(), buf.len()) };
     if n < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -137,6 +138,34 @@ pub(crate) fn list_xattrs(f: &File) -> io::Result<Vec<Vec<u8>>> {
         .filter(|s| !s.is_empty())
         .map(<[u8]>::to_vec)
         .collect())
+}
+
+/// `p` の xattr `name` の値 (リンクは辿る)。開かずに読む (`list_xattrs` と同じ)。
+#[cfg(target_os = "linux")]
+pub(crate) fn get_xattr_at(p: &Path, name: &[u8]) -> io::Result<Vec<u8>> {
+    let path = c_path(p)?;
+    let c = CString::new(name).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+    // SAFETY: NUL 終端のパスと名前。長さの問い合わせ。
+    let n = unsafe { libc::getxattr(path.as_ptr(), c.as_ptr(), std::ptr::null_mut(), 0) };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // n >= 0 を確かめた後
+    let mut buf = vec![0u8; n.unsigned_abs()];
+    // SAFETY: NUL 終端のパスと名前。`buf` は `buf.len()` バイト。
+    let n = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            c.as_ptr(),
+            buf.as_mut_ptr().cast(),
+            buf.len(),
+        )
+    };
+    if n < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    buf.truncate(n.unsigned_abs());
+    Ok(buf)
 }
 
 #[cfg(target_os = "linux")]
@@ -174,8 +203,14 @@ pub(crate) fn set_xattr(f: &File, name: &[u8], value: &[u8]) -> io::Result<()> {
 /// Linux 以外: 対応しない FS と同じ (空)。**注意**: 呼び側 (`copy_xattrs`) は失った属性が無いとみなすので、macOS などでは
 /// 拡張属性 (Finder のタグ・`com.apple.*`) を黙って失う (05 §4.1 の「黙って失わない」に反する)。移すときに実装する (v1.x)。
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn list_xattrs(_: &File) -> io::Result<Vec<Vec<u8>>> {
+pub(crate) fn list_xattrs(_: &Path) -> io::Result<Vec<Vec<u8>>> {
     Ok(Vec::new())
+}
+
+/// Linux 以外: `ENOTSUP`。
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn get_xattr_at(_: &Path, _: &[u8]) -> io::Result<Vec<u8>> {
+    Err(io::Error::from_raw_os_error(libc::ENOTSUP))
 }
 
 /// Linux 以外: `ENOTSUP`。

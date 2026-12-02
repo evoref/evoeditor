@@ -471,7 +471,8 @@ impl EditorState {
     }
 
     /// 保存の失敗を `ui.confirm.save_failed` で示す (03 §9.7 (e))。本文にメッセージ `key` の text を入れる。
-    /// 材料が無ければ (文書が閉じている等) メッセージだけ示す。`retry` は Busy のときだけ (何も書いていないので照合は通る)。
+    /// 材料が無ければ (文書が閉じている等) メッセージだけ示す。`retry` は Busy のときだけ (ふつうは T が無傷なので照合は通る。
+    /// detail が `TargetUncertain` の Busy (05 §4.1 手順 8) では T が変わっていることがあり、再試行は照合で `Conflict` になり得る)。
     pub(crate) fn report_save_failure(
         &mut self,
         ask: Option<SaveFailedAsk>,

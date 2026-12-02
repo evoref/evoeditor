@@ -206,6 +206,42 @@ fn 使用中の直接上書きと読込も_busy() {
     h.wait();
 }
 
+/// Linux 側の拡張属性の操作 (`python3`。この crate の試験だけのために xattr の依存を足さない)。
+fn xattr(p: &Path, code: &str) -> String {
+    let out = Command::new("python3")
+        .args(["-c", &format!("import os,sys; p=sys.argv[1]; {code}")])
+        .arg(p)
+        .output()
+        .expect("python3");
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .expect("UTF-8")
+        .trim()
+        .to_owned()
+}
+
+/// 保存の準備の間は共有なしで開かれていて T を読むために開けなくても、再試行で置き換わったら拡張属性は写っている。
+// spec: 05 §4.3 の「使用中と権限の不足の見分け」
+// verifies: FR-106
+#[test]
+fn 共有なしで使用中の間に始めた保存も拡張属性を保つ() {
+    let Some(c) = Case::new("xattr") else { return };
+    xattr(c.file.as_path(), "os.setxattr(p, 'user.t', b'v')");
+    let h = Holder::open(c.file.as_path(), "Read", "None", 900);
+    assert!(
+        fs::File::open(c.file.as_path()).is_err(),
+        "保存を始めるときは開けない"
+    );
+    let r = c.atomic().expect("相手が閉じれば保存できる");
+    assert_eq!(c.body(), b"new\n");
+    assert!(r.warnings.is_empty(), "{:?}", r.warnings);
+    assert_eq!(
+        xattr(c.file.as_path(), "print(os.getxattr(p, 'user.t').decode())"),
+        "v"
+    );
+    h.wait();
+}
+
 // 削除の共有を許して開いている相手には、これまでどおり待たずに置き換わる
 #[test]
 fn 削除の共有を許していれば待たずに置き換わる() {

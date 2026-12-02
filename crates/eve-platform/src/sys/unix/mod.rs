@@ -19,7 +19,7 @@ use crate::save_check::IdAcrossReplace;
 
 pub(crate) use fs::{
     can_read_write, can_write, clear_nonblocking, fallocate_keep_size, fsync, get_xattr,
-    list_xattrs, rename_noreplace, set_xattr,
+    get_xattr_at, list_xattrs, rename_noreplace, set_xattr,
 };
 
 pub(crate) fn euid() -> u32 {
@@ -218,9 +218,13 @@ pub(crate) fn fs_class(_path: &Path) -> FsClass {
 /// `path` が 9p (WSL2 の `DrvFs` を含む) の上にあるか。`path` を調べられなければ (無いなど) 親のフォルダで見る。
 #[cfg(target_os = "linux")]
 pub(crate) fn on_9p(path: &Path) -> bool {
-    statfs_type(path)
-        .or_else(|e| path.parent().map_or(Err(e), statfs_type))
-        .is_ok_and(|t| t == P9_FS)
+    statfs_type_or_parent(path).is_ok_and(|t| t == P9_FS)
+}
+
+/// `path` の FS の `f_type`。`path` を調べられなければ親のフォルダのもの。
+#[cfg(target_os = "linux")]
+fn statfs_type_or_parent(path: &Path) -> io::Result<u32> {
+    statfs_type(path).or_else(|e| path.parent().map_or(Err(e), statfs_type))
 }
 
 /// Linux 以外の Unix に WSL は無い。
@@ -345,6 +349,26 @@ mod tests {
         assert_eq!(classify(0x6573_5546), net, "fuse");
         assert_eq!(classify(0x0102_1997), net, "9p");
         assert_eq!(FsClass::UNKNOWN.across_replace, IdAcrossReplace::MayChange);
+    }
+
+    // 無い T (置換の途中で消えたなど) は、親のフォルダの FS で見る
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」の (2)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 無いパスの_fs_の種類は親のフォルダで見る() {
+        let dir = std::env::temp_dir();
+        let missing = dir.join(format!("eve-no-such-file-{}", std::process::id()));
+        assert!(statfs_type(&missing).is_err());
+        assert_eq!(
+            statfs_type_or_parent(&missing).unwrap(),
+            statfs_type(&dir).unwrap()
+        );
+        // /proc は一時ディレクトリと違う FS: 在るパスは自分の FS で見る
+        assert_eq!(
+            statfs_type_or_parent(Path::new("/proc/self/stat")).unwrap(),
+            0x9fa0
+        );
+        assert!(statfs_type_or_parent(Path::new("/no/such/dir/file")).is_err());
     }
 
     #[test]
