@@ -519,8 +519,8 @@ CI ランナーの wall-clock は変動が大きい (共有 VM) ため、絶対�
 |---|---|---|---|
 | `x86_64-unknown-linux-gnu` (v0.1) | `ubuntu-24.04` | Linux CI の対象 crate のビルドとヘッドレスのテスト (L0〜L3。v0.2 の M7 から `eve-platform` の Unix の実装の試験を含む、02 §4.7)。カバレッジと fuzz は夜間 (§6.3)。無通信の strace 検査 (§3.6) は v0.2 の NFR-501 AC-2 (v0.1 の NFR-501 AC-1 は Windows の依存の禁止リストと R3 のレビュー) | 毎 PR |
 | `x86_64-unknown-linux-musl` / `aarch64-unknown-linux-musl` (Linux を出荷する版) | `ubuntu-24.04` / `ubuntu-24.04-arm` + `musl-tools` | 全テスト (静的バイナリで nextest。配布物と同じターゲット) | 毎 PR / main・release |
-| `x86_64-unknown-linux-gnu` の配布物 (deb / rpm を作る版。1.0 の後、OQ-112) | `ubuntu-24.04` (zigbuild 2.31) | ビルド + 全テスト + BM-104 / BM-202 の musl 比較 | main / 夜間 (配布物に加えた場合は release も) |
-| `aarch64-unknown-linux-gnu` (deb / rpm を作る版。1.0 の後、OQ-112) | `ubuntu-24.04-arm` (zigbuild 2.31) | ビルド + テスト | main / 夜間 |
+| `x86_64-unknown-linux-gnu` の配布物 (deb / rpm を作る版。v0.6 の枠、OQ-112) | `ubuntu-24.04` (zigbuild 2.31) | ビルド + 全テスト + BM-104 / BM-202 の musl 比較 | main / 夜間 (配布物に加えた場合は release も) |
+| `aarch64-unknown-linux-gnu` (deb / rpm を作る版。v0.6 の枠、OQ-112) | `ubuntu-24.04-arm` (zigbuild 2.31) | ビルド + テスト | main / 夜間 |
 | glibc 2.31 互換 (gnu 版を配布する場合のみ。Linux を出荷する版) | `ubuntu-24.04` + コンテナ `ubuntu:20.04` で **実行のみ** (zigbuild 生成物を持ち込み `evoeditor --version` + L5 スモーク) | NFR-401 の下限確認 (ビルド環境の glibc 固定、05 §16.2) | main / release |
 | `x86_64-pc-windows-msvc` (v0.1) | `windows-2025` | 全 crate の全テスト + E2E (ConPTY、§3.6) + `build-release-smoke` | 毎 PR |
 | `aarch64-pc-windows-msvc` (Tier B、v0.2 から) | `windows-11-arm` (公開リポジトリ向け ARM ランナー。不可なら x64 からクロスビルドのみ、OQ-102) | ビルドのみ (ランナーがあれば全テスト) | release |
@@ -674,7 +674,7 @@ v0.1 の公開側で用意するのは `eve-view` の型の規則 (`#[non_exhaus
 | 安全 (ワークスペース設定) | ワークスペース設定と `.editorconfig` を読む版なので、01 NFR-502 AC-1 (外部コマンドを書いたワークスペース設定のファイルを開いてもプロセスが起動されない) と、FR-705 AC-2 / AC-3 (保留する項目を適用しない・所有者の検査) の試験が通る。所有者の検査は Windows と Linux の両方の CI で走る | CI |
 | 互換 | 上の表・v0.2 の表・v0.4 の表の手の確認に、v0.5 で足した操作を加える: 分割とペインの移動・タブライン (Windows Terminal・conhost・WSL2 の tmux)、ファインダと横断検索 (10 万ファイルの木と、Shift_JIS のファイルを含む木)、ファイル監視 (外部のエディタでの保存・削除、WSL2 の `/mnt/c` とネットワーク FS での縮退)、所有者の検査 (Windows の昇格した端末で作ったフォルダ・OneDrive・UNC・ドライブの直下のフォルダ・exFAT のドライブと `workspace.safe_directories`、Linux の `/tmp`、WSL2 の `/mnt/c`)、行コメントのキー (`Ctrl+/` が届くか。日本語の配列で、Windows 版の Windows Terminal と conhost、その中の WSL、tmux の `extended-keys` の `on` と `always` (tmux が `ctrl+_` の拡張の形で送るなら、VT の経路で `ctrl+/` に正規化するかを段 3 の PR で決める))、Dev Drive (ReFS) と NTFS の 2 台目のドライブの直下のリポジトリの所有者の検査、複数カーソル (IME の確定を含む。主でないカーソルの反転)・対応括弧の下線 (conhost で下線が出るか。03 §4.7.1)。手順は M31〜M33 の各仕様の PR で `docs/compat/checklist.md` に足す | `docs/compat/<version>/`。**M34 の Could** (判定の条件にしない。各段が入った版で確かめる。03 §15.9.1): Windows Terminal・conhost に加えて、tmux (`mouse on`・`extended-keys` の `on` と `always`)・SSH 越し・GNOME Terminal (IBus)・macOS Terminal.app / iTerm2 で、ダブル / トリプルクリック (tmux で押下が二重に届かないか・間隔)、`Ctrl+K` の 2 打目 (`U` `I` `J` `K` `B`、`Ctrl` を離し損ねたとき)、`Alt+U` / `Alt+I` / `Alt+J` / `Alt+K` と `Alt+↑` / `Alt+↓` の届き方 (Windows Terminal は `Alt+↑` を横取りするので `Ctrl+K ↑`。macOS の端末は `Alt` + 文字を送らない想定)、`Ctrl+L` (行の選択) と `Ctrl+Shift+L`、自動閉じ (IME が ON のとき、短い貼り付け)、矩形のモードのドラッグ、相対行番号の再描画 |
 
-**v0.6 の判定 (上の表への追加と読み替え、2026-12-02)**: v0.6 は上の表・v0.2 の表・v0.4 の表・v0.5 の表の各行を同じ形で判定し、次を加える (08 §2.7 の追加ゲート (a)〜(j))。PO の決定 (2026-12-02) で v0.6.0 までに入れると決めた項目 (FR-801〜803・FR-123・FR-126・FR-121・FR-119・FR-709 / FR-710・FR-508 の残り・FR-110・FR-607 の中核) は、01 の優先度が Should / Could でも判定の条件にする。枠の項目 (FR-607 の端の機能・ポーリングによる監視 (OQ-78)・シェル補完・man・binstall のメタデータ・再現ビルド (Should)) は条件にせず、入らなかったものは 08 §7 に繰り越しを記録する。保留の項目 (Windows のコード署名・Homebrew・Scoop・winget・AUR・crates.io への公開。PO の指示 2026-12-02) は含めない。この表は範囲と条件を決めたもので、計測の細目と試験の名前は各マイルストーンの仕様の PR でこの表に足す。
+**v0.6 の判定 (上の表への追加と読み替え、2026-12-02)**: v0.6 は上の表・v0.2 の表・v0.4 の表・v0.5 の表の各行を同じ形で判定し、次を加える (08 §2.7 の追加ゲート (a)〜(j))。PO の決定 (2026-12-02) で v0.6.0 までに入れると決めた項目 (FR-801〜803・FR-123・FR-126・FR-121・FR-119・FR-709 / FR-710・FR-508 の残り・FR-110・FR-607 の中核) は、01 の優先度が Should / Could でも判定の条件にする。枠の項目 (FR-607 の端の機能・ポーリングによる監視 (OQ-78)・シェル補完・man・binstall のメタデータ・deb / rpm・再現ビルド (Should)) は条件にせず、入らなかったものは 08 §7 に繰り越しを記録する。保留の項目 (Windows のコード署名・Homebrew・Scoop・winget・AUR・crates.io への公開。PO の指示 2026-12-02) は含めない。この表は範囲と条件を決めたもので、計測の細目と試験の名前は各マイルストーンの仕様の PR でこの表に足す。
 
 | ゲート | v0.6 で加える・読み替える条件 | 記録 |
 |---|---|---|
@@ -812,7 +812,7 @@ v0.1 の Must (01 §4.2 の 87 件。v0.1 の範囲は案 L、確定 (ユーザ�
      publish した後は同じ版のタグを付け直さない (成果物を差し替えない)。直すときは次のパッチ版を出す (§9.3)
 5. ビルド (release.yml):
    - Windows: x86_64 (v0.1 の配布物はこれのみ、確定 (ユーザー回答))。CRT は静的リンク (`+crt-static`、11 §1 の `.cargo/config.toml`)。aarch64 (クロス、Tier B ビルドのみ) は v0.2 から。Authenticode (保留、OQ-75)
-   - Linux / macOS (それらを出荷する v0.2 から): Linux musl (zigbuild または musl-tools、完全静的、OQ-112。**実装 (v0.2 の M7、2026-11-01)**: `build-linux` のジョブが `cargo xtask dist --target <x86_64|aarch64>-unknown-linux-musl` で tar.gz・`.debug`・`SHA256SUMS` を作る。aarch64 は Arm のランナー (`ubuntu-24.04-arm`) で作る。Rust の musl ターゲットが同梱する musl と自前の crt で静的にリンクするので、musl-tools も zigbuild も要らない)、Linux gnu (deb/rpm を作る版から (1.0 の後、08 §7)。musl 版が目標を超えた版ではその版から、OQ-112)、macOS aarch64 / x86_64 (各ネイティブランナー。v0.2 は ad-hoc 署名。Developer ID 署名 + notarytool による公証の取得時期と適用は未決、OQ-76)
+   - Linux / macOS (それらを出荷する v0.2 から): Linux musl (zigbuild または musl-tools、完全静的、OQ-112。**実装 (v0.2 の M7、2026-11-01)**: `build-linux` のジョブが `cargo xtask dist --target <x86_64|aarch64>-unknown-linux-musl` で tar.gz・`.debug`・`SHA256SUMS` を作る。aarch64 は Arm のランナー (`ubuntu-24.04-arm`) で作る。Rust の musl ターゲットが同梱する musl と自前の crt で静的にリンクするので、musl-tools も zigbuild も要らない)、Linux gnu (deb/rpm を作る版から (v0.6 の枠、08 §2.7)。musl 版が目標を超えた版ではその版から、OQ-112)、macOS aarch64 / x86_64 (各ネイティブランナー。v0.2 は ad-hoc 署名。Developer ID 署名 + notarytool による公証の取得時期と適用は未決、OQ-76)
    - 分割デバッグ情報 (.pdb/.dSYM/.debug) を別アセットに (05 §18.6)
    - THIRD-PARTY-NOTICES.md (cargo about) を同梱。man・補完スクリプトは v0.6 の枠 (Could。05 §18.2)
 6. 検証 (release.yml): Windows のランナーで「アーカイブ展開 → zip の内容物の検査 (§8.2 の「配布物」) →
@@ -831,7 +831,7 @@ v0.1 の Must (01 §4.2 の 87 件。v0.1 の範囲は案 L、確定 (ユーザ�
     同じ版の成果物は差し替えずに次のパッチ版で出す (§9.4)
 11. crates.io (**保留**、PO の指示 2026-12-02。それまでの決定は確定 (ユーザー回答、OQ-20 / 10 の残件 #1): 1.0 の前。v0.1 は公開しないので、それまでは手順 11 を飛ばす。名前の空きは v0.1 のリリース前と各リリースの前に照会する): cargo publish を依存順 (eve-view → eve-text → eve-encoding → eve-config → eve-core → eve-platform → eve-host → eve-tui → evoeditor。eve-protocol は dev 用で公開しない。eve-testkit は外部の消費者が版を固定して使う公開 crate として、eve-host の後に公開する (12 §4.1)。eve-docs-tables・eve-test-helpers・eve-bench・xtask は `publish = false`)。release-plz による自動化は v0.2 以降の候補 (OQ-74)。
     公開 crate は 1.0 まで 0.x で公開され、12 §4.1 の範囲外の公開 API は「安定性の保証なし」と crate 文書 (README / lib.rs の doc) に明記する。外部の消費者は `=0.y.z` か git タグで固定する想定 (OQ-157)。crate 名は OQ-01 の確定前に公開しない
-12. パッケージ (**保留**、PO の指示 2026-12-02。deb/rpm は 1.0 の後、cargo binstall は v0.6 の枠。05 §18.1: v0.1 は GitHub Releases + `cargo install --locked --git` のみ): Homebrew tap formula bump (bot)、Scoop bucket (bot)、AUR (手動/bot)、winget PR (wingetcreate)、deb/rpm を Release に添付、cargo binstall メタデータ
+12. パッケージ (**保留**、PO の指示 2026-12-02。deb/rpm と cargo binstall は v0.6 の枠で、保留に含まない。05 §18.1: v0.1 は GitHub Releases + `cargo install --locked --git` のみ): Homebrew tap formula bump (bot)、Scoop bucket (bot)、AUR (手動/bot)、winget PR (wingetcreate)、deb/rpm を Release に添付、cargo binstall メタデータ
 13. 告知・08-roadmap の繰り越し記録更新
 ```
 
@@ -950,7 +950,7 @@ bugfix リリースはパッチ版 (`0.y.z` の z、§9.1) で出し、`hotfix/*
 | OQ-107 | Miri の導入 | **未決**: 導入しない (eve-text は unsafe なし、R5 対象 crate の FFI は Miri で実行不能) | 裁量 / — |
 | OQ-143 | クラッシュ一貫性テストの道具 (§6.3) | **確定 (ユーザー回答、2026-11-01)**: LazyFS。メタデータ (作成・rename) の損失は模擬しない限界を受け入れ、dm-log-writes は必要になったときに足す補助とする (見直しの条件は 10 の OQ-143) | 裁量 / 回答済み |
 | OQ-144 | 自前仮想画面モデル (§3.5) の範囲 | **未決**: 曖昧幅・絵文字・VS16・PUA の 4 軸を設定可能にし、`vt100` は L5 の読取用途に限定 | 裁量 / v0.1 中 |
-| OQ-112 | Linux の配布物 (musl のみ) の判定材料 | **確定 (ユーザー回答、2026-11-04)**: musl 静的のみ。musl 版の BM-104 / BM-202 が目標を超えたら gnu 版を追加し (§5.2、05 §17.3)、gnu 版との比は記録する。gnu 版は deb / rpm を作る版 (1.0 の後へ送った、08 §7) で追加 | PO / 確定 |
+| OQ-112 | Linux の配布物 (musl のみ) の判定材料 | **確定 (ユーザー回答、2026-11-04)**: musl 静的のみ。musl 版の BM-104 / BM-202 が目標を超えたら gnu 版を追加し (§5.2、05 §17.3)、gnu 版との比は記録する。gnu 版は deb / rpm を作る版 (v0.6 の枠、08 §2.7) で追加 | PO / 確定 |
 | OQ-113 | 数値目標の統計量 (p50 / p99、p99.9 は参考値) と測定条件 | **確定 (ユーザー回答)**: 01 §3 の値。BM-103b は 1,000 回で p50 / p99 を判定し、p99.9 は参考値として記録する (ゲートにしない。01 §3.0 の「統計」。v0.1 は Windows の基準機)。条件は 01 §3.0.1 | PO / 回答済み |
 | ADR-0039 / OQ-44 / OQ-101 / OQ-106 | 品質ゲートの版分割 (本書での読み方) | v0.1 のリリースゲートの範囲は **ADR-0039 (確定 (ユーザー回答))**: fuzz (`fuzz_decode` の 1 ターゲット)・C を含む依存 0・Must AC (§8.2)。契約版 1 の固定と推移的依存の総数は v0.1 のゲートにしない。カバレッジのゲートは v0.5 (OQ-101、確定 (ユーザー回答))、NFR-601 の 5 名は v1.0 (OQ-106、確定 (ユーザー回答))、8 時間ソークと 1.0 の判定条件は OQ-44 (確定 (ユーザー回答)、上の OQ-44 の行)。実装着手ゲートの分割 (G1a / G1b / G1c) は OQ-115 で、本表の対象ではない | ADR-0039 は確定 (ユーザー回答)。OQ-44 は確定 (ユーザー回答、2026-10-28) |
 | OQ-157 | 公開 API の互換方針: `cargo semver-checks` をゲートにする時期と、`0.y` の間の破壊的変更の運用 (外部の消費者 = 駆動 API クライアント等) | 確定: v0.1 リリースから **報告**、v0.6 から **ゲート** (§7.1) (破壊的変更は `y` 上げ + 移行手順 + 契約版の並行期間)。範囲は 12 §4.1、固定は `=0.y.z` / git タグ (12 §4.2) | 裁量 / v0.1 リリース前 (公開) / v1.0 リリース前 (並行期間) |

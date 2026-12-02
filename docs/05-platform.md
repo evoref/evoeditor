@@ -55,7 +55,7 @@
 | macOS | 同上 | x86_64 | `x86_64-apple-darwin` | Tier 2 (host tools。Rust 1.90 で降格) | tar.gz | 1.0 の後 (v1.x。macOS 出荷時) | Intel Mac。出荷時は **Tier B (ビルドのみ)** (CI の x86_64 macOS ランナーの減少・有料化) |
 | Linux | 任意のディストリビューション (静的リンク。カーネル 3.2 以降) | x86_64 | `x86_64-unknown-linux-musl` | Tier 2 | tar.gz | v0.2 (macOS / Linux 出荷時) | **Linux を出荷するときの配布物はこれを基本にする** (OQ-112、NFR-206)。完全静的で glibc の版に依存せず、Alpine・古い環境・コンテナでそのまま動く。アロケータは §17.3。v0.1 の CI の Linux ジョブ (ビルドとヘッドレスのテストのみ、§1.2) はこのターゲットではなくランナーのホスト (`x86_64-unknown-linux-gnu`) で行い、配布物は作らない |
 | Linux | 任意のディストリビューション (静的リンク。カーネル 4.1 以降) | aarch64 | `aarch64-unknown-linux-musl` | Tier 2 | tar.gz | v0.2 (macOS / Linux 出荷時) | Raspberry Pi 4+ (64bit OS)、AWS Graviton、Ampere |
-| Linux | glibc 2.31 以降 (Ubuntu 20.04 / Debian 11 / RHEL 9 相当) | x86_64 / aarch64 | `*-unknown-linux-gnu` | Tier 1 | tar.gz (deb / rpm は 1.0 の後) | v0.2 以降 (条件付き) | **deb / rpm を作る版で追加** (OQ-112、確定 (ユーザー回答、2026-11-04)): deb / rpm を作る版で追加する (それまでの予定は v0.6。v0.6 の計画 (2026-12-02) で 1.0 の後へ送った、08 §7)。それより前でも、musl 版が BM-104 / BM-202 の目標を超えた版では同時に追加する (§17.3)。ビルドは §16.2 (zigbuild で glibc 2.31 に固定) |
+| Linux | glibc 2.31 以降 (Ubuntu 20.04 / Debian 11 / RHEL 9 相当) | x86_64 / aarch64 | `*-unknown-linux-gnu` | Tier 1 | tar.gz (v0.6 の枠: deb, rpm) | v0.2 以降 (条件付き) | **deb / rpm を作る版で追加** (OQ-112、確定 (ユーザー回答、2026-11-04)): deb / rpm を作る v0.6 で追加する (v0.6 の計画 (2026-12-02) で枠 (Could) に置いた、08 §2.7 の M44)。それより前でも、musl 版が BM-104 / BM-202 の目標を超えた版では同時に追加する (§17.3)。ビルドは §16.2 (zigbuild で glibc 2.31 に固定) |
 
 - **非対応 (ビルドできれば歓迎、CI 非保証)**: FreeBSD / OpenBSD / NetBSD、illumos、Android (Termux)、32bit OS 全般、Windows 7/8.1 (Rust 1.78 以降が非対応)、Windows 10 1809 未満 (ConPTY / VT が無い)、`x86_64-pc-windows-gnu`。v0.1 の Windows 10 (1809 以降) は「非対応」ではなく「対象外 (未確認)」で、起動を拒まない (§9.1 の VT の確認に通れば動く) が、動作を保証しない。
 - **Windows 10 を対象に加えるときの確認事項 (公式には対応しないので、PO が指示したときだけ使う)**: (1) 1809〜2004 の ConPTY は代替スクリーンのスクロールバックとリサイズに不具合がある (§9.1 の ConPTY の癖)。対象にする最小の版を決め、それより前の版の扱い (既知の制約にするか、対象外にするか) を決める。(2) その時点の Windows Terminal が動く最小の Windows 10 の版を確かめる (**要確認**)。(3) S-06 / S-07 / S-08 / S-11 / S-20 と互換性マトリクス (§9.4) の Windows Terminal・conhost の行を Windows 10 の環境 (実機または VM) で確かめる。Microsoft による Windows 10 の通常のサポートは 2025-10 に終了している (LTSC と拡張セキュリティ更新を除く) ので、加えるかどうか自体をその版の着手前に決める (検証環境の確保は OQ-23 (d) と同じ扱い)。
@@ -1247,7 +1247,7 @@ v0.1 の配布ビルドは `x86_64-pc-windows-msvc` だけ。CI の Linux ジョ
 |---|---|---|
 | `*-pc-windows-msvc` (v0.1 は x86_64。aarch64 は v0.2 以降) | Visual Studio Build Tools (MSVC + Windows SDK)。`windows-sys` は純 Rust なのでそれ以上の SDK 依存なし | tree-sitter (v0.6) の C ソースは `cc` クレートが MSVC `cl.exe` でビルド。ARM64 はクロスコンパイル可 (`cl.exe` の arm64 ツールセット) |
 | `*-apple-darwin` (macOS 出荷時) | Xcode Command Line Tools。最小デプロイ `MACOSX_DEPLOYMENT_TARGET` は Rust の既定 (aarch64: 11.0、x86_64: 10.12) で十分 (NFR-401 の 3 メジャーより古い) | ユニバーサル化は `lipo -create` |
-| `*-unknown-linux-gnu` (deb / rpm を作る版。1.0 の後、OQ-112) | glibc 2.31 を保証するため **`cargo-zigbuild --target x86_64-unknown-linux-gnu.2.31`** でビルド (ホストの glibc に依存しない) | 新しいランナー (Ubuntu 24.04, glibc 2.39) で素直にビルドすると 2.31 環境で動かない。追加する場合は 09 の CI に zigbuild ジョブを足す |
+| `*-unknown-linux-gnu` (deb / rpm を作る版。v0.6 の枠、OQ-112) | glibc 2.31 を保証するため **`cargo-zigbuild --target x86_64-unknown-linux-gnu.2.31`** でビルド (ホストの glibc に依存しない) | 新しいランナー (Ubuntu 24.04, glibc 2.39) で素直にビルドすると 2.31 環境で動かない。追加する場合は 09 の CI に zigbuild ジョブを足す |
 | `*-unknown-linux-musl` (**Linux 出荷時の配布物**、v0.2) | `musl-tools` または zigbuild。**完全静的** (`-C target-feature=+crt-static` は musl で既定)。**実装 (v0.2 の M7、2026-11-01)**: どちらも要らない (Rust の musl ターゲットが同梱する musl と crt で静的にリンクする)。生成物は static-pie (`PT_INTERP` なし、`DT_NEEDED` 0 件。`check-dist` の (4) で検査する、09 §6.2)。同梱の musl は 1.2.5 で `renameat2` の関数が無いので、上書きしない rename はシステムコール (`SYS_renameat2`) で呼ぶ (§4.3) | `getaddrinfo` 等の DNS は v1.L (reqwest) で musl 固有の制約 (nsswitch なし)。アロケータ §17.3 |
 
 ### 16.3 ビルドプロファイル
@@ -1334,9 +1334,9 @@ opt-level = 2        # 依存は最適化 (ropey/regex のデバッグビルド�
 |---|---|
 | v0.1 | **GitHub Releases (Windows x86_64 のアーカイブ `evoeditor-0.1.0-x86_64-pc-windows-msvc.zip` + `SHA256SUMS` + minisign 署名) と `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` のみ** (OQ-20。crates.io への公開は保留 (PO の指示 2026-12-02。それまでの決定は「1.0 の前」、10 の残件 #1。名前の空きは v0.1 のリリース前と各リリースの前に照会する)。Homebrew / Scoop / AUR / winget / binstall の各チャネルは bot / formula の保守を伴い v0.1 の工数と品質ゲートを重くするため後送り)。macOS / Linux のアーカイブは **v0.1 では出荷しない** (Linux は v0.2 から。下の v0.2 の行。macOS は 1.0 の後)。Windows aarch64 のアーカイブは v0.2 以降 (Tier B)。`cargo install` には常に **`--locked`** を付ける (付けないと Cargo.lock を無視して依存の新しい版を解決し、MSRV の不一致でビルドが壊れたり、配布物と違う依存で動いたりする)。利用者の環境の要件: Windows、rustc ≥ MSRV (§16.1)、MSVC Build Tools (v0.1 の `cargo install` も Windows だけを対象にする。macOS / Linux でのビルドは保証しない) |
 | v0.2 | v0.1 のチャネルに、**Linux x86_64 / aarch64 の musl 静的版の tar.gz** (OQ-112、§1.1) を加える (`SHA256SUMS` + minisign)。Windows aarch64 は Tier B (ビルドのみ)。確定 (ユーザー回答)、OQ-15。`cargo install --locked --git` は v0.2 から Linux も対象にする。macOS aarch64 の tar.gz (ad-hoc 署名、§18.4、OQ-76) は macOS を出荷する 1.0 の後 (v1.x。ADR-0045。実機確認の手段 (基準機の追加、10 OQ-23 (d)) の確保が前提) に加え、macOS x86_64 は Tier B (ビルドのみ) |
-| v0.6 | SBOM (cyclonedx。Release に添付)。**枠 (Could。判定の条件にしない)**: `cargo binstall` 対応メタデータ (crates.io に無い crate で働く形があるかを確かめてから)、man ページ、シェル補完スクリプト (08 §2.7 の M44) |
+| v0.6 | SBOM (cyclonedx。Release に添付)。**枠 (Could。判定の条件にしない)**: `cargo binstall` 対応メタデータ (crates.io に無い crate で働く形があるかを確かめてから)、man ページ、シェル補完スクリプト、deb/rpm (`cargo-deb` / `cargo-generate-rpm` で生成し GitHub Release に添付。gnu 版から作る、OQ-112) (08 §2.7 の M44) |
 | 保留 (PO の指示 2026-12-02。再開は PO が決める。それまでの予定は v0.6) | (macOS / Linux 向けのチャネルは、その OS を出荷していることが前提) Homebrew **tap** (自前)、Scoop **bucket** (自前)、winget (microsoft/winget-pkgs へマニフェスト PR)、Windows コード署名 (§18.3)、crates.io への公開。AUR (`-bin` と source) も同じ扱いにする (v0.6 の計画 2026-12-02、08 §7)。Homebrew core は著名度条件 (30 fork / 30 watcher / 75 star 相当) を満たしてから |
-| 1.0 の後 (v0.6 の計画 2026-12-02 で送った、08 §7) | deb/rpm (`cargo-deb` / `cargo-generate-rpm` で生成し GitHub Release に添付。gnu 版から作る、OQ-112)、Nix (nixpkgs) |
+| 1.0 の後 (v0.6 の計画 2026-12-02 で送った、08 §7) | Nix (nixpkgs) |
 | 後続 | macOS の Developer ID 署名と公証 (§18.4。時期は未決で、取得時期と TUI への適用は OQ-76 で決める)、Debian/Fedora 公式リポジトリ (Rust 依存の個別パッケージ化が必要で重い。コミュニティ任せ)、Flatpak/Snap は **やらない** (サンドボックスがファイルアクセス・端末と相性悪い) |
 
 ### 18.2 アーカイブ構成
@@ -1355,7 +1355,7 @@ evoeditor-<version>-<target>.{zip|tar.gz}
 ```
 
 - Windows (v0.1): `x86_64` の zip のみ (aarch64 は v0.2 の Tier B)。
-- Linux (v0.2、Linux 出荷時): `x86_64` / `aarch64` の `-musl` を基本にする (OQ-112)。**実装 (v0.2 の M7、2026-11-01)**: `cargo xtask dist --target <三つ組>` が `evoeditor-<版>-<三つ組>.tar.gz` を作る。内容物は zip と同じ 7 ファイルで、アーカイブの直下に置く (上の図。zip と同じくトップのディレクトリを作らない)。`evoeditor` は 0755、他は 0644、所有者は 0/0、時刻は 0 に固定し、GNU tar と `gzip -n` で同じ入力から同じバイト列にする。テキストは LF に揃える。gnu 版 (glibc 2.31、zigbuild) は deb / rpm を作る版 (1.0 の後、08 §7) に追加し (musl 版が目標を超えた版ではその版から、OQ-112)、deb / rpm は gnu 版から生成する。
+- Linux (v0.2、Linux 出荷時): `x86_64` / `aarch64` の `-musl` を基本にする (OQ-112)。**実装 (v0.2 の M7、2026-11-01)**: `cargo xtask dist --target <三つ組>` が `evoeditor-<版>-<三つ組>.tar.gz` を作る。内容物は zip と同じ 7 ファイルで、アーカイブの直下に置く (上の図。zip と同じくトップのディレクトリを作らない)。`evoeditor` は 0755、他は 0644、所有者は 0/0、時刻は 0 に固定し、GNU tar と `gzip -n` で同じ入力から同じバイト列にする。テキストは LF に揃える。gnu 版 (glibc 2.31、zigbuild) は deb / rpm を作る版 (v0.6 の枠、08 §2.7 の M44) に追加し (musl 版が目標を超えた版ではその版から、OQ-112)、deb / rpm は gnu 版から生成する。
 - macOS (1.0 の後、macOS 出荷時): `aarch64` のアーカイブだけを出す (ad-hoc 署名。Developer ID 署名と公証の時期は未決、OQ-76)。`x86_64` は Tier B (ビルドのみ) でアーカイブを出さない (§18.1。ユニバーサルは §19)。
 - Windows: zip のみ (MSI/MSIX は不要。winget は portable 型で zip を扱える)。実行ファイルは `evoeditor.exe`。
 - パッケージ名 (外部のチャネル。保留、§18.1): Homebrew / Scoop は `evoeditor`、AUR は `evoeditor` と `evoeditor-bin`、deb / rpm は `evoeditor`、winget の識別子は `<発行者>.evoeditor` (OQ-01)。執筆時点 (2026-10) でこれらの名前は各チャネルで未使用 (調査は 10 の OQ-01)。
@@ -1384,7 +1384,7 @@ evoeditor-<version>-<target>.{zip|tar.gz}
 
 ### 18.2b v0.2 のインストール手順 (Linux)
 
-利用者向け README の「インストール」節の Linux の部分 (日本語・英語) の正本 (v0.2 の M7、2026-11-01)。対象は Linux の x86_64 と aarch64 の musl 静的版 (§18.2。glibc の版に依らず動く)。インストーラを持たず、管理者権限 (`sudo`) を要らない手順にする。システムの場所 (`/usr/local` 等) に置く手順は書かない (更新のたびに昇格が要る。パッケージは §18.5。deb / rpm は 1.0 の後)。
+利用者向け README の「インストール」節の Linux の部分 (日本語・英語) の正本 (v0.2 の M7、2026-11-01)。対象は Linux の x86_64 と aarch64 の musl 静的版 (§18.2。glibc の版に依らず動く)。インストーラを持たず、管理者権限 (`sudo`) を要らない手順にする。システムの場所 (`/usr/local` 等) に置く手順は書かない (更新のたびに昇格が要る。パッケージは §18.5。deb / rpm は v0.6 の枠)。
 
 | # | 手順 | 内容 |
 |---|---|---|
@@ -1422,7 +1422,7 @@ evoeditor-<version>-<target>.{zip|tar.gz}
 
 ### 18.5 Linux パッケージ
 
-**v0.2 (Linux 出荷時) の仕様** (deb / rpm 等のチャネルは §18.1。1.0 の後)。
+**v0.2 (Linux 出荷時) の仕様** (deb / rpm 等のチャネルは §18.1)。
 
 | 形式 | ツール | 備考 |
 |---|---|---|
@@ -1457,7 +1457,7 @@ evoeditor (TUI) は **エディタ内に更新機能を持たない** ([ADR-0040
 | GitHub Releases (アーカイブ) | (1) 新しい版のアーカイブ (v0.1 は `evoeditor-<version>-x86_64-pc-windows-msvc.zip`。Linux (v0.2) は `evoeditor-<version>-<x86_64|aarch64>-unknown-linux-musl.tar.gz`) と `SHA256SUMS`・`SHA256SUMS.minisig` をダウンロードする (2) §18.9 の手順で署名とハッシュを検証する (3) evoeditor をすべて終了してから、展開した `evoeditor.exe` で古い実行ファイルを置き換える (Windows は実行中の exe を置き換えられない。macOS / Linux 出荷時は `evoeditor` を同様に置き換える。Linux は §18.2b の展開先に展開し直す) (4) `evoeditor --version` で版を確かめる。使っていた版のアーカイブは §18.12 のために残しておく | v0.1〜 |
 | `cargo install --git` | `cargo install --locked --git <repo> --tag <新しい版> evoeditor` を再実行する (同じ名前の実行ファイルを置き換える。cargo が求めれば `--force` を付ける) | v0.1〜 |
 | crates.io | `cargo install --locked evoeditor` を再実行する。**crates.io に公開した時点から** の経路 (時期は OQ-20: 1.0 の前と決めていたが、保留にした (PO の指示 2026-12-02))。公開するまで README には書かない | 公開後 |
-| パッケージマネージャ | (macOS / Linux 向けはその OS の出荷後) Homebrew (`brew upgrade evoeditor`)、Scoop (`scoop update evoeditor`)、winget (`winget upgrade <発行者>.evoeditor`)、AUR (AUR ヘルパーでの更新)、deb / rpm (Release に添付した新しいパッケージを `apt install ./<ファイル>.deb` / `dnf install ./<ファイル>.rpm`)、`cargo binstall evoeditor` の再実行。各チャネルの正確なコマンドは登録したときに README に書く | 保留 (PO の指示 2026-12-02。`cargo binstall` は v0.6 の枠、deb / rpm は 1.0 の後) |
+| パッケージマネージャ | (macOS / Linux 向けはその OS の出荷後) Homebrew (`brew upgrade evoeditor`)、Scoop (`scoop update evoeditor`)、winget (`winget upgrade <発行者>.evoeditor`)、AUR (AUR ヘルパーでの更新)、deb / rpm (Release に添付した新しいパッケージを `apt install ./<ファイル>.deb` / `dnf install ./<ファイル>.rpm`)、`cargo binstall evoeditor` の再実行。各チャネルの正確なコマンドは登録したときに README に書く | 保留 (PO の指示 2026-12-02。`cargo binstall` と deb / rpm は v0.6 の枠) |
 
 - 更新の手順は **リリースノート** (各版の Release 本文に「更新の方法」の短い節と、その版で要る移行手順 (設定キーの改名など) を書く) と **利用者向け README の「更新」節** (v0.1 の成果物、01 §4.2) に書く。README の「更新」節には、本節の表・§18.11 (更新とダウングレード)・§18.12 (直前の版に戻す) の利用者向けの要約を置く。手順は配布の方法 (OQ-20) の結果に依らない書き方にし、crates.io に公開した時点で `cargo install --locked evoeditor` の行を加える。
 - 新しい版は、GitHub の Watch (Releases) またはパッケージマネージャで知る。脆弱性の通知は §18.14。
@@ -1520,7 +1520,7 @@ v0.x の間は **stable 1 本** (ADR-0040 決定 6)。プレリリース (`-alph
 | S-11 | Windows の終了イベントでの退避 | v0.1 は CTRL_CLOSE・パニック・メインがブロックした状態の CTRL_CLOSE の 3 経路で退避の到達を確かめる (§11.2)。CTRL_CLOSE の猶予 (約 5 秒) が利用者設定に依らない固定値であることと、§11.2 の時系列表 (受信から ≤ 4.5 s で `TRUE`) で間に合うことも確かめる。ログオフ / シャットダウンは隠しウィンドウ (`WM_QUERYENDSESSION` / `WM_ENDSESSION`) で受ける方式を v0.2 で実装し、v0.1 は「Windows のログオフ・シャットダウン時は未保存の内容が退避されないことがある」を既知の制約 (01 §4.6・リリースノート) にする (確定 (ユーザー回答))。Unix のシグナル分は v0.2 (macOS / Linux 出荷時) | スパイク / G1c (v0.1 M3。08 §3 S-11) |
 | S-09 | Windows の置換 API (`SetFileInformationByHandle(FileRenameInfoEx, POSIX_SEMANTICS)` を採るか) | 未決。ACL / ADS / 属性保持と中間状態の有無で判断 (§4.2)。それまでは `ReplaceFileW` (退避名を必須で渡す) + §4.6 の復旧で、`ReplaceFileW` が失敗して T が無傷なら `AtomicUnsupported` → 確認 → in-place (`MoveFileExW` で置き換えない。確定 (ユーザー回答))。kill テストの切断点は 09 §3.6 (6) (原子的保存の 4 点・置換の途中・in-place の `kill_after_inflight_flag` / `kill_mid_backup` / `kill_after_backup` / `kill_after_inplace_alloc` / `kill_mid_inplace_write`、§4.4 手順 10)。同じスパイクで XXH3-64 (§5.5) の速度だけを計測する。`cargo install --git` の経路でリポジトリの `.cargo/config.toml` (`+crt-static`) が効くかも同じ検証環境で確かめる (§16.4) | スパイク / G1c (v0.1 M3。08 §3 S-09) |
 | OQ-111 | クリップボードの実装方式 (v0.1) | **確定 (ユーザー回答)**: OS 付属の手段で実装し arboard を使わない。**v0.1 は Windows = `windows-sys` の Win32 API 直接 (+ 内部レジスタ) のみ**。OSC 52 と、macOS = `/usr/bin/pbcopy` / `pbpaste`、Linux = `/usr/bin` 配下の `wl-copy` / `wl-paste` / `xclip` / `xsel` の検出、WSL の `command` provider は v0.2 (macOS / Linux 出荷時。§8.2 / §8.3)。S-14 (v0.1 は Win32 のみ) で不成立なら arboard が退路 | 確定 (ユーザー回答) |
-| OQ-112 | Linux の配布物 | **確定 (ユーザー回答、2026-11-04)**: v0.2 は **musl 静的版だけ** (§1.1 / §18)。gnu 版 (zigbuild 2.31) は deb / rpm を作る版 (1.0 の後へ送った、08 §7) で追加。musl 版が BM-104 / BM-202 の目標を超えた版では同時に追加 (§17.3) | PO / 確定 |
+| OQ-112 | Linux の配布物 | **確定 (ユーザー回答、2026-11-04)**: v0.2 は **musl 静的版だけ** (§1.1 / §18)。gnu 版 (zigbuild 2.31) は deb / rpm を作る版 (v0.6 の枠、08 §2.7) で追加。musl 版が BM-104 / BM-202 の目標を超えた版では同時に追加 (§17.3) | PO / 確定 |
 | OQ-140 | 管理モードのローカル LLM サーバ (§13.7) のポート取得と待受 | Unix ドメインソケット / 名前付きパイプが使えるサーバではそれを使い、不可なら evoeditor が `127.0.0.1:0` を bind して空きポートを選びサーバに渡す (競合の窓は 1 回の再試行で吸収)。対応状況は S-22 (h) / S-23 で確認 | スパイク (S-23) / v1.L-b 着手前 |
 | OQ-163 | `state_dir` を使えないときの緊急退避先 | v0.1 (Windows) は `%TEMP%\eve-recovery-<SID>\` (所有者のみの DACL)、v0.2 の Unix は `$TMPDIR/eve-recovery-<uid>/` (0700) に退避し、終了時表示でそのパスを示す (02 §11.2.1。OS 別の実体は §7.5) | 提案中 (裁量) / G1c |
 | OQ-164 | 公開前の文書のうち本書の分 (インストール手順、アンインストール手順、minisign 鍵の公開場所と検証手順、脆弱性の通知と `SECURITY.md` の更新方法の案内) | §18.2a / §18.8 / §18.9 / §18.14 の案 | 提案中 (裁量) / `SECURITY.md` の最小の版は最初の push の前、インストール・アンインストールの手順と minisign の検証手順と `SECURITY.md` の更新方法の案内は v0.1 リリース前 |

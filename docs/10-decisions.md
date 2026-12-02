@@ -694,7 +694,7 @@ OQ の番号は本書で一意に振り、各文書は OQ 番号で参照する�
 
 - **状態**: **確定 (ユーザー回答)**。決定 3 の明示実行の版情報の取得は [ADR-0041](#adr-0041-明示実行の更新確認-版情報の取得のみ) (一部提案中)、決定 6 の β チャネルは [OQ-166](#28-oq-161-以降-仕上げ段階の追加起票) (提案中) で扱う。
 - **決定**:
-  1. **TUI はエディタ内に更新機能を持たない** (U-T1、v0.1〜v1.0)。利用者は配布経路ごとの手段で更新する: (a) **GitHub Releases**: 新しいアーカイブをダウンロードし、`SHA256SUMS` と minisign 署名を検証してから実行ファイルを置き換える (検証手順は [05 §18.9](05-platform.md#189-minisign-署名の検証-提案oq-164)。公開鍵は README とリポジトリ直下の `minisign.pub`)。(b) **`cargo install --locked --git <repo> --tag <新しい版> evoeditor` の再実行** (v0.1 から)。crates.io に公開した後 (時期は OQ-20、1.0 の前に確定 (ユーザー回答)) は `cargo install --locked evoeditor` の再実行も加わる。(c) **外部のチャネルを出した版から** (それまでの予定は v0.6 以降。Homebrew・Scoop・winget・AUR は保留、deb / rpm は 1.0 の後、OQ-20): Homebrew / Scoop / winget / AUR / apt 等の各更新コマンドと `cargo binstall`。更新の手順は **リリースノートと利用者向けの README の「更新」節** に書く (README の「更新」節は v0.1 の成果物、01 §4.2)。手順の正本は [05 §18.10](05-platform.md#1810-更新の方針-adr-0040)。
+  1. **TUI はエディタ内に更新機能を持たない** (U-T1、v0.1〜v1.0)。利用者は配布経路ごとの手段で更新する: (a) **GitHub Releases**: 新しいアーカイブをダウンロードし、`SHA256SUMS` と minisign 署名を検証してから実行ファイルを置き換える (検証手順は [05 §18.9](05-platform.md#189-minisign-署名の検証-提案oq-164)。公開鍵は README とリポジトリ直下の `minisign.pub`)。(b) **`cargo install --locked --git <repo> --tag <新しい版> evoeditor` の再実行** (v0.1 から)。crates.io に公開した後 (時期は OQ-20、1.0 の前に確定 (ユーザー回答)) は `cargo install --locked evoeditor` の再実行も加わる。(c) **外部のチャネルを出した版から** (それまでの予定は v0.6 以降。Homebrew・Scoop・winget・AUR は保留、deb / rpm は v0.6 の枠、OQ-20): Homebrew / Scoop / winget / AUR / apt 等の各更新コマンドと `cargo binstall`。更新の手順は **リリースノートと利用者向けの README の「更新」節** に書く (README の「更新」節は v0.1 の成果物、01 §4.2)。手順の正本は [05 §18.10](05-platform.md#1810-更新の方針-adr-0040)。
   2. **自己更新 (U-T3: ダウンロード・署名検証・実行ファイルの置換をエディタが行う方式) は行わない**。起動時の自動確認もしない (NFR-501)。
   3. **明示実行の更新確認 (U-T2)** は [ADR-0041](#adr-0041-明示実行の更新確認-版情報の取得のみ) (一部提案中) で扱う (v0.6 では採らない。検討は 1.0 の後)。v0.1〜v0.5 の CLI オプションと設定キーには加えない (07 §18.3 / §5.0)。
   4. (欠番)
@@ -939,7 +939,7 @@ OQ-45〜109 と OQ-117、OQ-123〜127 (主に設計者裁量・スパイク検�
 - **決定**: **v0.1 は GitHub Releases (Windows x86_64 のアーカイブ (zip) + SHA256SUMS + minisign 署名) と `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` のみ** (OQ-15)。Linux のアーカイブは v0.2 から、macOS のアーカイブは 1.0 の後 (v1.x)。crates.io への公開 (`evoeditor` と公開する `eve-*`) は 1.0 の前。Homebrew tap / Scoop / AUR / winget / cargo-binstall、SBOM、シェル補完、man ページは v0.6 以降。macOS の公証・Windows のコード署名は OQ-75 / OQ-76。Linux の配布物は OQ-112。名前の空きは v0.1 のリリース前と各リリースの前に照会して監視する ([OQ-01](#oq-01-正式名称とバイナリ名))。先に名前を取られた場合は接頭辞 `eve-` を変えず、(i) その crate を公開せず git のタグで消費する、(ii) 公開名だけを変える (`[package] name` を変え、`[lib] name` でコード上の名前を保つ)、のどちらかで対処する。
 - **`eve-platform` の扱い** (提案): `eve-platform` は `eve-host` の依存として一緒に publish するが、公開 API の範囲外の内部 crate とし、semver の互換を約束しない (02 §4.1)。
 - **更新の方法** ([ADR-0040](#adr-0040-更新の方針-エディタ内に更新機能を持たない)、確定 (ユーザー回答)): エディタ内に更新機能を持たず、利用者は配布経路ごとの手段で更新する。crates.io に公開した時点で `cargo install --locked evoeditor` の再実行を加える (05 §18.10)。
-- **保留 (PO の指示 2026-12-02。再開は PO が決める)**: crates.io への公開、Homebrew tap・Scoop・winget。AUR も同じ扱いにする (v0.6 の計画、docs/review/v0.6-plan.md §1.3)。上の「1.0 の前」「v0.6 以降」は、保留の前の決定として残す。SBOM は v0.6 (08 §2.7 の M44)、シェル補完・man ページ・cargo-binstall のメタデータは v0.6 の枠 (Could。判定の条件にしない)。deb / rpm は 1.0 の後へ送った ([OQ-112](#oq-112-linux-の配布物))。v0.6.0 の配布は、GitHub Releases のアーカイブと `cargo install --locked --git` だけ。
+- **保留 (PO の指示 2026-12-02。再開は PO が決める)**: crates.io への公開、Homebrew tap・Scoop・winget。AUR も同じ扱いにする (v0.6 の計画、docs/review/v0.6-plan.md §1.3)。上の「1.0 の前」「v0.6 以降」は、保留の前の決定として残す。SBOM は v0.6 (08 §2.7 の M44)、シェル補完・man ページ・cargo-binstall のメタデータ・deb / rpm ([OQ-112](#oq-112-linux-の配布物)) は v0.6 の枠 (Could。判定の条件にしない)。v0.6.0 の配布は、GitHub Releases のアーカイブ (枠の deb / rpm が入ればそれも) と `cargo install --locked --git` だけ。
 
 ### OQ-21: UI 文言の国際化
 
@@ -1120,7 +1120,7 @@ OQ-45〜109 と OQ-117、OQ-123〜127 (主に設計者裁量・スパイク検�
 - **旧規則を改めた理由**: 比は絶対値が小さいほど大きく出る (1 MB では 1.3 ms の差で 1.9 倍) うえ、利用者から見た遅さは目標で判定するのが NFR と一貫する。測った後で規則を変えたことを承知のうえでの PO 判断。
 - **推奨 (旧)**: Linux を出荷する版 (v0.2、OQ-15) では **musl 静的リンク版だけ** を配布する。BM-104 と BM-202 を glibc 版と musl 版の両方で測り、musl 版が 1.5 倍以上遅いか 1.3 倍以上メモリを使うなら glibc 版 (zigbuild、glibc 2.31) も配布する。
 - **影響**: 01 NFR-206, 05 §16 / §18, 09 §6.4。
-- **v0.6 の計画 (2026-12-02)**: deb / rpm と glibc 版を作る版を、v0.6 から **1.0 の後** へ送る (「選択肢は推奨案で進める」という PO の指示 (2026-12-02) による。v0.6 は配布の工程に C のツールチェインを入れる版で、配布の表と検証をこれ以上増やさない。08 §7)。判断規則 (musl 版が目標を超えたら、その版で gnu 版を追加する) は変えない。確定 (ユーザー回答) の決定の版を変えるので、PO に伝える (docs/review/v0.6-plan.md §1.5)。
+- **v0.6 の計画 (2026-12-02)**: deb / rpm と glibc 版は v0.6 の **枠 (Could。判定の条件にしない)** に置く (08 §2.7 の M44)。上の決定は変えない。M44 で、musl の実行ファイルから deb / rpm を作れないかを先に検討し、決定を変えるほうがよければ PO に尋ねる。入らないときに送る版も PO に尋ねる。
 
 ### OQ-113: 数値目標の判定方法と目標値
 
