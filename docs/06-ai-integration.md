@@ -1188,7 +1188,7 @@ v0.1 では AI を実装しないが、以下が無いと v1.L で core の構�
 | X4 | 文書変更イベント | X17 の `EditorEvent::DocumentChanged` (v0.1 は `DocumentChanged { doc, revision, origin_kind }`、02 §10.1。`edits: Option<EditSummary>` は X25 で v1.L から追加) を使う。イベントは本文も ChangeSet も運ばず、Proposal の写像に要る ChangeSet は core 内の `pending_changes` から引く (§6.8 / §7.4) | 02/03 |
 | X5 | Snapshot + Revision | 02 §5.3 どおり。範囲の切り出しが O(範囲長 + log n) | 03 |
 | X6 | Decoration / 仮想テキスト Provider | Decoration Provider の trait は v0.1 では定義しない (tree-sitter (v0.6) と同時、02 §10.1)。仮想テキスト Provider は型だけ予約し、「行内」と「行間 (行全体)」の両方を表せる形にする | 03/04 |
-| X7 | オーバーレイ/パネルモデルの拡張性 | `OverlayModel` / `PanelModel` を `#[non_exhaustive]` にし、Confirm に「複数選択肢 + 詳細表示」を持たせる (SendPreview / PermissionPrompt の土台) | 02/04 |
+| X7 | オーバーレイ/パネルモデルの拡張性 | `OverlayModel` と、パネルの中身 (`PanelBody`。v0.6 の M41、02 §8.2.1) を `#[non_exhaustive]` の enum にし、Confirm に「複数選択肢 + 詳細表示」を持たせる (SendPreview / PermissionPrompt の土台) | 02/04 |
 | X8 | `CommandSpec.permission` と `InvocationSource::{Ai, External}` | `CommandSpec.permission` は v0.1 で **実装** (必須項目。組込みコマンド全件に「AI/外部から呼べるか」の既定値を付ける。検証は 01 FR-601 AC-2)。`InvocationSource::{Ai, External}` は v0.1 では変種の予約のみ (External は駆動 API の実装 (v0.2 以降) と同時、Ai は v1.L) | 07 |
 | X9 | `HostMsg::Service` とキャンセル可能な要求 ID | v0.1 で enum 変種を予約。JobTable のキャンセルトークンを「ジョブ以外の要求」にも使える汎用 ID にする | 02/03 |
 | X10 | ファイル列挙と除外判定の共通部品 | **v0.1 では実装しない** (最初の利用者は v0.5 の横断検索・ファインダ (FR-125 / 405) で、そのときに作る)。v0.5 でパスパターン照合 (.gitignore 形式) を core の純粋関数として作り (I/O は FileSystem Port)、AI の除外 (§6.5) はそれを共用する。横断検索・ファインダもこの方式で作る (`ignore` / `grep-searcher` は使わない。照合の範囲と横断検索の方式は 03 §12.7、v0.5-plan §1.2。照合の細目 (読む源・優先・構文・`core.ignorecase`) は v0.5 の M31 の仕様の PR で 03 §12.7.3 に決めた) | 03/05/07 |

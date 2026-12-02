@@ -870,8 +870,16 @@ fn 検索バーを開いている間は見出しのクリックを無視する()
     h.cmd("search.open");
     assert!(h.frame().search.is_some());
     h.pane_bar_mouse(left, MouseKind::Down(MouseButton::Left), Modifiers::NONE, 1);
-    assert_eq!(focused(&h), right, "フォーカスは変わらない (PANE-6 (c))");
-    assert!(h.frame().search.is_some(), "検索バーは開いたまま");
+    // 検索バーの間の問い合わせの focus は検索バーなので、フォーカスのペインは Frame で見る
+    let f = h.frame();
+    let active: Vec<ViewId> = f
+        .panes
+        .iter()
+        .filter(|p| p.active)
+        .map(|p| p.view)
+        .collect();
+    assert_eq!(active, [right], "フォーカスは変わらない (PANE-6 (c))");
+    assert!(f.search.is_some(), "検索バーは開いたまま");
 }
 
 // verifies: AC-FR-509-3
