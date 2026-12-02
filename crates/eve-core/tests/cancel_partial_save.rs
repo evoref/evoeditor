@@ -280,7 +280,7 @@ fn 別名の保存先の失敗の後も元のファイルの状態を示す() {
         "両方に触れた",
     );
     let all = history(&mut h);
-    assert!(all.iter().any(|l| l == SUSPECT_BACKUP), "{all:?}");
+    assert!(all.iter().any(|l| l.starts_with(SUSPECT_BACKUP)), "{all:?}");
 }
 
 // spec: 03 §9.7 の「置き換わった確認・入力で残すもの」
@@ -334,7 +334,7 @@ fn 退避先に保存した後もバックアップのパスが履歴に残る()
     let (_, text) = shown(&mut h);
     assert!(text.contains("退避先"), "{text}");
     let all = history(&mut h);
-    let n = all.iter().filter(|l| *l == SUSPECT_BACKUP).count();
+    let n = all.iter().filter(|l| l.starts_with(SUSPECT_BACKUP)).count();
     assert_eq!(n, 1, "{all:?}");
     assert!(!all.iter().any(|l| l.contains(UNCHANGED)), "{all:?}");
 }
@@ -476,7 +476,7 @@ fn つながりの確認のキャンセルも書き換えていませんと言�
         }
         let all = history(&mut h);
         // 最初の失敗の中止と、今回の中止の 2 件
-        let n = all.iter().filter(|l| *l == SUSPECT_BACKUP).count();
+        let n = all.iter().filter(|l| l.starts_with(SUSPECT_BACKUP)).count();
         assert_eq!(n, 2, "edit={edit}: {all:?}");
         assert!(!all.iter().any(|l| l.contains(UNCHANGED)), "{all:?}");
     }

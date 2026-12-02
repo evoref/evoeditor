@@ -1277,9 +1277,11 @@ hint = "Set them again after saving if needed"
 text = "The ACL and extended attributes of {path} are not preserved"
 
 [msg.save.aborted_suspect]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
 text = "Save cancelled ({path} may not be in its original state)"
 
 [msg.save.aborted_suspect_backup]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
 text = "Save cancelled ({path} may not be in its original state. Content before writing: {backup})"
 
 [msg.save.attributes_not_copied]

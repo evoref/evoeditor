@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1149 件)。
+/// `locales/en.toml` の文言 (1151 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -608,7 +608,9 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.recovery.unknown_format.text"), B("The backup in {dir} is in a newer format, so it is not read (it was not moved or deleted)")),
     (B("msg.reload.missing.hint"), B("To keep the current content, recreate the file with Save ({key:file.save}), or use Save As ({key:file.save_as})")),
     (B("msg.reload.missing.text"), B("Cannot reload because {path} was not found")),
+    (B("msg.save.aborted_suspect.hint"), B("Save under another name ({key:file.save_as}) to keep your edits")),
     (B("msg.save.aborted_suspect.text"), B("Save cancelled ({path} may not be in its original state)")),
+    (B("msg.save.aborted_suspect_backup.hint"), B("Save under another name ({key:file.save_as}) to keep your edits")),
     (B("msg.save.aborted_suspect_backup.text"), B("Save cancelled ({path} may not be in its original state. Content before writing: {backup})")),
     (B("msg.save.acl_not_preserved.hint"), B("Set them again after saving if needed")),
     (B("msg.save.acl_not_preserved.text"), B("The ACL and extended attributes of {path} are not preserved")),
@@ -1162,7 +1164,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1149 件)。
+/// `locales/ja.toml` の文言 (1151 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1762,7 +1764,9 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.recovery.unknown_format.text"), B("{dir} の退避は新しい版の形式なので読みません (移動も削除もしていません)")),
     (B("msg.reload.missing.hint"), B("今の内容を残すには、上書き保存 ({key:file.save}) でファイルを作り直すか、名前を付けて保存 ({key:file.save_as}) してください")),
     (B("msg.reload.missing.text"), B("{path} が見つからないため読み込み直せません")),
+    (B("msg.save.aborted_suspect.hint"), B("別名で保存 ({key:file.save_as}) すると、編集した内容を残せます")),
     (B("msg.save.aborted_suspect.text"), B("保存を中止しました ({path} は元の状態ではない可能性があります)")),
+    (B("msg.save.aborted_suspect_backup.hint"), B("別名で保存 ({key:file.save_as}) すると、編集した内容を残せます")),
     (B("msg.save.aborted_suspect_backup.text"), B("保存を中止しました ({path} は元の状態ではない可能性があります。書き込む前の内容: {backup})")),
     (B("msg.save.acl_not_preserved.hint"), B("必要なら保存後に設定し直してください")),
     (B("msg.save.acl_not_preserved.text"), B("{path} の ACL・拡張属性は引き継がれません")),
