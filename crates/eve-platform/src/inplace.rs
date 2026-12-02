@@ -14,10 +14,6 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::thread;
-#[cfg(windows)]
-use std::time::Duration;
 
 use eve_core::{
     CancelToken, ChunkError, Expect, FileKind, FileMeta, FileStamp, FileSystem, FileTime, FsError,
@@ -27,8 +23,7 @@ use eve_core::{
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
-#[cfg(windows)]
-use crate::fs_common::SHARING_RETRY_MS;
+use crate::fs_common::SharingWaits;
 use crate::hooks;
 use crate::inflight::{FlagGuard, create_dir_all_private, may_remain};
 use crate::rescue::timestamp_basic;
@@ -56,31 +51,31 @@ fn file_time(m: &fs::Metadata) -> FileTime {
         })
 }
 
-/// T を `OPEN_EXISTING`・読み書き・`FILE_SHARE_READ` で開く。共有違反は 50〜1000 ms の指数バックオフで再試行する (05 §4.4 手順 3)。
-#[cfg(windows)]
-fn open_shared_read(target: &Path) -> io::Result<File> {
-    let mut attempt = 0;
+/// T を開く (`open_shared_read`)。他のプログラムが使用中の見込みの失敗は、05 §4.2 の間隔で再試行する。何も書いていない段なので、
+/// 取消しが届いたら待たずにやめる (05 §4.4 手順 3)。
+// spec: 05 §4.4
+fn open_target(target: &Path, cancel: &CancelToken) -> io::Result<File> {
+    let mut waits = SharingWaits::default();
     loop {
-        let r = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(target);
+        let r = open_shared_read(target);
+        if r.is_err() {
+            hooks::point("in_place_open_failed");
+        }
         match r {
-            Ok(f) => return Ok(f),
-            Err(e)
-                if matches!(
-                    // Win32 のエラー番号 (DWORD) を i32 で受けたもの。ビットのまま戻す
-                    e.raw_os_error().map(i32::cast_unsigned),
-                    Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
-                ) && attempt < SHARING_RETRY_MS.len() =>
-            {
-                thread::sleep(Duration::from_millis(SHARING_RETRY_MS[attempt]));
-                attempt += 1;
-            }
-            Err(e) => return Err(e),
+            Err(e) if in_use(&e, target) && !cancel.is_cancelled() && waits.pause() => {}
+            r => return r,
         }
     }
+}
+
+/// T を `OPEN_EXISTING`・読み書き・`FILE_SHARE_READ` で開く。
+#[cfg(windows)]
+fn open_shared_read(target: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(target)
 }
 
 /// 領域の事前確保 (`FileAllocationInfo` だけ。EOF は延ばさない)。使えない FS では空き容量の確認にする。
@@ -105,9 +100,9 @@ fn preallocate(file: &File, dir: &Path, extra: u64, new_alloc: u64) -> Result<()
     ))
 }
 
-/// 共有違反 (他のプロセスが開いている) か。
+/// T を開けなかったのが、他のプロセスが開いているためか (共有違反)。
 #[cfg(windows)]
-fn is_sharing_violation(e: &io::Error) -> bool {
+fn in_use(e: &io::Error, _target: &Path) -> bool {
     matches!(
         // Win32 のエラー番号 (DWORD) を i32 で受けたもの。ビットのまま戻す
         e.raw_os_error().map(i32::cast_unsigned),
@@ -134,13 +129,17 @@ fn handle_identity(file: &File, _target: &Path) -> (Option<eve_core::FileId>, Id
 /// T を読み書きで開く (切り詰めない。Unix には共有モードが無い)。
 #[cfg(unix)]
 fn open_shared_read(target: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).open(target)
+    match hooks::fail("in_place_open") {
+        Some(e) => Err(e),
+        None => OpenOptions::new().read(true).write(true).open(target),
+    }
 }
 
-/// Unix には共有違反が無い (`EBUSY` / `ETXTBSY` は `map_io_error` が `Busy` に写す)。
+/// T を開けなかったのが、Windows 側の他のプログラムが開いているためか (WSL の `DrvFs` だけ。05 §4.3)。ほかの FS に共有違反は無い
+/// (`EBUSY` / `ETXTBSY` は `map_io_error` が `Busy` に写す)。
 #[cfg(unix)]
-fn is_sharing_violation(_: &io::Error) -> bool {
-    false
+fn in_use(e: &io::Error, target: &Path) -> bool {
+    crate::unix_fs::held_on_drvfs(e, target)
 }
 
 #[cfg(unix)]
@@ -281,12 +280,15 @@ pub(crate) fn write_in_place(
     hooks::hit("kill_after_inflight_flag");
 
     // 3. 開く (切り詰めない。FILE_SHARE_READ のみ)
-    let mut file = match open_shared_read(&target) {
+    let mut file = match open_target(&target, cancel) {
         Ok(f) => f,
         Err(e) => {
             remove_flag(&mut flag);
-            return Err(if is_sharing_violation(&e) {
-                FsError::new(FsErrorKind::Busy)
+            return Err(if in_use(&e, &target) {
+                FsError {
+                    source: Some(e),
+                    ..FsError::new(FsErrorKind::Busy)
+                }
             } else {
                 map_io_error(e, path)
             });
@@ -310,7 +312,8 @@ pub(crate) fn write_in_place(
             return Err(conflict(Some(FileStamp::from_meta(&now, None))));
         }
     }
-    let orig_len = orig.len;
+    // 照合しない保存 (`Expect::Any`) では、開くまでの間に T の長さが変わり得る: 開いたハンドルの長さで見る
+    let orig_len = handle_meta.as_ref().map_or(orig.len, fs::Metadata::len);
 
     // 4. 事前バックアップ (開いたハンドルから読む)。この段の失敗の後片付けは、バックアップ (一時名・最終名) → フラグの順で、
     // 手順 9 の文 (一時名を含めてフラグが先) とは逆だが、誤報にはならない: フラグはまだ `backup_complete = false` (書き直しに

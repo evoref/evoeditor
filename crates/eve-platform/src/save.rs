@@ -13,8 +13,6 @@ use std::fs;
 use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::Duration;
 
 use eve_core::{
     AttrKind, ChunkError, Expect, FileKind, FileMeta, FileStamp, FileSystem, FsError,
@@ -26,7 +24,7 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 
 use crate::fs::{WinFs, map_io_error};
-use crate::fs_common::SHARING_RETRY_MS;
+use crate::fs_common::SharingWaits;
 use crate::hooks;
 use crate::inflight::{FlagGuard, may_remain};
 use crate::path::simplify_verbatim;
@@ -463,7 +461,7 @@ enum ReplaceFailure {
 
 /// `ReplaceFileW(T, tmp, backup, 0)`。共有違反は指数バックオフで再試行する (05 §4.2。待つ間も取消しは見ない)。
 fn replace_file(target: &Path, tmp: &Path, backup: &Path) -> Result<(), ReplaceFailure> {
-    let mut attempt = 0;
+    let mut waits = SharingWaits::default();
     loop {
         let Err(code) = replace_file_once(target, tmp, backup) else {
             return Ok(());
@@ -475,9 +473,7 @@ fn replace_file(target: &Path, tmp: &Path, backup: &Path) -> Result<(), ReplaceF
             code,
             ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION | ERROR_UNABLE_TO_REMOVE_REPLACED
         );
-        if sharing && attempt < SHARING_RETRY_MS.len() {
-            thread::sleep(Duration::from_millis(SHARING_RETRY_MS[attempt]));
-            attempt += 1;
+        if sharing && waits.pause() {
             continue;
         }
         return Err(ReplaceFailure::Other(code));
