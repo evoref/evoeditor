@@ -27,10 +27,11 @@ macro_rules! state_dir_methods {
         }
 
         fn list_inflight(&self) -> Result<Vec<::eve_core::InflightRecord>, ::eve_core::FsError> {
-            Ok(self
-                .state_dir()
-                .map($crate::inflight::list_all)
-                .unwrap_or_default())
+            let Some(sd) = self.state_dir() else {
+                return Ok(Vec::new());
+            };
+            $crate::inflight::list_all(sd)
+                .map_err(|e| $crate::sys::map_io_error(e, &::eve_core::FsPath::new(sd)))
         }
 
         fn list_orphan_backups(

@@ -186,3 +186,82 @@ fn 名前の変更は既存のファイルを置き換えない() {
     assert_eq!(fs::read(&a).unwrap(), b"other");
     assert_eq!(fs::read(&b).unwrap(), b"old");
 }
+
+// 05 §4.6「フラグを消すのは『確かに無い』と分かるときだけ」の 6 (Issue #704): 在るのに列挙できないことを、空と区別する
+#[test]
+fn フラグの置き場所を列挙できなければエラー() {
+    let e = Env::new("unlistable");
+    let dir = e.state.join("recovery");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("inflight"), b"not a directory").unwrap();
+    let actual = e.fs.list_inflight();
+    assert!(actual.is_err(), "{actual:?}");
+}
+
+#[test]
+fn 読めないフラグのあるキーの書込途中の写しは孤児にしない() {
+    let e = Env::new("bak-malformed");
+    // 16 桁の 16 進のキー。固定の並びの文字列は秘密情報の検出 (gitleaks) に当たるので、繰り返しで作る
+    let key = "a1".repeat(8);
+    e.backup(&format!("{key}-20261030T010204Z-{DEAD_PID}.bak.tmp"), b"he");
+    let flag = e.flag(&key, &format!("{DEAD_PID}-1.toml"), "garbage");
+    let actual = e.fs.list_orphan_backups().unwrap();
+    assert!(actual.is_empty(), "{actual:?}");
+    // 解析できるフラグだけなら返す (どのフラグが記録したかは core が照合する)
+    fs::write(
+        &flag,
+        flag_body(&e.root.join("a.txt"), DEAD_PID, "in_place"),
+    )
+    .unwrap();
+    assert_eq!(e.fs.list_orphan_backups().unwrap().len(), 1);
+    // その写しを記録したフラグがあれば返さない
+    let last = e
+        .state
+        .join("backup")
+        .join(format!("{key}-20261030T010204Z-{DEAD_PID}.bak"));
+    let last = last.display().to_string().replace('\\', "\\\\");
+    let body = flag_body(&e.root.join("a.txt"), DEAD_PID, "in_place");
+    fs::write(&flag, format!("{body}backup = \"{last}\"\n")).unwrap();
+    let actual = e.fs.list_orphan_backups().unwrap();
+    assert!(actual.is_empty(), "{actual:?}");
+}
+
+// 外れたボリュームの見え方と `FsError` の写像 (05 §4.6 の 1): フォルダごと無い = ParentMissing、空のフォルダ = 詳細なし
+#[test]
+fn フォルダごと無いパスと空のフォルダの中のパスを区別できる() {
+    use eve_core::{FsErrorDetail, FsErrorKind, FsPath};
+    let e = Env::new("unplugged");
+    let meta = |p: &Path| e.fs.metadata(&FsPath::new(p)).unwrap_err();
+    let mount = e.root.join("mnt");
+    let err = meta(&mount.join("a.txt"));
+    assert_eq!(err.kind, FsErrorKind::NotFound);
+    assert!(
+        matches!(err.detail, Some(FsErrorDetail::ParentMissing { .. })),
+        "{err:?}"
+    );
+    fs::create_dir(&mount).unwrap();
+    let err = meta(&mount.join("a.txt"));
+    assert_eq!((err.kind, err.detail), (FsErrorKind::NotFound, None));
+}
+
+// Windows の外れたドライブ文字は、直下のパスでも ERROR_PATH_NOT_FOUND (ParentMissing) になり「無い」にならない
+#[cfg(windows)]
+#[test]
+fn 無いドライブの直下のパスは親が無い扱い() {
+    use eve_core::{FsErrorDetail, FsPath};
+    let e = Env::new("no-drive");
+    let Some(letter) = ('D'..='Z')
+        .rev()
+        .find(|c| !Path::new(&format!("{c}:\\")).exists())
+    else {
+        return; // 空いているドライブ文字が無い
+    };
+    let err =
+        e.fs.metadata(&FsPath::from(format!("{letter}:\\a.txt").as_str()))
+            .unwrap_err();
+    assert!(
+        matches!(err.detail, Some(FsErrorDetail::ParentMissing { .. }))
+            || err.kind != eve_core::FsErrorKind::NotFound,
+        "{err:?}"
+    );
+}

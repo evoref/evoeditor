@@ -695,13 +695,14 @@ impl FileSystem for UnixFs {
         };
         hooks::hit("kill_after_tmp_alloc");
         // 中断の後片付け: 一時ファイルを消せた (または既に無い) ときだけ保存中フラグを消す。消せなければフラグを残し、
-        // 次の起動の走査が一時ファイルを見つけられるようにする (05 §4.1 手順 8、§4.6 の「記録の一時ファイルが実在しない
-        // 記録は消す」。Windows の save.rs は不在でもフラグを残す。docs/review/v0.3-findings.md の SAF-10)
+        // 次の起動の走査が一時ファイルを見つけられるようにする (05 §4.1 手順 8、docs/review/v0.3-findings.md の SAF-10)。
+        // 「既に無い」は、T が在ってフォルダの中身が見えているときだけ信じる (外れたボリュームも ENOENT を返す。Issue #704)
         let abort = |file: Option<File>, flag: &mut FlagGuard| {
             drop(file);
             match hooked("unlink_tmp", || fs::remove_file(&tmp)) {
                 // 消せなければフラグを残し、名前をログに残す (05 §4.1 手順 8)
                 Err(e) if e.kind() != io::ErrorKind::NotFound => flag.log_leftover_tmp(&tmp, &e),
+                Err(_) if !target.is_file() => {}
                 _ => flag.remove(),
             }
         };
@@ -1275,6 +1276,31 @@ true
         assert_eq!(flags.len(), 1, "フラグは残る");
     }
 
+    // Issue #704: 保存中にボリュームが外れると、一時ファイルの削除も ENOENT になる。T が見えなければフラグを残す (05 §4.1 手順 8)
+    #[test]
+    fn 後片付けの削除が_enoent_なら_t_が見えるときだけフラグを消す() {
+        for t_seen in [true, false] {
+            let t = Tmp::new(&format!("unlink-enoent-{t_seen}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            let (point, expect) = if t_seen {
+                fs::write(&a, b"old\n").unwrap();
+                ("replace", stamp_of(&ufs, &a))
+            } else {
+                ("rename_noreplace", Expect::Absent)
+            };
+            let _r = hooks::inject_errno(point, libc::EIO);
+            let _u = hooks::inject_errno("unlink_tmp", libc::ENOENT);
+            save(&ufs, &a, b"new\n", expect).unwrap_err();
+            let flags = fs::read_dir(t.p("state").join("recovery").join("inflight"))
+                .unwrap()
+                .flatten()
+                .flat_map(|k| fs::read_dir(k.path()).unwrap().flatten())
+                .count();
+            assert_eq!(flags, usize::from(!t_seen), "t_seen={t_seen}");
+        }
+    }
+
     // SAF-23: 置換の rename が EXDEV / ENOTSUP で、取り直した T が無傷なら AtomicUnsupported (core が確認の後に直接上書きへ進む、
     // 05 §4.4 の表)。T・一時ファイル・保存中フラグも、本物の失敗と同じく片付く
     #[test]
@@ -1377,6 +1403,192 @@ true
         let r = ufs.write_atomic(&FsPath::new(a), &mut Bytes(Some(b"new\n")), &opts);
         assert!(r.is_err());
         assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+    }
+
+    /// `run_job` に渡す時計 (進まない)。
+    struct StoppedClock;
+
+    impl eve_core::Clock for StoppedClock {
+        fn now(&self) -> eve_core::Tick {
+            eve_core::Tick(0)
+        }
+    }
+
+    /// 実ファイルの `UnixFs` でジョブを終わりまで走らせ、最後の結果を返す。
+    fn run(t: &Tmp, kind: eve_core::JobKind) -> eve_core::JobResult {
+        let ctx = crate::path::PathCtx {
+            cwd: t.0.to_string_lossy().into_owned(),
+            home: None,
+        };
+        let dirs = crate::dirs::Dirs::resolve_unix(&|_| None, None);
+        let ports = eve_core::JobPorts {
+            stdin: None,
+            fs: std::sync::Arc::new(with_state(t)),
+            clock: std::sync::Arc::new(StoppedClock),
+            paths: std::sync::Arc::new(crate::dirs::UnixPaths::new(dirs, ctx, None)),
+        };
+        let cancel = eve_core::CancelToken::new();
+        let mut out = Vec::new();
+        let mut next = Some(eve_core::JobRequest {
+            id: eve_view::JobId(1),
+            doc: None,
+            base: eve_view::Revision(0),
+            kind,
+        });
+        while let Some(req) = next {
+            let (id, doc, base) = (req.id, req.doc, req.base);
+            let step = eve_core::run_job(req, &ports, &cancel, &mut |r| out.push(r));
+            next = step.requeue(id, doc, base, &cancel, &mut |r| out.push(r));
+        }
+        out.pop().expect("結果がある").body
+    }
+
+    /// 残っている保存中フラグを、終わったプロセスが書いたものに付け替える (次の起動から見た形)。付け替えた数を返す。
+    fn disown_flags(t: &Tmp) -> usize {
+        let dead = 0xFFFF_FFF0_u32;
+        let mine = format!(
+            "pid = {}
+",
+            std::process::id()
+        );
+        let mut n = 0;
+        for key in fs::read_dir(t.p("state").join("recovery").join("inflight"))
+            .unwrap()
+            .flatten()
+        {
+            // 同じフォルダに作るので、先に列挙し終える
+            let flags: Vec<_> = fs::read_dir(key.path()).unwrap().flatten().collect();
+            for (i, e) in flags.iter().enumerate() {
+                let body = fs::read_to_string(e.path()).unwrap();
+                assert!(body.contains(&mine), "{body}");
+                let body = body.replace(
+                    &mine,
+                    &format!(
+                        "pid = {dead}
+"
+                    ),
+                );
+                fs::write(key.path().join(format!("{dead}-{}.toml", 900 + i)), body).unwrap();
+                fs::remove_file(e.path()).unwrap();
+                n += 1;
+            }
+        }
+        n
+    }
+
+    // 置換に失敗して残した一時ファイル (新しい内容の唯一の写しかもしれない) の記録は、開く読込・同じ T への次の保存の成功・
+    // 起動時の走査のどれでも消えず、次の起動で提案される (#709 の規則と Issue #704 の規則の組)
+    // spec: 05 §4.1 手順 7・8, 05 §4.6
+    // verifies: FR-107, NFR-301
+    #[test]
+    fn 無傷と確かめられない失敗の記録は消えずに次の起動で提案される() {
+        for (replaced, saved_again) in [(false, false), (true, false), (false, true), (true, true)]
+        {
+            let t = Tmp::new(&format!("uncertain-next-{replaced}-{saved_again}"));
+            let ufs = with_state(&t);
+            let a = t.p("a.txt");
+            fs::write(
+                &a, b"old
+",
+            )
+            .unwrap();
+            let expect = stamp_of(&ufs, &a);
+            let target = a.clone();
+            hooks::on_point("before_replace", move || {
+                fs::remove_file(&target).unwrap();
+                if replaced {
+                    fs::write(
+                        &target,
+                        b"other writer
+",
+                    )
+                    .unwrap();
+                }
+            });
+            {
+                let _g = hooks::inject_errno("replace", libc::EIO);
+                let e = save(
+                    &ufs, &a, b"new
+", expect,
+                )
+                .unwrap_err();
+                assert_eq!(e.detail, Some(FsErrorDetail::TargetUncertain));
+            }
+            let case = format!("replaced={replaced} saved_again={saved_again}");
+            run(
+                &t,
+                eve_core::JobKind::Open {
+                    path: FsPath::new(a.clone()),
+                    opts: eve_core::OpenOptions::default(),
+                    known_ids: Vec::new(),
+                },
+            );
+            assert_eq!(flag_files(&t), 1, "{case}: 開く読込");
+            if saved_again {
+                save(
+                    &ufs,
+                    &a,
+                    b"again
+",
+                    Expect::Any,
+                )
+                .unwrap();
+                assert_eq!(flag_files(&t), 1, "{case}: 保存の後片付け");
+            }
+            assert_eq!(disown_flags(&t), 1, "{case}");
+            let r = run(&t, eve_core::JobKind::LeftoverScan { walk: None });
+            let eve_core::JobResult::LeftoversFound { leftovers } = r else {
+                panic!("{r:?}");
+            };
+            assert_eq!(leftovers.len(), 1, "{case}: {leftovers:?}");
+            let l = &leftovers[0];
+            assert_eq!(l.kind, eve_core::LeftoverKind::Tmp, "{case}");
+            let tmp = l.tmp.as_ref().expect("一時ファイルの場所");
+            assert_eq!(
+                fs::read(tmp.as_path()).unwrap(),
+                b"new
+",
+                "{case}"
+            );
+            assert_eq!(flag_files(&t), 1, "{case}: 片付けるまで残す");
+        }
+    }
+
+    // 終了が確定した後 (門が閉じている) に止めた保存は、T に触れず、一時ファイルもフラグも残さない
+    // spec: 05 §4.1 の「置換中の計数」、05 §4.1 手順 8
+    #[test]
+    fn 門が閉じて止めた保存は一時ファイルもフラグも残さない() {
+        for existing in [true, false] {
+            let t = Tmp::new(&format!("gate-{existing}"));
+            let count = eve_core::ReplacingCount::default();
+            let ufs = with_state(&t).with_replacing(count.clone());
+            let a = t.p("a.txt");
+            let expect = if existing {
+                fs::write(
+                    &a, b"old
+",
+                )
+                .unwrap();
+                stamp_of(&ufs, &a)
+            } else {
+                Expect::Absent
+            };
+            assert!(count.close_if_idle());
+            let e = save(
+                &ufs, &a, b"new
+", expect,
+            )
+            .unwrap_err();
+            assert_eq!(e.kind, FsErrorKind::SourceFailed);
+            assert_eq!(
+                fs::read(&a).ok(),
+                existing.then(|| b"old
+"
+                .to_vec())
+            );
+            assert_eq!(leftovers_outside_state(&t), Vec::<String>::new());
+            assert_eq!(flag_files(&t), 0, "existing={existing}");
+        }
     }
 
     // REF-07: 上書きしない移動 (Linux は renameat2) を使えない FS では、ハードリンク + 削除で新規ファイルを作る

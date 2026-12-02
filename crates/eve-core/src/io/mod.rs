@@ -23,6 +23,7 @@ pub(crate) mod open;
 pub(crate) mod partial_view;
 pub(crate) mod paths;
 pub(crate) mod pending;
+pub(crate) mod presence;
 pub(crate) mod reload;
 pub(crate) mod replacing;
 pub(crate) mod rescue;
