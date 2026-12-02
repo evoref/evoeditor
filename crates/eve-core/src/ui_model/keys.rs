@@ -139,6 +139,8 @@ pub(crate) const MSG_OPEN_RESERVED_NAME: &str = "msg.open.reserved_name";
 pub(crate) const MSG_RECOVERY_FOUND: &str = "msg.recovery.found";
 pub(crate) const MSG_RECOVERY_FOUND_RESCUE: &str = "msg.recovery.found_rescue";
 pub(crate) const MSG_RELOAD_MISSING: &str = "msg.reload.missing";
+pub(crate) const MSG_SAVE_ABORTED_SUSPECT: &str = "msg.save.aborted_suspect";
+pub(crate) const MSG_SAVE_ABORTED_SUSPECT_BACKUP: &str = "msg.save.aborted_suspect_backup";
 pub(crate) const MSG_SAVE_ATTRIBUTES_NOT_COPIED: &str = "msg.save.attributes_not_copied";
 pub(crate) const MSG_SAVE_BACKUP_NOT_REMOVED: &str = "msg.save.backup_not_removed";
 pub(crate) const MSG_SAVE_BUSY: &str = "msg.save.busy";
@@ -546,6 +548,8 @@ const ALL: &[&str] = &[
     MSG_RECOVERY_FOUND,
     MSG_RECOVERY_FOUND_RESCUE,
     MSG_RELOAD_MISSING,
+    MSG_SAVE_ABORTED_SUSPECT,
+    MSG_SAVE_ABORTED_SUSPECT_BACKUP,
     MSG_SAVE_ATTRIBUTES_NOT_COPIED,
     MSG_SAVE_BACKUP_NOT_REMOVED,
     MSG_SAVE_BUSY,

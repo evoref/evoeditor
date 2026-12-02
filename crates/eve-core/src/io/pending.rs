@@ -581,7 +581,7 @@ impl EditorState {
                 }
                 // 元のファイルを信じられなくなる失敗なら、文書を変更ありにする。どの経路の保存でも、ここで 1 回だけ行う
                 // (03 §9.7.1 の (a))
-                self.note_save_result(doc, &r);
+                self.note_save_result(doc, &path, &r);
                 // 「保存を中止して終了」の最中: 成功は採用し、失敗は終了時の stderr に残す。確認も後続も出さない
                 if self.ui.quit_abort.is_some() {
                     if !self.quit_abort_save_result(&path, &r) {
