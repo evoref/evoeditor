@@ -370,7 +370,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `view.line_numbers` | `"absolute" \| "relative" \| "off"` | `"absolute"` | 行番号 (03 §14.7)。`relative` は主のカーソルの行を絶対の番号、ほかの行を論理行の差で出す。`off` は行番号を出さない (ガターの幅 0)。v0.4 までの本行の「公開時 (v0.2) の許容値は `absolute` / `off`」は実装されず、キーは予約のままだった (`crates/eve-config/src/reserved.rs`)。**M34 の段 1 (03 §15.9.2) で 3 つの値で公開・実装した** (許容値以外 (文字列でない値を含む) は警告して `"absolute"`。`config.reload` で即時に効く。ガターの幅が変わって本文の桁数が変わったペインは、03 §14.3.1 の「リサイズ・設定変更」のとおり折り返しの表示行を戻し、カーソルが見えるようにする) | FR-502 | v0.1 (定数、公開 v0.5 の M34) |
 | `view.wrap` | `"off" \| "soft" \| "word"` | `"off"` | 折り返し (ソフトラップは v0.2、OQ-110。v0.1 は横スクロールのみ)。`view.toggle_wrap` で ON にするときの方式にもなる (`off` のときは `word`)。**v0.2 の M9b で公開・実装した** | FR-506 | v0.2 |
 | `view.wrap_indent` | `"none" \| "same"` (`"plus_one"` は §5.13 のとおり後の版で値を追加) | `"same"` | 折り返し行のインデント継続。`none` = 継続しない、`same` = 論理行のインデント幅で揃える (03 §14.3)。最初から enum にしておき、値の追加は互換変更として扱う (§4.4。型を bool から変えない) (提案、OQ-175) | FR-506 | v0.2 |
-| `view.show_whitespace` | `"off" \| "minimal" \| "ideographic" \| "trailing" \| "all"` | `"minimal"` | 空白の可視化。`minimal` = 全角スペース (U+3000) とタブ文字だけを記号と属性で示す (03 §13.2、04 §6.7 I8)。`ideographic` (全角スペースのみ)、`trailing` (行末の空白) と `all` (半角の空白・改行も) は v0.5 (`ideographic` は §5.13 の表。公開時 (v0.2) の許容値は `off` / `minimal`。`ideographic` / `trailing` / `all` を書くと「このバージョンでは未対応」の情報診断にして `minimal` を使う)。**v0.2 の M9c で公開・実装した**: `off` ではタブを空白のセル、全角スペースを ASCII の空白 2 セルで描く (幅とカーソルの列は変えない) | FR-508 | v0.1 (定数 `"minimal"`、公開 v0.2) |
+| `view.show_whitespace` | `"off" \| "ideographic" \| "minimal" \| "trailing" \| "all" \| "selection"` | `"minimal"` | 空白の可視化。`minimal` = 全角スペース (U+3000) とタブ文字だけを記号と属性で示す (03 §13.2、04 §6.7 I8)。`ideographic` (全角スペースのみ)、`trailing` (`minimal` に加えて行末の空白)、`all` (さらに半角の空白と改行)、`selection` (選択の中だけ `all` と同じ) は **v0.6 の M38** で公開する (値ごとの見え方と規則は 03 §13.2.1。公開の後は診断を出さない)。v0.2〜v0.5 の許容値は `off` / `minimal` で、`ideographic` / `trailing` / `all` を書くと「このバージョンでは未対応」の情報診断にして `minimal` を使い、`selection` とほかの値は許容値を示す警告にする (値の誤りの扱いはほかのキーと同じ)。`ideographic` / `trailing` / `all` を前から書いていた設定は、v0.6 に上げると表示が変わる (CHANGELOG に書く)。`view.toggle_whitespace` (§11.6) の切替は実行中だけで、設定の値を書き換えない。**v0.2 の M9c で公開・実装した**: `off` ではタブを空白のセル、全角スペースを ASCII の空白 2 セルで描く (幅とカーソルの列は変えない) | FR-508 | v0.1 (定数 `"minimal"`、公開 v0.2) |
 | `view.rulers` | array of int | `[]` | 桁ガイド | — | v0.5 |
 | `view.scroll_margin` | int | `3` | カーソル周辺の余白行 (04 §10) | — | v0.1 (定数、公開 v0.2) |
 | `view.scroll_margin_horizontal` | int | `8` | 横スクロール時の左右余白列 (04 §10) | FR-506 | v0.1 (定数、公開 v0.2) |
@@ -603,7 +603,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 | `view.wrap_indent` の値 `"plus_one"` (論理行のインデント幅 + 1 段) の追加 (公開版は未定。`"none" \| "same"` は v0.2 から公開、§5.3) | `"same"` (v0.1・v0.2 は `none` / `same` のみ) | 03 §14.3 |
 | `view.wrap_kinsoku` | `true` (禁則処理)。**v0.2 の M9b で公開・実装した** (真偽値。`false` で禁則を外す) | 03 §14.3、OQ-57 |
 | `view.width_risky_display` | `"unicode"` (`"replace"`) | 04 §4.7、OQ-64 |
-| `view.show_whitespace` の値 `"ideographic"` (全角スペースのみ) (v0.5) | — | 04 |
+| `view.show_whitespace` の値 `"ideographic"` (全角スペースのみ) (v0.6 の M38。ほかの値と一緒に公開する、§5.3) | — | 04 |
 | `file.swap.compact_bytes` / `file.swap.large_interval_ms` (v0.5、差分ジャーナル導入時) | 8 MiB / 30000 | 03 §10.2 |
 | `search.replace_all_select_result` | `false` (Helix 風の全選択は opt-in) | 03 §12.5 |
 | `search.regex_size_limit` | 10 MiB | 03 §12.3 |
@@ -632,7 +632,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
    - **再起動が必要**: `log.*` の出力先、`frontend` 固有初期化。診断で「再起動後に有効」と伝える。
 3. `ResolvedConfig` は不変で `Arc` 共有される ([02 §5.1](02-architecture.md#51-所有構造))。ジョブへ渡したスナップショットは古い設定で完走してよい。
 4. 再読込は差分を計算して「変更された項目」を情報メッセージで要約する (`3 項目が変わりました: editor.tab_width, theme.name, …`)。
-**v0.2 の M9c の実装 (案)**: `config.reload` (パレット) は、起動時と同じ読込元 (設定ディレクトリの `config.toml`、または `--config` のファイルを順に。`--no-config` なら読まない) と `keymap.toml` を io ジョブで読み、`--set` を最後に重ねる。読み (メインスレッドで I/O しない)、届いたらメインスレッドで解析する。ファイルごとに、エラー (重さ `Error` の診断 = 構文エラー・読めない) があれば前の設定のまま維持して診断と `msg.config.reload_kept` を出し、無ければ差し替える (警告の項目は起動時と同じく既定値)。項目の 3 分類は次のとおり: **再起動が必要** = `theme.color_mode` / `view.ambiguous_width` (端末の初期化で 1 回だけ使う) と `ui.locale` (起動時の選択順で決める)。**新規文書から** = `file.default_encoding` / `file.default_line_ending` (開いている文書の文字コード・改行は変えない)。**ほかはすべて即時** (表示の設定は開いている文書と View にも写す。折り返しは値が変わったときだけ写し、`view.toggle_wrap` で切り替えた状態を戻さない。`ui.mouse` が変わったら `Effect::SetMouseCapture` で端末にも伝える)。要約は `info.config.reloaded` (変わったキー) と `info.config.reload_restart` (そのうち再起動が必要なもの)。ワークスペース層・自動再読込 (下の 5) は v0.5。
+**v0.2 の M9c の実装 (案)**: `config.reload` (パレット) は、起動時と同じ読込元 (設定ディレクトリの `config.toml`、または `--config` のファイルを順に。`--no-config` なら読まない) と `keymap.toml` を io ジョブで読み、`--set` を最後に重ねる。読み (メインスレッドで I/O しない)、届いたらメインスレッドで解析する。ファイルごとに、エラー (重さ `Error` の診断 = 構文エラー・読めない) があれば前の設定のまま維持して診断と `msg.config.reload_kept` を出し、無ければ差し替える (警告の項目は起動時と同じく既定値)。項目の 3 分類は次のとおり: **再起動が必要** = `theme.color_mode` / `view.ambiguous_width` (端末の初期化で 1 回だけ使う) と `ui.locale` (起動時の選択順で決める)。**新規文書から** = `file.default_encoding` / `file.default_line_ending` (開いている文書の文字コード・改行は変えない)。**ほかはすべて即時** (表示の設定は開いている文書と View にも写す。折り返しは値が変わったときだけ写し、`view.toggle_wrap` で切り替えた状態を戻さない。v0.6 の M38 の `view.toggle_whitespace` も同じで、`view.show_whitespace` の値が変わったときだけ切り替えた状態を捨てる (03 §13.2.1 の WHS-12)。`ui.mouse` が変わったら `Effect::SetMouseCapture` で端末にも伝える)。要約は `info.config.reloaded` (変わったキー) と `info.config.reload_restart` (そのうち再起動が必要なもの)。ワークスペース層・自動再読込 (下の 5) は v0.5。
 
 5. 自動再読込は **ワークスペース層の信頼状態を再評価** する。信頼済みワークスペースで危険項目 (§12.3) が **増えた** 場合は自動適用せず、再確認を求める (git pull で設定が書き換わる攻撃経路への対策)。v0.5 は信頼の仕組みを入れない (§12 の「版」) ので、再読込でも準安全・危険な項目は保留したままにする。
 
@@ -1163,6 +1163,21 @@ tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチ
 
 - フォーカスのあるペインの見出しが一番下のペインにあると、すぐ下のステータスバーと同じ組の 2 行が続く。中身 (見出しは文書名と印だけ、ステータスバーは位置・文字コードなどを右に持つ) で見分ける。目で確かめるとき (09 §8.2 の互換の行) に見にくければ、見出しの組を変える (基準は満たしたまま)。
 
+### 8.9 v0.6 で足すロール (M38 の仕様の PR、2026-12-03)
+
+空白と改行の可視化 (FR-508) で、ロールを 1 つ足す。**値は案で、実装の PR (03 §13.2.1 の W-2) が §8.2 と §8.7.1 / §8.7.2 の表に行を移し**、`eve_config::theme` の組込みテーマ・`check-themes` の意味のあるロール・§8.7 のロールの数の記述を同じ PR で直す (§8.8 と同じ理由で、先に足さない)。`ui.whitespace` と `ui.control_char` の用途の説明 (半角の空白と既定の改行・既定と違う改行) も、同じ PR で §8.2 に足す (値は変えない)。`default-dark` / `default-light` / `ansi` は §8.6 の 3 本目の規則で `default` から作る。括弧内は背景との比 (試算。実装の PR で `check-themes` が確かめる)。
+
+| 足すロール | 用途 | 形 | テーマ | truecolor (fg / bg) | 256 (fg / bg) | 16 (fg / bg) | mono | 流用元 |
+|---|---|---|---|---|---|---|---|---|
+| `ui.whitespace.trailing` | 行末の空白 (U+0020 とタブ) の記号。`ui.whitespace` の代わりに使う (重ねるロールではない) | (iii) + `underline` | `default` | `#d0453a` / `default` + `underline` (白 4.5・黒 4.5) | `ansi.167` / `default` + `underline` (白 3.6・黒 5.6) | `red` / `default` + `underline` (白 5.8・黒 3.6) | `underline` | なし |
+| | | | `high-contrast-dark` | `#ff9e9e` / `default` + `underline` (10.6) | `ansi.217` / `default` + `underline` (12.0) | `bright_red` / `default` + `underline` (5.2) | `underline` | なし |
+| | | | `high-contrast-light` | `#a00000` / `default` + `underline` (8.4) | `ansi.124` / `default` + `underline` (7.4) | `red` / `default` + `underline` (5.8) | `underline` | なし |
+
+- 背景を付けないので、選択・検索の一致の背景はそのまま見える。選択で前景が置き換わっても下線が残り、行末の空白と見分けられる (01 §5.5 の FR-508 AC-6)。16 の段で `bold` を使わない ((h9))。
+- **意味のあるロール** (気づくための表示) なので、mono の段を `none` にしない (§8.2 の表の下の箇条)。`check-themes` の一覧に足す。
+- テーマファイルに書かれていなければ、土台のテーマの値を使う (`ui.whitespace` の値には従わない)。
+- 既定と違う改行の記号に新しいロールは足さず、`ui.control_char` を使う (03 §13.2.1 の WHS-9)。
+
 ---
 
 ## 9. 言語設定
@@ -1575,6 +1590,7 @@ verb       := [a-z][a-z0-9_]*
 | `search.replace_all` | `cmd.search.replace_all` | Edit | — | `search.replace_active && !doc.read_only` | `propose` | `search` | `alt+a`、`enter` (`tab` で置換欄から `[A] すべて置換` のボタンへ移って。キーマップの `when` は `search.replace_all_focused` (v0.5、Issue #655)。04 §8.4) | overlay:1 |
 | `search.workspace` (v0.5) | `cmd.search.workspace` | Ui | `query?` | — | `ui` | `editor`, `search` | `mod+shift+f` [E][横], `ctrl+k f` (alt) (横断検索、FR-405。03 §12.7.5。`search` から開くと検索バーの検索語とトグルを引き継ぐ。Windows Terminal は `ctrl+shift+f` を横取りする、04 §7.3a) | - |
 | `view.toggle_wrap` (v0.2、OQ-110) | `cmd.view.toggle_wrap` | Ui | — | — | `ui` | `editor` | `alt+z`, `ctrl+k o` (alt) | - |
+| `view.toggle_whitespace` (v0.6) | `cmd.view.toggle_whitespace` | Ui | — | — | `ui` | パレット | — | - |
 
 **v0.5 の M31 で足した割当** (横断検索のトグル。03 §12.7.5。M31 の段 7 の PR で入れ、上の 3 行の `when` と ctx を直した。下の「足す」「直す」は計画の時点の書き方のまま残す): `search.toggle_case` / `search.toggle_regex` / `search.toggle_word` を、`finder` コンテキストにも置く (3 つのコマンドの `when` を `search.active || overlay.active == "workspace_search"` に広げ、`finder` の割当にも `when = overlay.active == "workspace_search"` を付ける (ファインダでは効かない)。横断検索のオーバーレイが開いていれば、そのオーバーレイの検索語に効く。キーは `search` コンテキストと同じ `alt+c` / `alt+r` / `alt+w` と `ctrl+k c` / `ctrl+k x` / `ctrl+k b` (alt))。上の表の 3 行は v0.1・v0.2 の行で、既定キー列は実装と照らして検査する (09 §11.2) ので、横断検索の実装の PR (03 §12.7.9 の段 7) が割当と一緒に行を直す。どのキーも既存の既定キー (`finder` → `list` → `prompt` → `global` の参照順で届くもの) と衝突せず、`ctrl+k f` は既定のどのコンテキストでも未使用 (ユーザーのチョード (§7.6) が同じ列を割り当てていれば、ユーザー層が勝つ)。
 
