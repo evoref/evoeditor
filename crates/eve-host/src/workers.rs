@@ -200,25 +200,6 @@ impl ThreadJobSpawner {
     pub fn set_stdin(&self, stdin: Option<std::sync::Arc<dyn StdinSource>>) {
         *self.stdin.borrow_mut() = stdin;
     }
-
-    /// `bg` ワーカーに回すジョブか。検索 (全件・単発)・すべて置換・1 件置換の確かめ (02 §9.3。v0.4 の M24 で単発の検索とすべて置換を `io` から
-    /// 移した: 行をまたぐ検索語では単発の検索が文書の先頭から走ることがあり、`io` に置くと保存・読込を待たせる、03 §12.3.1)、
-    /// ワークスペースの走査・ファインダの照合・横断検索・候補の一覧の解放 (v0.5 の M31。保存・読込は `io` に残し、走査の影響を受けない、03 §12.7.7)、
-    /// テキスト変換の `ChangeSet` の構築 (v0.5 の M34。03 §15.8 の TXT-6)。
-    fn is_bg(kind: &JobKind) -> bool {
-        matches!(
-            kind,
-            JobKind::Search { .. }
-                | JobKind::FindNext { .. }
-                | JobKind::ReplaceAll { .. }
-                | JobKind::ReplaceOne { .. }
-                | JobKind::TextTransform { .. }
-                | JobKind::WorkspaceScan { .. }
-                | JobKind::FinderMatch { .. }
-                | JobKind::WorkspaceSearch { .. }
-                | JobKind::ReleaseCandidates { .. }
-        )
-    }
 }
 
 impl JobSpawner for ThreadJobSpawner {
@@ -245,7 +226,7 @@ impl JobSpawner for ThreadJobSpawner {
             ports.stdin = self.stdin.borrow_mut().take();
             *self.stdin_weak.borrow_mut() = ports.stdin.as_ref().map(Arc::downgrade);
             spawn_stdin_job(req, cancel, ports, self.tx.clone()).is_ok()
-        } else if Self::is_bg(&req.kind) {
+        } else if req.kind.is_bg() {
             let work = Work::Job { req, cancel };
             let mut bg = self.bg.borrow_mut();
             if bg.is_none() {

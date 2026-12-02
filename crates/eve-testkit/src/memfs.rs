@@ -142,6 +142,8 @@ struct State {
 pub struct MemFs {
     clock: Arc<dyn Clock>,
     state: Mutex<State>,
+    /// 次の `discard_swap` が応答しない間 (`stall_discard_swap`)。
+    discard_stall: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 /// 既定のチャンク (02 §4.5: 1 MiB)。
@@ -152,6 +154,7 @@ impl MemFs {
     pub fn new(clock: Arc<dyn Clock>) -> MemFs {
         MemFs {
             clock,
+            discard_stall: Mutex::new(None),
             state: Mutex::new(State {
                 files: BTreeMap::new(),
                 dirs: BTreeSet::new(),
@@ -203,6 +206,15 @@ impl MemFs {
     }
 
     // ---------- 準備と観測 ----------
+
+    /// 次の `discard_swap` を、`until` に届く (か送り手が無くなる) まで応答させない (応答しない状態ディレクトリの再現)。
+    ///
+    /// # Panics
+    ///
+    /// 別のスレッドがこの `MemFs` を使っている間にパニックしていたとき。
+    pub fn stall_discard_swap(&self, until: std::sync::mpsc::Receiver<()>) {
+        *self.discard_stall.lock().expect("MemFs の Mutex が壊れた") = Some(until);
+    }
 
     /// ファイルを作る (祖先のフォルダも作る)。既にあれば内容を置き換える (`set_file` と同じ)。
     pub fn add_file(&self, path: &str, data: &[u8]) {
@@ -802,6 +814,10 @@ impl FileSystem for MemFs {
         doc: eve_view::DocumentId,
         path: Option<&FsPath>,
     ) -> Result<(), FsError> {
+        let stall = self.discard_stall.lock().ok().and_then(|mut s| s.take());
+        if let Some(until) = stall {
+            let _ = until.recv();
+        }
         let mut s = self.st();
         if s.swap_unsupported {
             return Err(FsError::new(FsErrorKind::Unsupported));
@@ -1145,7 +1161,22 @@ impl FileSystem for MemFs {
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
         s.steps.clear();
-        injected(&mut s, FsOp::WriteAtomic)?;
+        if let Err(e) = injected(&mut s, FsOp::WriteAtomic) {
+            // 置換の途中の失敗: 元のファイルは元の名前に無く、退避名にある
+            if let FsErrorKind::ReplacedMovedToBackup { backup } = &e.kind
+                && let Some(entry) = s.files.remove(path)
+            {
+                s.files.insert(backup.clone(), entry);
+            }
+            // 置換に失敗し、元のファイルが無傷と確かめられない (空のファイルだけが残った場合を含む): 内容が失われた場合を模す
+            if matches!(
+                e.detail,
+                Some(FsErrorDetail::TargetUncertain | FsErrorDetail::EmptyFileLeft { .. })
+            ) {
+                s.files.remove(path);
+            }
+            return Err(e);
+        }
         // シンボリックリンクはリンク先に書く。ダングリングは確認を経た保存 (`create_link_target`) だけがリンク先を作る
         let path = &match s.links.get(path).cloned() {
             Some(t) if s.files.contains_key(&t) || opts.create_link_target => t,
@@ -1247,7 +1278,8 @@ impl FileSystem for MemFs {
 
     /// 直接上書き: 既存のファイルの内容をその場で置き換える (`file_id` と `nlink` は保つ)。バックアップは持たない。
     /// 供給された内容の長さが `len` と違えば、何も書かずに `InPlaceFailed` を返す。
-    /// (`fail_next(WriteInPlace, BackupFailed)` で事前バックアップの失敗を注入できる)。
+    /// (`fail_next(WriteInPlace, BackupFailed)` で事前バックアップの失敗を注入できる。`InPlaceFailed` を注入すると、元の内容の
+    /// 前半だけが残る)。
     fn write_in_place(
         &self,
         path: &FsPath,
@@ -1257,7 +1289,17 @@ impl FileSystem for MemFs {
         _cancel: &eve_core::CancelToken,
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
-        injected(&mut s, FsOp::WriteInPlace)?;
+        if let Err(e) = injected(&mut s, FsOp::WriteInPlace) {
+            // 上書きの途中の失敗: 元のファイルは途中まで書き換わっている (前半だけが残った形にする)
+            if matches!(e.kind, FsErrorKind::InPlaceFailed { .. }) {
+                let mtime = self.now_time(&mut s);
+                if let Some(entry) = s.files.get_mut(path) {
+                    entry.data.truncate(entry.data.len() / 2);
+                    entry.mtime = mtime;
+                }
+            }
+            return Err(e);
+        }
         let Some(existing) = s.files.get(path).cloned() else {
             return Err(not_found(&s, path));
         };

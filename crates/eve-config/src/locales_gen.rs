@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1145 件)。
+/// `locales/en.toml` の文言 (1147 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -358,7 +358,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("info.save.suffix.transform_reverted"), B("The on-save cleanup (trailing whitespace, final newline) was undone")),
     (B("info.save.suffix.transform_skipped_large"), B("(the document is over 1 MiB, so trailing whitespace and the final newline were left as is)")),
     (B("info.save.suffix.transformed"), B("({detail})")),
-    (B("info.save.to_recovery"), B("Saved to {target}. The original file {path} was not changed")),
+    (B("info.save.to_recovery"), B("Saved to {target}. The original file {path} was not saved")),
     (B("info.save.transformed.final_newline"), B("added a final newline")),
     (B("info.save.transformed.separator"), B("; ")),
     (B("info.save.transformed.trimmed"), B("trimmed trailing whitespace (lines: {lines})")),
@@ -657,7 +657,9 @@ pub(crate) static EN: &[Entry] = &[
     (B("msg.save.read_only_fs.hint"), B("Save under another name ({key:file.save_as})")),
     (B("msg.save.read_only_fs.text"), B("{path} is in a read-only location")),
     (B("msg.save.recovery_failed.hint"), B("Save under another name ({key:file.save_as})")),
-    (B("msg.save.recovery_failed.text"), B("Could not save to the recovery folder: {reason}. The original file {path} was not changed")),
+    (B("msg.save.recovery_failed.text"), B("Could not save to the recovery folder: {reason}. The original file {path} was not saved")),
+    (B("msg.save.recovery_failed_reopened.hint"), B("The content exists only in this buffer. Save it under another name ({key:file.save_as})")),
+    (B("msg.save.recovery_failed_reopened.text"), B("Could not save {path} or write it to the recovery folder ({reason}). Reopened the closed buffer {name}")),
     (B("msg.save.tmp_not_removed.hint"), B("Delete {tmp} if you do not need it. Until then, the next save asks about a hard link")),
     (B("msg.save.tmp_not_removed.text"), B("Saved {path}, but the temporary file {tmp} could not be deleted (it is the same file as the saved one)")),
     (B("msg.save.verify_failed.hint"), B("The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation")),
@@ -1158,7 +1160,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1145 件)。
+/// `locales/ja.toml` の文言 (1147 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1508,7 +1510,7 @@ pub(crate) static JA: &[Entry] = &[
     (B("info.save.suffix.transform_reverted"), B("保存時の変換 (行末の空白・末尾の改行) は戻しました")),
     (B("info.save.suffix.transform_skipped_large"), B("(1 MiB を超える文書なので、行末の空白の除去と末尾の改行はしていません)")),
     (B("info.save.suffix.transformed"), B("({detail})")),
-    (B("info.save.to_recovery"), B("退避先 {target} に保存しました。元のファイル {path} は変更していません")),
+    (B("info.save.to_recovery"), B("退避先 {target} に保存しました。元のファイル {path} には保存していません")),
     (B("info.save.transformed.final_newline"), B("末尾に改行を足しました")),
     (B("info.save.transformed.separator"), B("、")),
     (B("info.save.transformed.trimmed"), B("行末の空白を {lines} 行で除きました")),
@@ -1807,7 +1809,9 @@ pub(crate) static JA: &[Entry] = &[
     (B("msg.save.read_only_fs.hint"), B("別名で保存 ({key:file.save_as}) してください")),
     (B("msg.save.read_only_fs.text"), B("{path} は読み取り専用の場所にあります")),
     (B("msg.save.recovery_failed.hint"), B("別名で保存 ({key:file.save_as}) してください")),
-    (B("msg.save.recovery_failed.text"), B("退避先に保存できませんでした: {reason}。元のファイル {path} は変更していません")),
+    (B("msg.save.recovery_failed.text"), B("退避先に保存できませんでした: {reason}。元のファイル {path} には保存していません")),
+    (B("msg.save.recovery_failed_reopened.hint"), B("内容はこの文書にだけ残っています。別名で保存 ({key:file.save_as}) してください")),
+    (B("msg.save.recovery_failed_reopened.text"), B("{path} を保存できず、退避先にも書けませんでした ({reason})。閉じた文書 {name} を開き直しました")),
     (B("msg.save.tmp_not_removed.hint"), B("要らなければ {tmp} を消してください。消すまでは次の保存でハードリンクの確認が出ます")),
     (B("msg.save.tmp_not_removed.text"), B("{path} を保存しましたが、一時ファイル {tmp} を消せませんでした (保存したファイルと同じ実体です)")),
     (B("msg.save.verify_failed.hint"), B("元のバイト列を覚えるのをやめました。もう一度保存 ({key:file.save}) すると、確認の後に、覚えたバイト列を使わずに保存します")),

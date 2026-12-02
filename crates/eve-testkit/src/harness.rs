@@ -30,6 +30,8 @@ pub struct Harness {
     pub fs: Arc<MemFs>,
     /// 手動の時計 (`advance_ms` と同じものを直接進めることもできる)。
     pub clock: ManualClock,
+    /// 置換中の計数 (`Editor` に渡したもの。元のファイルを置き換えている最中は、ガードを持って再現する)。
+    pub replacing: eve_core::ReplacingCount,
     jobs: Rc<ManualJobSpawner>,
     /// 偽のファイル監視 (`HarnessBuilder::watcher` で渡したとき。要求を見て知らせを積み、`pump_fs` で渡す)。
     pub watcher: Option<FakeWatcher>,
@@ -180,6 +182,11 @@ impl Harness {
             paths,
         };
         let mut editor = Editor::new(ports, b.caps.unwrap_or_default());
+        let replacing = eve_core::ReplacingCount::default();
+        editor.configure(eve_core::StartupConfig {
+            replacing: Some(replacing.clone()),
+            ..Default::default()
+        });
         if let Some(config) = b.config {
             editor.configure(eve_core::StartupConfig {
                 config: Some(config),
@@ -197,6 +204,7 @@ impl Harness {
             editor,
             fs,
             clock,
+            replacing,
             jobs,
             watcher: b.watcher,
             window: WindowId::default(),
@@ -646,6 +654,17 @@ impl Harness {
     /// 実行待ちのジョブをすべて取り消す (結果は次の `run_jobs` で `Editor` に届く)。
     pub fn cancel_jobs(&mut self) {
         self.jobs.cancel_all();
+    }
+
+    /// `io` を、本番と同じ 1 本の直列の待ち行列として扱う: 待っているジョブの取消しの結果は、順番が来るまで届かない
+    /// (`ManualJobSpawner` の注記)。
+    pub fn serial_io(&mut self) {
+        self.jobs.set_serial_io(true);
+    }
+
+    /// `io` のワーカーが応答しない (`true`) / 応答が戻った (`false`)。応答しない間は、`bg`・標準入力のジョブだけが走る。
+    pub fn stall_io(&mut self, on: bool) {
+        self.jobs.stall_io(on);
     }
 
     /// 実行待ちのジョブの数 (「保存が走っている最中」の検査用)。

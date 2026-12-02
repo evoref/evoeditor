@@ -658,7 +658,7 @@ escape_merged = "{path} を保存しました。開き直すと {count} 箇所�
 in_place = "{path} を直接上書きで保存しました"
 partial_saved = "途中までの内容を {path} に保存しました ({size})"
 in_progress = "保存中です"
-to_recovery = "退避先 {target} に保存しました。元のファイル {path} は変更していません"
+to_recovery = "退避先 {target} に保存しました。元のファイル {path} には保存していません"
 unchanged = "変更はありません (ファイルは書き換えていません)"
 
 [info.save.suffix]
@@ -1384,7 +1384,11 @@ text = "{path} は読み取り専用の場所にあります"
 
 [msg.save.recovery_failed]
 hint = "別名で保存 ({key:file.save_as}) してください"
-text = "退避先に保存できませんでした: {reason}。元のファイル {path} は変更していません"
+text = "退避先に保存できませんでした: {reason}。元のファイル {path} には保存していません"
+
+[msg.save.recovery_failed_reopened]
+hint = "内容はこの文書にだけ残っています。別名で保存 ({key:file.save_as}) してください"
+text = "{path} を保存できず、退避先にも書けませんでした ({reason})。閉じた文書 {name} を開き直しました"
 
 [msg.save.tmp_not_removed]
 hint = "要らなければ {tmp} を消してください。消すまでは次の保存でハードリンクの確認が出ます"
