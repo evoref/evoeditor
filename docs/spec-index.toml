@@ -335,7 +335,7 @@ title = "既知の制約 (リリースノートとヘルプに明記する)"
 id = "01 §5"
 file = "docs/01-requirements.md"
 line = 595
-end = 771
+end = 781
 title = "受入基準 (Must 要件)"
 
 [[section]]
@@ -370,7 +370,7 @@ title = "v0.1: 非機能"
 id = "01 §5.5"
 file = "docs/01-requirements.md"
 line = 709
-end = 771
+end = 781
 title = "v0.2 以降 (概要。各版の着手前に詳細化)"
 
 [[section]]
@@ -3038,7 +3038,7 @@ id = "05 §7.4"
 file = "docs/05-platform.md"
 line = 720
 end = 723
-title = "ポータブルモード (Could, v0.6)"
+title = "ポータブルモード (Could。1.0 の後)"
 
 [[section]]
 id = "05 §7.5"
@@ -3352,112 +3352,112 @@ title = "アロケータ"
 id = "05 §18"
 file = "docs/05-platform.md"
 line = 1329
-end = 1496
+end = 1498
 title = "配布 (パッケージ・署名・公証)"
 
 [[section]]
 id = "05 §18.1"
 file = "docs/05-platform.md"
 line = 1331
-end = 1339
+end = 1341
 title = "段階 (OQ-20)"
 
 [[section]]
 id = "05 §18.2"
 file = "docs/05-platform.md"
-line = 1340
-end = 1400
+line = 1342
+end = 1402
 title = "アーカイブ構成"
 
 [[section]]
 id = "05 §18.3"
 file = "docs/05-platform.md"
-line = 1401
-end = 1409
+line = 1403
+end = 1411
 title = "Windows コード署名"
 
 [[section]]
 id = "05 §18.4"
 file = "docs/05-platform.md"
-line = 1410
-end = 1420
+line = 1412
+end = 1422
 title = "macOS 署名と公証"
 
 [[section]]
 id = "05 §18.5"
 file = "docs/05-platform.md"
-line = 1421
-end = 1432
+line = 1423
+end = 1434
 title = "Linux パッケージ"
 
 [[section]]
 id = "05 §18.6"
 file = "docs/05-platform.md"
-line = 1433
-end = 1436
+line = 1435
+end = 1438
 title = "デバッグ情報とクラッシュログの対応付け"
 
 [[section]]
 id = "05 §18.7"
 file = "docs/05-platform.md"
-line = 1437
-end = 1440
+line = 1439
+end = 1442
 title = "再現可能ビルド (Should, v0.6)"
 
 [[section]]
 id = "05 §18.8"
 file = "docs/05-platform.md"
-line = 1441
-end = 1444
+line = 1443
+end = 1446
 title = "アンインストール (提案、OQ-164)"
 
 [[section]]
 id = "05 §18.9"
 file = "docs/05-platform.md"
-line = 1445
-end = 1448
+line = 1447
+end = 1450
 title = "minisign 署名の検証 (提案、OQ-164)"
 
 [[section]]
 id = "05 §18.10"
 file = "docs/05-platform.md"
-line = 1449
-end = 1464
+line = 1451
+end = 1466
 title = "更新の方針 (ADR-0040)"
 
 [[section]]
 id = "05 §18.11"
 file = "docs/05-platform.md"
-line = 1465
-end = 1477
+line = 1467
+end = 1479
 title = "更新とダウングレード"
 
 [[section]]
 id = "05 §18.12"
 file = "docs/05-platform.md"
-line = 1478
-end = 1486
+line = 1480
+end = 1488
 title = "直前の版に戻す (ロールバック)"
 
 [[section]]
 id = "05 §18.13"
 file = "docs/05-platform.md"
-line = 1487
-end = 1490
+line = 1489
+end = 1492
 title = "リリースチャネル"
 
 [[section]]
 id = "05 §18.14"
 file = "docs/05-platform.md"
-line = 1491
-end = 1496
+line = 1493
+end = 1498
 title = "脆弱性の通知 (OQ-164)"
 
 [[section]]
 id = "05 §19"
 file = "docs/05-platform.md"
-line = 1497
-end = 1525
+line = 1499
+end = 1527
 title = "未決事項"
 
 [[section]]
@@ -4892,7 +4892,7 @@ title = "版の概観"
 id = "08 §2"
 file = "docs/08-roadmap.md"
 line = 51
-end = 252
+end = 275
 title = "各版の定義"
 
 [[section]]
@@ -4948,91 +4948,91 @@ title = "v0.5: 実用化 (1) 編集と検索の拡張"
 id = "08 §2.7"
 file = "docs/08-roadmap.md"
 line = 209
-end = 217
+end = 240
 title = "v0.6: 実用化 (2) ハイライトと配布"
 
 [[section]]
 id = "08 §2.8"
 file = "docs/08-roadmap.md"
-line = 218
-end = 227
+line = 241
+end = 250
 title = "v1.0: 安定化"
 
 [[section]]
 id = "08 §2.9"
 file = "docs/08-roadmap.md"
-line = 228
-end = 240
+line = 251
+end = 263
 title = "v1.L: 言語支援・AI 基盤"
 
 [[section]]
 id = "08 §2.10"
 file = "docs/08-roadmap.md"
-line = 241
-end = 252
+line = 264
+end = 275
 title = "v1.X: 拡張"
 
 [[section]]
 id = "08 §3"
 file = "docs/08-roadmap.md"
-line = 253
-end = 320
+line = 276
+end = 345
 title = "P0 検証スパイク一覧"
 
 [[section]]
 id = "08 §3.1"
 file = "docs/08-roadmap.md"
-line = 303
-end = 320
+line = 328
+end = 345
 title = "v0.2 (macOS / Linux 出荷時) の対象"
 
 [[section]]
 id = "08 §4"
 file = "docs/08-roadmap.md"
-line = 321
-end = 341
+line = 346
+end = 367
 title = "マイルストーン"
 
 [[section]]
 id = "08 §5"
 file = "docs/08-roadmap.md"
-line = 342
-end = 389
+line = 368
+end = 415
 title = "実装着手の条件 (仕様確定のゲート)"
 
 [[section]]
 id = "08 §5.1"
 file = "docs/08-roadmap.md"
-line = 358
-end = 389
+line = 384
+end = 415
 title = "G1a の条件の状態"
 
 [[section]]
 id = "08 §6"
 file = "docs/08-roadmap.md"
-line = 390
-end = 416
+line = 416
+end = 442
 title = "依存関係とクリティカルパス"
 
 [[section]]
 id = "08 §7"
 file = "docs/08-roadmap.md"
-line = 417
-end = 444
+line = 443
+end = 477
 title = "繰り越し記録"
 
 [[section]]
 id = "08 §8"
 file = "docs/08-roadmap.md"
-line = 445
-end = 470
+line = 478
+end = 503
 title = "1.0 の判定"
 
 [[section]]
 id = "08 §8.1"
 file = "docs/08-roadmap.md"
-line = 450
-end = 470
+line = 483
+end = 503
 title = "TUI 完成の定義 (OQ-151)"
 
 [[section]]
@@ -5130,7 +5130,7 @@ title = "テストデータ (コーパス)"
 id = "09 §5"
 file = "docs/09-testing-quality.md"
 line = 337
-end = 440
+end = 442
 title = "性能ベンチマーク"
 
 [[section]]
@@ -5144,343 +5144,343 @@ title = "二層構成"
 id = "09 §5.2"
 file = "docs/09-testing-quality.md"
 line = 348
-end = 413
+end = 415
 title = "NFR とベンチ ID の対応"
 
 [[section]]
 id = "09 §5.3"
 file = "docs/09-testing-quality.md"
-line = 414
-end = 424
+line = 416
+end = 426
 title = "基準環境 (OQ-23) と記録"
 
 [[section]]
 id = "09 §5.4"
 file = "docs/09-testing-quality.md"
-line = 425
-end = 440
+line = 427
+end = 442
 title = "回帰の運用"
 
 [[section]]
 id = "09 §6"
 file = "docs/09-testing-quality.md"
-line = 441
-end = 553
+line = 443
+end = 555
 title = "CI (GitHub Actions)"
 
 [[section]]
 id = "09 §6.1"
 file = "docs/09-testing-quality.md"
-line = 443
-end = 456
+line = 445
+end = 458
 title = "ワークフロー一覧"
 
 [[section]]
 id = "09 §6.2"
 file = "docs/09-testing-quality.md"
-line = 457
-end = 489
+line = 459
+end = 491
 title = "`ci.yml` のジョブ"
 
 [[section]]
 id = "09 §6.3"
 file = "docs/09-testing-quality.md"
-line = 490
-end = 511
+line = 492
+end = 513
 title = "夜間ジョブ"
 
 [[section]]
 id = "09 §6.4"
 file = "docs/09-testing-quality.md"
-line = 512
-end = 531
+line = 514
+end = 533
 title = "テストマトリクス (OS × アーキ)"
 
 [[section]]
 id = "09 §6.5"
 file = "docs/09-testing-quality.md"
-line = 532
-end = 553
+line = 534
+end = 555
 title = "セキュリティ (CI 自体)"
 
 [[section]]
 id = "09 §7"
 file = "docs/09-testing-quality.md"
-line = 554
-end = 591
+line = 556
+end = 593
 title = "依存規則 R1〜R11 の機械検査"
 
 [[section]]
 id = "09 §7.1"
 file = "docs/09-testing-quality.md"
-line = 575
-end = 591
+line = 577
+end = 593
 title = "外部の消費者向けの公開 API 互換とライセンス検査"
 
 [[section]]
 id = "09 §8"
 file = "docs/09-testing-quality.md"
-line = 592
-end = 761
+line = 594
+end = 780
 title = "品質ゲート"
 
 [[section]]
 id = "09 §8.1"
 file = "docs/09-testing-quality.md"
-line = 594
-end = 609
+line = 596
+end = 611
 title = "PR マージゲート (全部必須)"
 
 [[section]]
 id = "09 §8.2"
 file = "docs/09-testing-quality.md"
-line = 610
-end = 676
+line = 612
+end = 695
 title = "リリースゲート (版の完了・各リリース)"
 
 [[section]]
 id = "09 §8.3"
 file = "docs/09-testing-quality.md"
-line = 677
-end = 686
+line = 696
+end = 705
 title = "トレーサビリティ行列"
 
 [[section]]
 id = "09 §8.4"
 file = "docs/09-testing-quality.md"
-line = 687
-end = 705
+line = 706
+end = 724
 title = "レビューチェックリスト (R)"
 
 [[section]]
 id = "09 §8.5"
 file = "docs/09-testing-quality.md"
-line = 706
-end = 761
+line = 725
+end = 780
 title = "v0.1 Must の検証手段の対応 (チェックリストの初版)"
 
 [[section]]
 id = "09 §9"
 file = "docs/09-testing-quality.md"
-line = 762
-end = 830
+line = 781
+end = 849
 title = "リリース手順"
 
 [[section]]
 id = "09 §9.1"
 file = "docs/09-testing-quality.md"
-line = 764
-end = 769
+line = 783
+end = 788
 title = "バージョニングと頻度"
 
 [[section]]
 id = "09 §9.2"
 file = "docs/09-testing-quality.md"
-line = 770
-end = 818
+line = 789
+end = 837
 title = "手順"
 
 [[section]]
 id = "09 §9.3"
 file = "docs/09-testing-quality.md"
-line = 819
-end = 824
+line = 838
+end = 843
 title = "ホットフィックス"
 
 [[section]]
 id = "09 §9.4"
 file = "docs/09-testing-quality.md"
-line = 825
-end = 830
+line = 844
+end = 849
 title = "ロールバック"
 
 [[section]]
 id = "09 §10"
 file = "docs/09-testing-quality.md"
-line = 831
-end = 867
+line = 850
+end = 886
 title = "クラッシュ報告・テレメトリ"
 
 [[section]]
 id = "09 §10.1"
 file = "docs/09-testing-quality.md"
-line = 833
-end = 843
+line = 852
+end = 862
 title = "方針"
 
 [[section]]
 id = "09 §10.2"
 file = "docs/09-testing-quality.md"
-line = 844
-end = 860
+line = 863
+end = 879
 title = "クラッシュログの内容 (NFR-302 / 504)"
 
 [[section]]
 id = "09 §10.3"
 file = "docs/09-testing-quality.md"
-line = 861
-end = 867
+line = 880
+end = 886
 title = "デバッグ支援 (明示 opt-in)"
 
 [[section]]
 id = "09 §11"
 file = "docs/09-testing-quality.md"
-line = 868
-end = 914
+line = 887
+end = 933
 title = "ドキュメント運用"
 
 [[section]]
 id = "09 §11.1"
 file = "docs/09-testing-quality.md"
-line = 870
-end = 877
+line = 889
+end = 896
 title = "仕様書 (docs/00〜12)"
 
 [[section]]
 id = "09 §11.2"
 file = "docs/09-testing-quality.md"
-line = 878
-end = 898
+line = 897
+end = 917
 title = "生成ドキュメント (実装との乖離防止)"
 
 [[section]]
 id = "09 §11.3"
 file = "docs/09-testing-quality.md"
-line = 899
-end = 905
+line = 918
+end = 924
 title = "ユーザー向けドキュメント"
 
 [[section]]
 id = "09 §11.4"
 file = "docs/09-testing-quality.md"
-line = 906
-end = 914
+line = 925
+end = 933
 title = "貢献者向け"
 
 [[section]]
 id = "09 §12"
 file = "docs/09-testing-quality.md"
-line = 915
-end = 939
+line = 934
+end = 958
 title = "未決事項"
 
 [[section]]
 id = "10 §0"
 file = "docs/10-decisions.md"
-line = 272
-end = 355
+line = 273
+end = 356
 title = "運用ルール"
 
 [[section]]
 id = "10 §0.1"
 file = "docs/10-decisions.md"
-line = 274
-end = 283
+line = 275
+end = 284
 title = "ADR の状態"
 
 [[section]]
 id = "10 §0.2"
 file = "docs/10-decisions.md"
-line = 284
-end = 287
+line = 285
+end = 288
 title = "書式"
 
 [[section]]
 id = "10 §0.3"
 file = "docs/10-decisions.md"
-line = 288
-end = 294
+line = 289
+end = 295
 title = "確定手続き"
 
 [[section]]
 id = "10 §0.4"
 file = "docs/10-decisions.md"
-line = 295
-end = 341
+line = 296
+end = 342
 title = "ADR 一覧"
 
 [[section]]
 id = "10 §0.5"
 file = "docs/10-decisions.md"
-line = 342
-end = 355
+line = 343
+end = 356
 title = "OQ の区分と回答の扱い"
 
 [[section]]
 id = "10 §1"
 file = "docs/10-decisions.md"
-line = 356
-end = 769
+line = 357
+end = 772
 title = "決定記録 (ADR)"
 
 [[section]]
 id = "10 §2"
 file = "docs/10-decisions.md"
-line = 770
-end = 1622
+line = 773
+end = 1629
 title = "未決事項 (Open Questions)"
 
 [[section]]
 id = "10 §2.1"
 file = "docs/10-decisions.md"
-line = 774
-end = 829
+line = 777
+end = 832
 title = "一覧 (個別節のある OQ)"
 
 [[section]]
 id = "10 §2.2"
 file = "docs/10-decisions.md"
-line = 830
-end = 975
+line = 833
+end = 980
 title = "既存 OQ (OQ-01〜25)"
 
 [[section]]
 id = "10 §2.3"
 file = "docs/10-decisions.md"
-line = 976
-end = 1148
+line = 981
+end = 1154
 title = "OQ-26〜44、OQ-110〜116、OQ-120 (PO 決定)"
 
 [[section]]
 id = "10 §2.4"
 file = "docs/10-decisions.md"
-line = 1149
-end = 1225
+line = 1155
+end = 1231
 title = "OQ-45〜127 (設計者裁量・スパイク検証)"
 
 [[section]]
 id = "10 §2.5"
 file = "docs/10-decisions.md"
-line = 1226
-end = 1242
+line = 1232
+end = 1248
 title = "OQ-128〜137 (ローカル LLM の一級対応)"
 
 [[section]]
 id = "10 §2.6"
 file = "docs/10-decisions.md"
-line = 1243
-end = 1262
+line = 1249
+end = 1268
 title = "OQ-138〜150 (各文書からの追加起票)"
 
 [[section]]
 id = "10 §2.7"
 file = "docs/10-decisions.md"
-line = 1263
-end = 1295
+line = 1269
+end = 1301
 title = "OQ-151〜160 (TUI 完成の定義とライセンス・配布)"
 
 [[section]]
 id = "10 §2.8"
 file = "docs/10-decisions.md"
-line = 1296
-end = 1335
+line = 1302
+end = 1341
 title = "OQ-161 以降 (仕上げ段階の追加起票)"
 
 [[section]]
 id = "10 §2.9"
 file = "docs/10-decisions.md"
-line = 1336
-end = 1622
+line = 1342
+end = 1629
 title = "OQ-176 以降 (並行修正での追加起票)"
 
 [[section]]
@@ -9089,139 +9089,139 @@ section = "04 §18"
 [[id]]
 id = "OQ-15"
 file = "docs/05-platform.md"
-line = 1503
+line = 1505
 section = "05 §19"
 
 [[id]]
 id = "OQ-70"
 file = "docs/05-platform.md"
-line = 1504
+line = 1506
 section = "05 §19"
 
 [[id]]
 id = "ADR-0021"
 file = "docs/05-platform.md"
-line = 1505
+line = 1507
 section = "05 §19"
 
 [[id]]
 id = "OQ-04"
 file = "docs/05-platform.md"
-line = 1506
+line = 1508
 section = "05 §19"
 
 [[id]]
 id = "OQ-71"
 file = "docs/05-platform.md"
-line = 1507
+line = 1509
 section = "05 §19"
 
 [[id]]
 id = "OQ-72"
 file = "docs/05-platform.md"
-line = 1508
+line = 1510
 section = "05 §19"
 
 [[id]]
 id = "OQ-73"
 file = "docs/05-platform.md"
-line = 1509
+line = 1511
 section = "05 §19"
 
 [[id]]
 id = "OQ-74"
 file = "docs/05-platform.md"
-line = 1510
+line = 1512
 section = "05 §19"
 
 [[id]]
 id = "OQ-75"
 file = "docs/05-platform.md"
-line = 1511
+line = 1513
 section = "05 §19"
 
 [[id]]
 id = "OQ-76"
 file = "docs/05-platform.md"
-line = 1512
+line = 1514
 section = "05 §19"
 
 [[id]]
 id = "OQ-77"
 file = "docs/05-platform.md"
-line = 1513
+line = 1515
 section = "05 §19"
 
 [[id]]
 id = "OQ-78"
 file = "docs/05-platform.md"
-line = 1514
+line = 1516
 section = "05 §19"
 
 [[id]]
 id = "OQ-79"
 file = "docs/05-platform.md"
-line = 1515
+line = 1517
 section = "05 §19"
 
 [[id]]
 id = "OQ-80"
 file = "docs/05-platform.md"
-line = 1516
+line = 1518
 section = "05 §19"
 
 [[id]]
 id = "OQ-34"
 file = "docs/05-platform.md"
-line = 1517
+line = 1519
 section = "05 §19"
 
 [[id]]
 id = "S-11"
 file = "docs/05-platform.md"
-line = 1518
+line = 1520
 section = "05 §19"
 
 [[id]]
 id = "S-09"
 file = "docs/05-platform.md"
-line = 1519
+line = 1521
 section = "05 §19"
 
 [[id]]
 id = "OQ-111"
 file = "docs/05-platform.md"
-line = 1520
+line = 1522
 section = "05 §19"
 
 [[id]]
 id = "OQ-112"
 file = "docs/05-platform.md"
-line = 1521
+line = 1523
 section = "05 §19"
 
 [[id]]
 id = "OQ-140"
 file = "docs/05-platform.md"
-line = 1522
+line = 1524
 section = "05 §19"
 
 [[id]]
 id = "OQ-163"
 file = "docs/05-platform.md"
-line = 1523
+line = 1525
 section = "05 §19"
 
 [[id]]
 id = "OQ-164"
 file = "docs/05-platform.md"
-line = 1524
+line = 1526
 section = "05 §19"
 
 [[id]]
 id = "OQ-166"
 file = "docs/05-platform.md"
-line = 1525
+line = 1527
 section = "05 §19"
 
 [[id]]
@@ -10269,171 +10269,243 @@ line = 202
 section = "08 §2.6"
 
 [[id]]
+id = "M36"
+file = "docs/08-roadmap.md"
+line = 223
+section = "08 §2.7"
+
+[[id]]
+id = "M37"
+file = "docs/08-roadmap.md"
+line = 224
+section = "08 §2.7"
+
+[[id]]
+id = "M38"
+file = "docs/08-roadmap.md"
+line = 225
+section = "08 §2.7"
+
+[[id]]
+id = "M39"
+file = "docs/08-roadmap.md"
+line = 226
+section = "08 §2.7"
+
+[[id]]
+id = "M40"
+file = "docs/08-roadmap.md"
+line = 227
+section = "08 §2.7"
+
+[[id]]
+id = "M41"
+file = "docs/08-roadmap.md"
+line = 228
+section = "08 §2.7"
+
+[[id]]
+id = "M42"
+file = "docs/08-roadmap.md"
+line = 229
+section = "08 §2.7"
+
+[[id]]
+id = "M43"
+file = "docs/08-roadmap.md"
+line = 230
+section = "08 §2.7"
+
+[[id]]
+id = "M44"
+file = "docs/08-roadmap.md"
+line = 231
+section = "08 §2.7"
+
+[[id]]
+id = "M45"
+file = "docs/08-roadmap.md"
+line = 232
+section = "08 §2.7"
+
+[[id]]
 id = "S-01"
 file = "docs/08-roadmap.md"
-line = 278
+line = 301
 section = "08 §3"
 
 [[id]]
 id = "S-02"
 file = "docs/08-roadmap.md"
-line = 279
+line = 302
 section = "08 §3"
 
 [[id]]
 id = "S-03"
 file = "docs/08-roadmap.md"
-line = 280
+line = 303
 section = "08 §3"
 
 [[id]]
 id = "S-04"
 file = "docs/08-roadmap.md"
-line = 281
+line = 304
 section = "08 §3"
 
 [[id]]
 id = "S-05"
 file = "docs/08-roadmap.md"
-line = 282
+line = 305
 section = "08 §3"
 
 [[id]]
 id = "S-06"
 file = "docs/08-roadmap.md"
-line = 283
+line = 306
 section = "08 §3"
 
 [[id]]
 id = "S-07"
 file = "docs/08-roadmap.md"
-line = 284
+line = 307
 section = "08 §3"
 
 [[id]]
 id = "S-08"
 file = "docs/08-roadmap.md"
-line = 285
+line = 308
 section = "08 §3"
 
 [[id]]
 id = "S-09"
 file = "docs/08-roadmap.md"
-line = 286
+line = 309
 section = "08 §3"
 
 [[id]]
 id = "S-10"
 file = "docs/08-roadmap.md"
-line = 287
+line = 310
 section = "08 §3"
 
 [[id]]
 id = "S-11"
 file = "docs/08-roadmap.md"
-line = 288
+line = 311
 section = "08 §3"
 
 [[id]]
 id = "S-12"
 file = "docs/08-roadmap.md"
-line = 289
+line = 312
 section = "08 §3"
 
 [[id]]
 id = "S-13"
 file = "docs/08-roadmap.md"
-line = 290
+line = 313
 section = "08 §3"
 
 [[id]]
 id = "S-14"
 file = "docs/08-roadmap.md"
-line = 291
+line = 314
 section = "08 §3"
 
 [[id]]
 id = "S-15"
 file = "docs/08-roadmap.md"
-line = 292
+line = 315
 section = "08 §3"
 
 [[id]]
 id = "S-20"
 file = "docs/08-roadmap.md"
-line = 293
+line = 316
 section = "08 §3"
 
 [[id]]
 id = "S-21"
 file = "docs/08-roadmap.md"
-line = 294
+line = 317
 section = "08 §3"
 
 [[id]]
 id = "S-22"
 file = "docs/08-roadmap.md"
-line = 295
+line = 318
 section = "08 §3"
 
 [[id]]
 id = "S-23"
 file = "docs/08-roadmap.md"
-line = 296
+line = 319
 section = "08 §3"
 
 [[id]]
 id = "S-24"
 file = "docs/08-roadmap.md"
-line = 297
+line = 320
 section = "08 §3"
 
 [[id]]
 id = "S-25"
 file = "docs/08-roadmap.md"
-line = 298
+line = 321
 section = "08 §3"
 
 [[id]]
 id = "S-26"
 file = "docs/08-roadmap.md"
-line = 299
+line = 322
+section = "08 §3"
+
+[[id]]
+id = "S-27"
+file = "docs/08-roadmap.md"
+line = 323
+section = "08 §3"
+
+[[id]]
+id = "S-28"
+file = "docs/08-roadmap.md"
+line = 324
 section = "08 §3"
 
 [[id]]
 id = "TC-1"
 file = "docs/08-roadmap.md"
-line = 456
+line = 489
 section = "08 §8.1"
 
 [[id]]
 id = "TC-2"
 file = "docs/08-roadmap.md"
-line = 457
+line = 490
 section = "08 §8.1"
 
 [[id]]
 id = "SB-1"
 file = "docs/08-roadmap.md"
-line = 463
+line = 496
 section = "08 §8.1"
 
 [[id]]
 id = "SB-2"
 file = "docs/08-roadmap.md"
-line = 464
+line = 497
 section = "08 §8.1"
 
 [[id]]
 id = "SB-3"
 file = "docs/08-roadmap.md"
-line = 465
+line = 498
 section = "08 §8.1"
 
 [[id]]
 id = "SB-4"
 file = "docs/08-roadmap.md"
-line = 466
+line = 499
 section = "08 §8.1"
 
 [[id]]
@@ -10493,283 +10565,283 @@ section = "09 §1"
 [[id]]
 id = "FR-105"
 file = "docs/09-testing-quality.md"
-line = 713
+line = 732
 section = "09 §8.5"
 
 [[id]]
 id = "FR-106"
 file = "docs/09-testing-quality.md"
-line = 714
+line = 733
 section = "09 §8.5"
 
 [[id]]
 id = "FR-205"
 file = "docs/09-testing-quality.md"
-line = 719
+line = 738
 section = "09 §8.5"
 
 [[id]]
 id = "FR-404"
 file = "docs/09-testing-quality.md"
-line = 722
+line = 741
 section = "09 §8.5"
 
 [[id]]
 id = "FR-501"
 file = "docs/09-testing-quality.md"
-line = 723
+line = 742
 section = "09 §8.5"
 
 [[id]]
 id = "FR-513"
 file = "docs/09-testing-quality.md"
-line = 726
+line = 745
 section = "09 §8.5"
 
 [[id]]
 id = "FR-602"
 file = "docs/09-testing-quality.md"
-line = 728
+line = 747
 section = "09 §8.5"
 
 [[id]]
 id = "FR-605"
 file = "docs/09-testing-quality.md"
-line = 729
+line = 748
 section = "09 §8.5"
 
 [[id]]
 id = "FR-606"
 file = "docs/09-testing-quality.md"
-line = 730
+line = 749
 section = "09 §8.5"
 
 [[id]]
 id = "FR-609"
 file = "docs/09-testing-quality.md"
-line = 731
+line = 750
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-107"
 file = "docs/09-testing-quality.md"
-line = 734
+line = 753
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-301"
 file = "docs/09-testing-quality.md"
-line = 736
+line = 755
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-302"
 file = "docs/09-testing-quality.md"
-line = 737
+line = 756
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-305"
 file = "docs/09-testing-quality.md"
-line = 739
+line = 758
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-401"
 file = "docs/09-testing-quality.md"
-line = 740
+line = 759
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-402"
 file = "docs/09-testing-quality.md"
-line = 741
+line = 760
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-403"
 file = "docs/09-testing-quality.md"
-line = 742
+line = 761
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-404"
 file = "docs/09-testing-quality.md"
-line = 743
+line = 762
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-406"
 file = "docs/09-testing-quality.md"
-line = 744
+line = 763
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-501"
 file = "docs/09-testing-quality.md"
-line = 745
+line = 764
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-502"
 file = "docs/09-testing-quality.md"
-line = 746
+line = 765
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-503"
 file = "docs/09-testing-quality.md"
-line = 747
+line = 766
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-504"
 file = "docs/09-testing-quality.md"
-line = 748
+line = 767
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-505"
 file = "docs/09-testing-quality.md"
-line = 749
+line = 768
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-507"
 file = "docs/09-testing-quality.md"
-line = 750
+line = 769
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-602"
 file = "docs/09-testing-quality.md"
-line = 751
+line = 770
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-603"
 file = "docs/09-testing-quality.md"
-line = 752
+line = 771
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-604"
 file = "docs/09-testing-quality.md"
-line = 753
+line = 772
 section = "09 §8.5"
 
 [[id]]
 id = "NFR-605"
 file = "docs/09-testing-quality.md"
-line = 754
+line = 773
 section = "09 §8.5"
 
 [[id]]
 id = "OQ-101"
 file = "docs/09-testing-quality.md"
-line = 921
+line = 940
 section = "09 §12"
 
 [[id]]
 id = "OQ-102"
 file = "docs/09-testing-quality.md"
-line = 922
+line = 941
 section = "09 §12"
 
 [[id]]
 id = "OQ-15"
 file = "docs/09-testing-quality.md"
-line = 923
+line = 942
 section = "09 §12"
 
 [[id]]
 id = "OQ-103"
 file = "docs/09-testing-quality.md"
-line = 924
+line = 943
 section = "09 §12"
 
 [[id]]
 id = "OQ-60"
 file = "docs/09-testing-quality.md"
-line = 925
+line = 944
 section = "09 §12"
 
 [[id]]
 id = "OQ-74"
 file = "docs/09-testing-quality.md"
-line = 926
+line = 945
 section = "09 §12"
 
 [[id]]
 id = "OQ-104"
 file = "docs/09-testing-quality.md"
-line = 927
+line = 946
 section = "09 §12"
 
 [[id]]
 id = "OQ-105"
 file = "docs/09-testing-quality.md"
-line = 928
+line = 947
 section = "09 §12"
 
 [[id]]
 id = "OQ-44"
 file = "docs/09-testing-quality.md"
-line = 929
+line = 948
 section = "09 §12"
 
 [[id]]
 id = "OQ-106"
 file = "docs/09-testing-quality.md"
-line = 930
+line = 949
 section = "09 §12"
 
 [[id]]
 id = "OQ-107"
 file = "docs/09-testing-quality.md"
-line = 931
+line = 950
 section = "09 §12"
 
 [[id]]
 id = "OQ-143"
 file = "docs/09-testing-quality.md"
-line = 932
+line = 951
 section = "09 §12"
 
 [[id]]
 id = "OQ-144"
 file = "docs/09-testing-quality.md"
-line = 933
+line = 952
 section = "09 §12"
 
 [[id]]
 id = "OQ-112"
 file = "docs/09-testing-quality.md"
-line = 934
+line = 953
 section = "09 §12"
 
 [[id]]
 id = "OQ-113"
 file = "docs/09-testing-quality.md"
-line = 935
+line = 954
 section = "09 §12"
 
 [[id]]
 id = "OQ-157"
 file = "docs/09-testing-quality.md"
-line = 937
+line = 956
 section = "09 §12"
 
 [[id]]
 id = "OQ-145"
 file = "docs/09-testing-quality.md"
-line = 938
+line = 957
 section = "09 §12"
 
 [[id]]
 id = "OQ-146"
 file = "docs/09-testing-quality.md"
-line = 939
+line = 958
 section = "09 §12"
 
 [[id]]
@@ -11577,1347 +11649,1353 @@ line = 268
 section = ""
 
 [[id]]
-id = "ADR-0001"
+id = "OQ-222"
 file = "docs/10-decisions.md"
-line = 299
-section = "10 §0.4"
+line = 269
+section = ""
 
 [[id]]
-id = "ADR-0002"
+id = "ADR-0001"
 file = "docs/10-decisions.md"
 line = 300
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0003"
+id = "ADR-0002"
 file = "docs/10-decisions.md"
 line = 301
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0004"
+id = "ADR-0003"
 file = "docs/10-decisions.md"
 line = 302
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0006"
+id = "ADR-0004"
 file = "docs/10-decisions.md"
-line = 304
+line = 303
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0007"
+id = "ADR-0006"
 file = "docs/10-decisions.md"
 line = 305
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0008"
+id = "ADR-0007"
 file = "docs/10-decisions.md"
 line = 306
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0009"
+id = "ADR-0008"
 file = "docs/10-decisions.md"
 line = 307
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0010"
+id = "ADR-0009"
 file = "docs/10-decisions.md"
 line = 308
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0011"
+id = "ADR-0010"
 file = "docs/10-decisions.md"
 line = 309
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0012"
+id = "ADR-0011"
 file = "docs/10-decisions.md"
 line = 310
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0017"
+id = "ADR-0012"
 file = "docs/10-decisions.md"
-line = 315
+line = 311
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0018"
+id = "ADR-0017"
 file = "docs/10-decisions.md"
 line = 316
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0019"
+id = "ADR-0018"
 file = "docs/10-decisions.md"
 line = 317
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0020"
+id = "ADR-0019"
 file = "docs/10-decisions.md"
 line = 318
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0021"
+id = "ADR-0020"
 file = "docs/10-decisions.md"
 line = 319
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0022"
+id = "ADR-0021"
 file = "docs/10-decisions.md"
 line = 320
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0025"
+id = "ADR-0022"
 file = "docs/10-decisions.md"
-line = 322
+line = 321
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0026"
+id = "ADR-0025"
 file = "docs/10-decisions.md"
 line = 323
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0027"
+id = "ADR-0026"
 file = "docs/10-decisions.md"
 line = 324
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0028"
+id = "ADR-0027"
 file = "docs/10-decisions.md"
 line = 325
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0030"
+id = "ADR-0028"
 file = "docs/10-decisions.md"
 line = 326
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0031"
+id = "ADR-0030"
 file = "docs/10-decisions.md"
 line = 327
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0032"
+id = "ADR-0031"
 file = "docs/10-decisions.md"
 line = 328
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0033"
+id = "ADR-0032"
 file = "docs/10-decisions.md"
 line = 329
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0036"
+id = "ADR-0033"
 file = "docs/10-decisions.md"
-line = 332
+line = 330
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0038"
+id = "ADR-0036"
 file = "docs/10-decisions.md"
 line = 333
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0039"
+id = "ADR-0038"
 file = "docs/10-decisions.md"
 line = 334
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0040"
+id = "ADR-0039"
 file = "docs/10-decisions.md"
 line = 335
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0042"
+id = "ADR-0040"
 file = "docs/10-decisions.md"
-line = 337
+line = 336
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0043"
+id = "ADR-0042"
 file = "docs/10-decisions.md"
 line = 338
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0044"
+id = "ADR-0043"
 file = "docs/10-decisions.md"
 line = 339
 section = "10 §0.4"
 
 [[id]]
-id = "ADR-0045"
+id = "ADR-0044"
 file = "docs/10-decisions.md"
 line = 340
 section = "10 §0.4"
 
 [[id]]
+id = "ADR-0045"
+file = "docs/10-decisions.md"
+line = 341
+section = "10 §0.4"
+
+[[id]]
 id = "ADR-0001"
 file = "docs/10-decisions.md"
-line = 358
+line = 359
 section = "10 §1"
 
 [[id]]
 id = "ADR-0002"
 file = "docs/10-decisions.md"
-line = 365
+line = 366
 section = "10 §1"
 
 [[id]]
 id = "ADR-0003"
 file = "docs/10-decisions.md"
-line = 372
+line = 373
 section = "10 §1"
 
 [[id]]
 id = "ADR-0004"
 file = "docs/10-decisions.md"
-line = 379
+line = 380
 section = "10 §1"
 
 [[id]]
 id = "ADR-0005"
 file = "docs/10-decisions.md"
-line = 389
+line = 390
 section = "10 §1"
 
 [[id]]
 id = "ADR-0006"
 file = "docs/10-decisions.md"
-line = 400
+line = 401
 section = "10 §1"
 
 [[id]]
 id = "ADR-0007"
 file = "docs/10-decisions.md"
-line = 407
+line = 409
 section = "10 §1"
 
 [[id]]
 id = "ADR-0008"
 file = "docs/10-decisions.md"
-line = 414
+line = 416
 section = "10 §1"
 
 [[id]]
 id = "ADR-0009"
 file = "docs/10-decisions.md"
-line = 420
+line = 422
 section = "10 §1"
 
 [[id]]
 id = "ADR-0010"
 file = "docs/10-decisions.md"
-line = 427
+line = 429
 section = "10 §1"
 
 [[id]]
 id = "ADR-0011"
 file = "docs/10-decisions.md"
-line = 434
+line = 436
 section = "10 §1"
 
 [[id]]
 id = "ADR-0012"
 file = "docs/10-decisions.md"
-line = 441
+line = 443
 section = "10 §1"
 
 [[id]]
 id = "ADR-0013"
 file = "docs/10-decisions.md"
-line = 447
+line = 449
 section = "10 §1"
 
 [[id]]
 id = "ADR-0014"
 file = "docs/10-decisions.md"
-line = 460
+line = 462
 section = "10 §1"
 
 [[id]]
 id = "ADR-0015"
 file = "docs/10-decisions.md"
-line = 466
+line = 468
 section = "10 §1"
 
 [[id]]
 id = "ADR-0016"
 file = "docs/10-decisions.md"
-line = 473
+line = 476
 section = "10 §1"
 
 [[id]]
 id = "ADR-0017"
 file = "docs/10-decisions.md"
-line = 484
+line = 487
 section = "10 §1"
 
 [[id]]
 id = "ADR-0018"
 file = "docs/10-decisions.md"
-line = 490
+line = 493
 section = "10 §1"
 
 [[id]]
 id = "ADR-0019"
 file = "docs/10-decisions.md"
-line = 498
+line = 501
 section = "10 §1"
 
 [[id]]
 id = "ADR-0020"
 file = "docs/10-decisions.md"
-line = 505
+line = 508
 section = "10 §1"
 
 [[id]]
 id = "ADR-0021"
 file = "docs/10-decisions.md"
-line = 512
+line = 515
 section = "10 §1"
 
 [[id]]
 id = "ADR-0022"
 file = "docs/10-decisions.md"
-line = 519
+line = 522
 section = "10 §1"
 
 [[id]]
 id = "ADR-0023"
 file = "docs/10-decisions.md"
-line = 526
+line = 529
 section = "10 §1"
 
 [[id]]
 id = "ADR-0025"
 file = "docs/10-decisions.md"
-line = 535
+line = 538
 section = "10 §1"
 
 [[id]]
 id = "ADR-0026"
 file = "docs/10-decisions.md"
-line = 542
+line = 545
 section = "10 §1"
 
 [[id]]
 id = "ADR-0027"
 file = "docs/10-decisions.md"
-line = 551
+line = 554
 section = "10 §1"
 
 [[id]]
 id = "ADR-0028"
 file = "docs/10-decisions.md"
-line = 564
+line = 567
 section = "10 §1"
 
 [[id]]
 id = "ADR-0030"
 file = "docs/10-decisions.md"
-line = 575
+line = 578
 section = "10 §1"
 
 [[id]]
 id = "ADR-0031"
 file = "docs/10-decisions.md"
-line = 587
+line = 590
 section = "10 §1"
 
 [[id]]
 id = "ADR-0032"
 file = "docs/10-decisions.md"
-line = 598
+line = 601
 section = "10 §1"
 
 [[id]]
 id = "X16"
 file = "docs/10-decisions.md"
-line = 605
+line = 608
 section = "10 §1"
 
 [[id]]
 id = "X17"
 file = "docs/10-decisions.md"
-line = 606
+line = 609
 section = "10 §1"
 
 [[id]]
 id = "X18"
 file = "docs/10-decisions.md"
-line = 607
+line = 610
 section = "10 §1"
 
 [[id]]
 id = "X19"
 file = "docs/10-decisions.md"
-line = 608
+line = 611
 section = "10 §1"
 
 [[id]]
 id = "X20"
 file = "docs/10-decisions.md"
-line = 609
+line = 612
 section = "10 §1"
 
 [[id]]
 id = "X21"
 file = "docs/10-decisions.md"
-line = 610
+line = 613
 section = "10 §1"
 
 [[id]]
 id = "X22"
 file = "docs/10-decisions.md"
-line = 611
+line = 614
 section = "10 §1"
 
 [[id]]
 id = "X23"
 file = "docs/10-decisions.md"
-line = 612
+line = 615
 section = "10 §1"
 
 [[id]]
 id = "X24"
 file = "docs/10-decisions.md"
-line = 613
+line = 616
 section = "10 §1"
 
 [[id]]
 id = "ADR-0033"
 file = "docs/10-decisions.md"
-line = 619
+line = 622
 section = "10 §1"
 
 [[id]]
 id = "ADR-0034"
 file = "docs/10-decisions.md"
-line = 633
+line = 636
 section = "10 §1"
 
 [[id]]
 id = "ADR-0035"
 file = "docs/10-decisions.md"
-line = 645
+line = 648
 section = "10 §1"
 
 [[id]]
 id = "ADR-0036"
 file = "docs/10-decisions.md"
-line = 658
+line = 661
 section = "10 §1"
 
 [[id]]
 id = "ADR-0038"
 file = "docs/10-decisions.md"
-line = 665
+line = 668
 section = "10 §1"
 
 [[id]]
 id = "ADR-0039"
 file = "docs/10-decisions.md"
-line = 678
+line = 681
 section = "10 §1"
 
 [[id]]
 id = "ADR-0040"
 file = "docs/10-decisions.md"
-line = 690
+line = 693
 section = "10 §1"
 
 [[id]]
 id = "ADR-0041"
 file = "docs/10-decisions.md"
-line = 704
+line = 707
 section = "10 §1"
 
 [[id]]
 id = "ADR-0042"
 file = "docs/10-decisions.md"
-line = 717
+line = 720
 section = "10 §1"
 
 [[id]]
 id = "ADR-0043"
 file = "docs/10-decisions.md"
-line = 730
+line = 733
 section = "10 §1"
 
 [[id]]
 id = "ADR-0044"
 file = "docs/10-decisions.md"
-line = 744
+line = 747
 section = "10 §1"
 
 [[id]]
 id = "ADR-0045"
 file = "docs/10-decisions.md"
-line = 752
+line = 755
 section = "10 §1"
 
 [[id]]
 id = "OQ-02"
 file = "docs/10-decisions.md"
-line = 779
+line = 782
 section = "10 §2.1"
 
 [[id]]
 id = "OQ-03"
 file = "docs/10-decisions.md"
-line = 780
+line = 783
 section = "10 §2.1"
 
 [[id]]
 id = "OQ-04"
-file = "docs/10-decisions.md"
-line = 781
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-05"
-file = "docs/10-decisions.md"
-line = 782
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-09"
 file = "docs/10-decisions.md"
 line = 784
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-10"
+id = "OQ-05"
 file = "docs/10-decisions.md"
 line = 785
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-11"
+id = "OQ-09"
 file = "docs/10-decisions.md"
-line = 786
+line = 787
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-14"
+id = "OQ-10"
 file = "docs/10-decisions.md"
 line = 788
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-15"
+id = "OQ-11"
 file = "docs/10-decisions.md"
 line = 789
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-16"
+id = "OQ-14"
 file = "docs/10-decisions.md"
-line = 790
+line = 791
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-19"
+id = "OQ-15"
+file = "docs/10-decisions.md"
+line = 792
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-16"
 file = "docs/10-decisions.md"
 line = 793
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-20"
+id = "OQ-19"
 file = "docs/10-decisions.md"
-line = 794
+line = 796
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-23"
+id = "OQ-20"
 file = "docs/10-decisions.md"
 line = 797
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-24"
-file = "docs/10-decisions.md"
-line = 798
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-26"
+id = "OQ-23"
 file = "docs/10-decisions.md"
 line = 800
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-27"
+id = "OQ-24"
 file = "docs/10-decisions.md"
 line = 801
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-28"
-file = "docs/10-decisions.md"
-line = 802
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-29"
+id = "OQ-26"
 file = "docs/10-decisions.md"
 line = 803
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-30"
+id = "OQ-27"
 file = "docs/10-decisions.md"
 line = 804
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-31"
+id = "OQ-28"
 file = "docs/10-decisions.md"
 line = 805
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-32"
+id = "OQ-29"
 file = "docs/10-decisions.md"
 line = 806
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-33"
+id = "OQ-30"
 file = "docs/10-decisions.md"
 line = 807
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-34"
+id = "OQ-31"
 file = "docs/10-decisions.md"
 line = 808
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-37"
+id = "OQ-32"
+file = "docs/10-decisions.md"
+line = 809
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-33"
+file = "docs/10-decisions.md"
+line = 810
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-34"
 file = "docs/10-decisions.md"
 line = 811
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-38"
-file = "docs/10-decisions.md"
-line = 812
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-39"
-file = "docs/10-decisions.md"
-line = 813
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-40"
+id = "OQ-37"
 file = "docs/10-decisions.md"
 line = 814
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-42"
+id = "OQ-38"
+file = "docs/10-decisions.md"
+line = 815
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-39"
 file = "docs/10-decisions.md"
 line = 816
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-110"
+id = "OQ-40"
+file = "docs/10-decisions.md"
+line = 817
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-42"
 file = "docs/10-decisions.md"
 line = 819
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-111"
-file = "docs/10-decisions.md"
-line = 820
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-113"
+id = "OQ-110"
 file = "docs/10-decisions.md"
 line = 822
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-114"
+id = "OQ-111"
 file = "docs/10-decisions.md"
 line = 823
 section = "10 §2.1"
 
 [[id]]
-id = "OQ-115"
-file = "docs/10-decisions.md"
-line = 824
-section = "10 §2.1"
-
-[[id]]
-id = "OQ-116"
+id = "OQ-113"
 file = "docs/10-decisions.md"
 line = 825
 section = "10 §2.1"
 
 [[id]]
+id = "OQ-114"
+file = "docs/10-decisions.md"
+line = 826
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-115"
+file = "docs/10-decisions.md"
+line = 827
+section = "10 §2.1"
+
+[[id]]
+id = "OQ-116"
+file = "docs/10-decisions.md"
+line = 828
+section = "10 §2.1"
+
+[[id]]
 id = "OQ-01"
 file = "docs/10-decisions.md"
-line = 832
+line = 835
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-02"
 file = "docs/10-decisions.md"
-line = 844
+line = 847
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-03"
 file = "docs/10-decisions.md"
-line = 849
+line = 852
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-04"
 file = "docs/10-decisions.md"
-line = 858
+line = 861
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-05"
 file = "docs/10-decisions.md"
-line = 867
+line = 870
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-06"
 file = "docs/10-decisions.md"
-line = 873
+line = 876
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-09"
 file = "docs/10-decisions.md"
-line = 878
+line = 881
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-10"
 file = "docs/10-decisions.md"
-line = 883
+line = 886
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-11"
 file = "docs/10-decisions.md"
-line = 888
+line = 891
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-12"
 file = "docs/10-decisions.md"
-line = 894
+line = 897
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-14"
 file = "docs/10-decisions.md"
-line = 899
+line = 902
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-15"
 file = "docs/10-decisions.md"
-line = 904
+line = 907
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-16"
 file = "docs/10-decisions.md"
-line = 911
+line = 914
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-17"
 file = "docs/10-decisions.md"
-line = 917
+line = 920
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-18"
 file = "docs/10-decisions.md"
-line = 922
+line = 925
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-19"
 file = "docs/10-decisions.md"
-line = 927
+line = 930
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-20"
 file = "docs/10-decisions.md"
-line = 933
+line = 936
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-21"
 file = "docs/10-decisions.md"
-line = 940
+line = 944
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-22"
 file = "docs/10-decisions.md"
-line = 953
+line = 957
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-23"
 file = "docs/10-decisions.md"
-line = 959
+line = 964
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-24"
 file = "docs/10-decisions.md"
-line = 965
+line = 970
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-25"
 file = "docs/10-decisions.md"
-line = 970
+line = 975
 section = "10 §2.2"
 
 [[id]]
 id = "OQ-26"
 file = "docs/10-decisions.md"
-line = 978
+line = 983
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-27"
 file = "docs/10-decisions.md"
-line = 984
+line = 989
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-28"
 file = "docs/10-decisions.md"
-line = 990
+line = 995
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-29"
 file = "docs/10-decisions.md"
-line = 996
+line = 1001
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-30"
 file = "docs/10-decisions.md"
-line = 1002
+line = 1007
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-31"
 file = "docs/10-decisions.md"
-line = 1008
+line = 1013
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-32"
 file = "docs/10-decisions.md"
-line = 1014
+line = 1019
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-33"
 file = "docs/10-decisions.md"
-line = 1020
+line = 1025
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-34"
 file = "docs/10-decisions.md"
-line = 1027
+line = 1032
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-35"
 file = "docs/10-decisions.md"
-line = 1033
+line = 1038
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-36"
 file = "docs/10-decisions.md"
-line = 1040
+line = 1045
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-37"
 file = "docs/10-decisions.md"
-line = 1047
+line = 1052
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-38"
 file = "docs/10-decisions.md"
-line = 1053
+line = 1058
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-39"
 file = "docs/10-decisions.md"
-line = 1059
+line = 1064
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-40"
 file = "docs/10-decisions.md"
-line = 1065
+line = 1070
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-41"
 file = "docs/10-decisions.md"
-line = 1071
+line = 1076
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-42"
 file = "docs/10-decisions.md"
-line = 1079
+line = 1084
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-43"
 file = "docs/10-decisions.md"
-line = 1086
+line = 1091
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-44"
 file = "docs/10-decisions.md"
-line = 1092
+line = 1097
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-110"
 file = "docs/10-decisions.md"
-line = 1098
+line = 1103
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-111"
 file = "docs/10-decisions.md"
-line = 1104
+line = 1109
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-112"
 file = "docs/10-decisions.md"
-line = 1110
+line = 1115
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-113"
 file = "docs/10-decisions.md"
-line = 1119
+line = 1125
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-114"
 file = "docs/10-decisions.md"
-line = 1125
+line = 1131
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-115"
 file = "docs/10-decisions.md"
-line = 1131
+line = 1137
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-116"
 file = "docs/10-decisions.md"
-line = 1137
+line = 1143
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-120"
 file = "docs/10-decisions.md"
-line = 1143
+line = 1149
 section = "10 §2.3"
 
 [[id]]
 id = "OQ-46"
 file = "docs/10-decisions.md"
-line = 1156
+line = 1162
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-47"
 file = "docs/10-decisions.md"
-line = 1157
+line = 1163
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-49"
 file = "docs/10-decisions.md"
-line = 1159
+line = 1165
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-50"
 file = "docs/10-decisions.md"
-line = 1160
+line = 1166
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-51"
 file = "docs/10-decisions.md"
-line = 1161
+line = 1167
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-52"
 file = "docs/10-decisions.md"
-line = 1162
+line = 1168
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-55"
 file = "docs/10-decisions.md"
-line = 1165
+line = 1171
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-59"
 file = "docs/10-decisions.md"
-line = 1169
+line = 1175
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-62"
 file = "docs/10-decisions.md"
-line = 1172
+line = 1178
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-63"
 file = "docs/10-decisions.md"
-line = 1173
+line = 1179
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-65"
 file = "docs/10-decisions.md"
-line = 1175
+line = 1181
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-67"
 file = "docs/10-decisions.md"
-line = 1177
+line = 1183
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-69"
 file = "docs/10-decisions.md"
-line = 1179
+line = 1185
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-71"
 file = "docs/10-decisions.md"
-line = 1181
+line = 1187
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-73"
 file = "docs/10-decisions.md"
-line = 1183
+line = 1189
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-97"
 file = "docs/10-decisions.md"
-line = 1207
+line = 1213
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-101"
 file = "docs/10-decisions.md"
-line = 1210
+line = 1216
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-102"
 file = "docs/10-decisions.md"
-line = 1211
+line = 1217
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-106"
 file = "docs/10-decisions.md"
-line = 1215
+line = 1221
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-117"
 file = "docs/10-decisions.md"
-line = 1219
+line = 1225
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-125"
 file = "docs/10-decisions.md"
-line = 1222
+line = 1228
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-126"
 file = "docs/10-decisions.md"
-line = 1223
+line = 1229
 section = "10 §2.4"
 
 [[id]]
 id = "OQ-129"
 file = "docs/10-decisions.md"
-line = 1233
+line = 1239
 section = "10 §2.5"
 
 [[id]]
 id = "OQ-132"
 file = "docs/10-decisions.md"
-line = 1236
+line = 1242
 section = "10 §2.5"
 
 [[id]]
 id = "OQ-135"
 file = "docs/10-decisions.md"
-line = 1239
+line = 1245
 section = "10 §2.5"
 
 [[id]]
 id = "OQ-136"
 file = "docs/10-decisions.md"
-line = 1240
+line = 1246
 section = "10 §2.5"
 
 [[id]]
 id = "OQ-139"
 file = "docs/10-decisions.md"
-line = 1250
+line = 1256
 section = "10 §2.6"
 
 [[id]]
 id = "OQ-143"
 file = "docs/10-decisions.md"
-line = 1254
+line = 1260
 section = "10 §2.6"
 
 [[id]]
 id = "OQ-147"
 file = "docs/10-decisions.md"
-line = 1258
+line = 1264
 section = "10 §2.6"
 
 [[id]]
 id = "OQ-152"
 file = "docs/10-decisions.md"
-line = 1270
+line = 1276
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-154"
 file = "docs/10-decisions.md"
-line = 1271
+line = 1277
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-157"
 file = "docs/10-decisions.md"
-line = 1272
+line = 1278
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-160"
 file = "docs/10-decisions.md"
-line = 1273
+line = 1279
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-151"
 file = "docs/10-decisions.md"
-line = 1275
+line = 1281
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-152"
 file = "docs/10-decisions.md"
-line = 1283
+line = 1289
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-154"
 file = "docs/10-decisions.md"
-line = 1289
+line = 1295
 section = "10 §2.7"
 
 [[id]]
 id = "OQ-162"
 file = "docs/10-decisions.md"
-line = 1302
+line = 1308
 section = "10 §2.8"
 
 [[id]]
 id = "OQ-168"
 file = "docs/10-decisions.md"
-line = 1308
+line = 1314
 section = "10 §2.8"
 
 [[id]]
 id = "OQ-162"
 file = "docs/10-decisions.md"
-line = 1317
+line = 1323
 section = "10 §2.8"
 
 [[id]]
 id = "OQ-167"
 file = "docs/10-decisions.md"
-line = 1323
+line = 1329
 section = "10 §2.8"
 
 [[id]]
 id = "OQ-168"
 file = "docs/10-decisions.md"
-line = 1330
+line = 1336
 section = "10 §2.8"
 
 [[id]]
 id = "OQ-206"
 file = "docs/10-decisions.md"
-line = 1367
+line = 1373
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-207"
 file = "docs/10-decisions.md"
-line = 1368
+line = 1374
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-208"
 file = "docs/10-decisions.md"
-line = 1369
+line = 1375
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-217"
-file = "docs/10-decisions.md"
-line = 1378
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-218"
-file = "docs/10-decisions.md"
-line = 1379
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-219"
-file = "docs/10-decisions.md"
-line = 1380
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-220"
-file = "docs/10-decisions.md"
-line = 1381
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-221"
-file = "docs/10-decisions.md"
-line = 1382
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-206"
 file = "docs/10-decisions.md"
 line = 1384
 section = "10 §2.9"
 
 [[id]]
-id = "OQ-207"
-file = "docs/10-decisions.md"
-line = 1390
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-208"
-file = "docs/10-decisions.md"
-line = 1396
-section = "10 §2.9"
-
-[[id]]
-id = "OQ-217"
-file = "docs/10-decisions.md"
-line = 1402
-section = "10 §2.9"
-
-[[id]]
 id = "OQ-218"
 file = "docs/10-decisions.md"
-line = 1420
+line = 1385
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-219"
 file = "docs/10-decisions.md"
-line = 1470
+line = 1386
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-220"
 file = "docs/10-decisions.md"
-line = 1530
+line = 1387
 section = "10 §2.9"
 
 [[id]]
 id = "OQ-221"
 file = "docs/10-decisions.md"
-line = 1585
+line = 1388
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-206"
+file = "docs/10-decisions.md"
+line = 1391
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-207"
+file = "docs/10-decisions.md"
+line = 1397
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-208"
+file = "docs/10-decisions.md"
+line = 1403
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-217"
+file = "docs/10-decisions.md"
+line = 1409
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-218"
+file = "docs/10-decisions.md"
+line = 1427
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-219"
+file = "docs/10-decisions.md"
+line = 1477
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-220"
+file = "docs/10-decisions.md"
+line = 1537
+section = "10 §2.9"
+
+[[id]]
+id = "OQ-221"
+file = "docs/10-decisions.md"
+line = 1592
 section = "10 §2.9"
 
 [[id]]

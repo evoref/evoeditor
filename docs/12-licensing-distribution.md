@@ -181,7 +181,7 @@ evoeditor を OSS として公開・配布するときに決めておくこと�
 |---|---|
 | 契約版 | 境界型の互換の単位は `CONTRACT_VERSION` (02 §8.4)。C3 (契約版 1。v0.1 のリリースゲートにはしない、ADR-0039) 以降、破壊的変更は契約版 2 として **直近 2 版を受理する並行期間** を置く。外部の消費者があるときの並行期間は、公開側のリリース 2 回分以上 (確定、OQ-157) |
 | crate の版 | 公開 crate は semver に従う。1.0 (v1.0 のリリース) までは 0.x で、マイナーの上げで破壊的変更があり得る。ただし §4.1 の範囲は C2 以降「追加のみ」(02 §8.4) |
-| 公開の方法 | crates.io への公開の時期は OQ-20 (10 の残件 #1。確定 (ユーザー回答、2026-10-20))。(A) を採る: v0.1 は `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` に限り、bin `evoeditor` と依存する公開 crate を crates.io に出すのは 1.0 の前。出した時点から 0.x の間、§4.1 の範囲以外の公開 API は「安定性の保証なし」と crate の文書に明記する (`eve-core` の内部モジュールは `pub(crate)` か `#[doc(hidden)]`)。外部の消費者は公開 crate を **正確な版 (`=0.y.z`) または git のタグ** で固定して依存し、上げるときに追従する (確定、OQ-157。crates.io に出すまでは git のタグ)。名前の空きは v0.1 のリリース前と各リリースの前に照会して監視し、先に取られた場合は接頭辞を変えず、(i) その crate を公開せず git のタグで消費するか、(ii) 公開名だけを変える (`[package] name` を変え、`[lib] name` でコード上の名前を保つ)。名前の空き (2026-10-16): `evoeditor` と `eve-*` はすべて未登録 (§3.7) |
+| 公開の方法 | crates.io への公開の時期は OQ-20 (10 の残件 #1。確定 (ユーザー回答、2026-10-20))。(A) を採る: v0.1 は `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` に限り、bin `evoeditor` と依存する公開 crate を crates.io に出すのは 1.0 の前 (**保留**: PO の指示 2026-12-02。再開は PO が決める、OQ-20)。出した時点から 0.x の間、§4.1 の範囲以外の公開 API は「安定性の保証なし」と crate の文書に明記する (`eve-core` の内部モジュールは `pub(crate)` か `#[doc(hidden)]`)。外部の消費者は公開 crate を **正確な版 (`=0.y.z`) または git のタグ** で固定して依存し、上げるときに追従する (確定、OQ-157。crates.io に出すまでは git のタグ)。名前の空きは v0.1 のリリース前と各リリースの前に照会して監視し、先に取られた場合は接頭辞を変えず、(i) その crate を公開せず git のタグで消費するか、(ii) 公開名だけを変える (`[package] name` を変え、`[lib] name` でコード上の名前を保つ)。名前の空き (2026-10-16): `evoeditor` と `eve-*` はすべて未登録 (§3.7) |
 | 互換の破れの検出 | 公開リポジトリの Frame JSON ゴールデン (契約テスト) と、ヘッドレス参照レンダラの parity (02 §8.4)。v0.1 は `HeadlessFrontend` と ASCII の Frame のスナップショットまで。外部の消費者の側は §4.3 の下流 CI |
 | 境界型の不足 | 外部の消費者の利用で見つかった境界型の不足は、公開リポジトリに契約変更要求として起票し、C2 / C3 で許される「追加」で入れる。1 つの消費者の都合だけで公開 API に破壊的変更を入れない |
 
@@ -195,13 +195,13 @@ evoeditor を OSS として公開・配布するときに決めておくこと�
 
 ### 5.1 配布経路 (TUI)
 
-- TUI 版の配布は [05 §18](05-platform.md#18-配布-パッケージ署名公証) のとおり: **v0.1 は Windows x86_64 のみ** で、GitHub Releases (Windows x86_64 の zip (`THIRD-PARTY-NOTICES` 等を同梱、§5.4) + `SHA256SUMS` + minisign 署名) と `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` (確定 (ユーザー回答)、[ADR-0042](10-decisions.md#adr-0042-v01-の最小核-案-lwindows-のみの出荷日本語のみの-ui))。Linux のアーカイブ (musl 静的版を含む) は Linux を出荷する v0.2 (確定 (ユーザー回答)、OQ-15) から。macOS のアーカイブと署名・公証は macOS を出荷する 1.0 の後 (v1.x、ADR-0045。ad-hoc 署名で出し、Developer ID と公証の適用は OQ-76)。Windows aarch64 のアーカイブは v0.2 以降。v0.6 で各パッケージマネージャ (Homebrew / Scoop / winget / AUR / apt 等。macOS / Linux 向けはその OS を出荷していることが前提) と `cargo binstall`。crates.io への公開の時期は OQ-20 (10 の残件 #1。確定 (ユーザー回答): 1.0 の前。§4.2)。
+- TUI 版の配布は [05 §18](05-platform.md#18-配布-パッケージ署名公証) のとおり: **v0.1 は Windows x86_64 のみ** で、GitHub Releases (Windows x86_64 の zip (`THIRD-PARTY-NOTICES` 等を同梱、§5.4) + `SHA256SUMS` + minisign 署名) と `cargo install --locked --git <repo> --tag v0.1.0 evoeditor` (確定 (ユーザー回答)、[ADR-0042](10-decisions.md#adr-0042-v01-の最小核-案-lwindows-のみの出荷日本語のみの-ui))。Linux のアーカイブ (musl 静的版を含む) は Linux を出荷する v0.2 (確定 (ユーザー回答)、OQ-15) から。macOS のアーカイブと署名・公証は macOS を出荷する 1.0 の後 (v1.x、ADR-0045。ad-hoc 署名で出し、Developer ID と公証の適用は OQ-76)。Windows aarch64 のアーカイブは v0.2 以降。各パッケージマネージャは **保留** (PO の指示 2026-12-02。再開は PO が決める。それまでの予定は v0.6。対象は Homebrew / Scoop / winget / AUR / apt 等。macOS / Linux 向けはその OS を出荷していることが前提。deb / rpm は保留に含まない)。`cargo binstall` と deb / rpm は v0.6 の枠 (Could、08 §2.7)。crates.io への公開も保留 (OQ-20。それまでの決定は 1.0 の前、§4.2)。
 - **対象 OS と動作確認の状況**: v0.1 の対象は Windows 11 の Windows Terminal と conhost (確定 (ユーザー回答)、OQ-15。Windows 10 は公式には対応しない)。開発環境は Windows のみで、Windows は開発機で動作確認する。macOS / Linux は **v0.1 では出荷しない** (実機で確かめられない OS を出荷しない、ADR-0042)。core 系 crate は OS に依存しないまま保ち、CI の Linux で Linux CI の対象 crate (core 系 + `eve-host` + `eve-testkit`、09 §6.4) のビルドとヘッドレスのテストを行う (配布物は作らない)。既知の制約の正本は [01 §4.6](01-requirements.md#46-既知の制約-リリースノートとヘルプに明記する) で、リリースノートと README にも載せる。
 
 ### 5.2 署名と検証
 
 - TUI のリリースは minisign で `SHA256SUMS` に署名し、公開鍵をリポジトリの `README.md` とリポジトリ直下の `minisign.pub` (と、リポジトリの外の経路) に置く ([05 §18.9](05-platform.md#189-minisign-署名の検証-提案oq-164))。minisign の秘密鍵は CI に置かず、メンテナの手元で署名する (11 §9.7)。
-- OS のコード署名 (Windows の Authenticode、macOS の Developer ID 署名 + 公証) は 05 §18.3 / §18.4 (OQ-75 / 76)。v0.1 の Windows の zip はコード署名なし (minisign のみ。Windows の署名は v0.6、OQ-75)。macOS は 1.0 の後 (v1.x、ADR-0045) に ad-hoc 署名で出し、Developer ID 署名と公証の取得時期と適用は未決 (OQ-76、05 §18.4)。Windows の署名の第一候補は SignPath Foundation (Azure Artifact Signing は個人では米国・カナダの在住者に限られる)。
+- OS のコード署名 (Windows の Authenticode、macOS の Developer ID 署名 + 公証) は 05 §18.3 / §18.4 (OQ-75 / 76)。v0.1 の Windows の zip はコード署名なし (minisign のみ。Windows の署名は保留、OQ-75。PO の指示 2026-12-02)。macOS は 1.0 の後 (v1.x、ADR-0045) に ad-hoc 署名で出し、Developer ID 署名と公証の取得時期と適用は未決 (OQ-76、05 §18.4)。Windows の署名の第一候補は SignPath Foundation (Azure Artifact Signing は個人では米国・カナダの在住者に限られる)。
 - コード署名の資格情報は CI の保護された秘密情報にだけ置く (11 §9.7)。
 
 ### 5.3 更新
@@ -274,7 +274,7 @@ evoeditor を OSS として公開・配布するときに決めておくこと�
 | OQ-151 | TUI 完成の定義 (**確定**: v1.0 のリリース + 重大不具合ゼロ。判定基準の細目は提案中) | 08 §8.1 | 回答済み (細目は v1.0 リリース前) |
 | OQ-152 | TUI と core を OSS で公開するか (**確定**: OSS、Apache-2.0 単独) | §3.3 | 回答済み |
 | OQ-154 | 寄稿ポリシー (**確定**: DCO を既定。CLA は再ライセンスが必要になった場合のみ) | §3.5 | 回答済み (`CONTRIBUTING.md` は外部寄稿の受付開始前) |
-| OQ-157 | 公開 API の互換方針 (**確定**: 依存範囲・契約版の並行期間。crates.io への公開は 1.0 の前。OQ-20、確定) | §4.2 | 回答済み (crates.io の公開の時期、OQ-20) / v1.0 リリース前 (並行期間) |
+| OQ-157 | 公開 API の互換方針 (**確定**: 依存範囲・契約版の並行期間。crates.io への公開は 1.0 の前 (2026-12-02 に保留にした)。OQ-20、確定) | §4.2 | 回答済み (crates.io の公開の時期、OQ-20) / v1.0 リリース前 (並行期間) |
 | OQ-160 | 仕様書 (docs/) の公開範囲 (**公開の時期は確定**: 最初の push から。`main` の docs/ は 0.1 単位のリリースのたびに更新。公開範囲も確定 (ユーザー回答、2026-10-20)) | §3.1 / §5.6 | 回答済み (PC-1〜PC-7 は最初の push の前に実施) |
 | OQ-164 | 公開前に用意する利用者・寄稿者向けの文書 (アンインストール手順・`SECURITY.md` (脆弱性の通知と更新方法の案内を含む)・minisign 公開鍵の公開場所・AI 生成コードの寄稿の扱い) と報告窓口 | §3.5 / §5.5 | Issues・`SECURITY.md` (最小の版)・private vulnerability reporting は最初の push の前。インストール・アンインストールの手順・minisign の検証手順・`SECURITY.md` の更新方法の案内は v0.1 リリース前。AI 生成コードの方針の文案は v0.1 のリリース後 |
 | OQ-167 | ブランチと公開の運用 (**確定**: `main` はリリース用で `main` の docs/ はリリースした版の仕様、開発は `develop` (開発の本線。作業ブランチから PR)、リリースは 0.y 単位、パッチ版は `0.y.z` の z で `fix/…` → `develop` → `main`、`0.0.x` は v0.1.0 までの内部カウンタ、長命ブランチは `main` と `develop` だけ。保護・pr-source・パッチ条件の細目は提案中、11 §9.1) | §2.1 PR-5 / §5.6 | 回答済み (細目は最初の push の前) |

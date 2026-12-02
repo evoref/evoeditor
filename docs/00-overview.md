@@ -190,7 +190,7 @@ evoeditor は Rust 製のテキストエディタである。最初は「nano �
 | 緊急スナップショット | `EmergencySnapshot` | パニック・シグナル・コンソールクローズ時に別スレッドから読める、未保存 Document の最新 Snapshot を文書ごとのスロットに持つもの。Host が lock-free に公開する (ADR-0023) |
 | 緊急退避 | emergency save | 異常終了時に EmergencySnapshot を `recovery/` に書くこと。シグナルの受信スレッドが直ちに書く。本文は改行・エスケープを変えず、形式情報は版付きの manifest に記録 |
 | スワップ | swap | 未保存内容を定期的に書き出し、SIGKILL・電源断などの後に復旧できるようにするもの (03 §10.2) |
-| ポータブルモード | portable mode | 実行ファイル隣の `data/` に全ディレクトリを向ける起動形態 (v0.6 Could、05 §7.4) |
+| ポータブルモード | portable mode | 実行ファイル隣の `data/` に全ディレクトリを向ける起動形態 (Could。1.0 の後、05 §7.4) |
 | 互換性マトリクス | compatibility matrix | 端末 × OS × 機能の対応表 (05)。リリース前に記入 |
 | 基準環境 / 最低環境 | reference / minimum environment | 01 §3.0 の計測条件 |
 | 基準機 / 環境 ID | reference machine / `ENV-W1` | 数値目標を判定する実機 (v0.1 は Windows 11 の開発 PC 1 台)。計測の記録には機種名ではなく環境 ID (`ENV-W1` 等) だけを書く (01 §3.0) |
