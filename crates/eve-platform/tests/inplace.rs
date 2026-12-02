@@ -658,21 +658,7 @@ fn 直接上書きの本書込の途中の取消しでは止まらず_全部書�
     let mut failed = Vec::new();
     for backup in [InPlaceBackup::Required, InPlaceBackup::SkipConfirmed] {
         // 書き始めた直後 (最初のチャンクの前)・途中。元より長くなる保存と短くなる保存
-        for (after, old) in [
-            (
-                0, "old
-",
-            ),
-            (
-                1, "old
-",
-            ),
-            (
-                2, "old
-",
-            ),
-            (2, long.as_str()),
-        ] {
+        for (after, old) in [(0, "old\n"), (1, "old\n"), (2, "old\n"), (2, long.as_str())] {
             let e = Env::new("cancel-mid");
             fs::write(e.file("a.txt"), old).unwrap();
             let r = save_job_cancelled(&e, &new, SaveStrategy::InPlace { backup }, after);
@@ -694,15 +680,7 @@ fn 直接上書きの本書込の途中の取消しでは止まらず_全部書�
             }
         }
     }
-    assert!(
-        failed.is_empty(),
-        "書きかけ:
-{}",
-        failed.join(
-            "
-"
-        )
-    );
+    assert!(failed.is_empty(), "書きかけ:\n{}", failed.join("\n"));
 }
 
 // 原子的保存の一時ファイルへの書込は、これまでどおり取消しで止まる (元のファイルは無傷)

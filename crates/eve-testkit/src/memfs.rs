@@ -624,8 +624,8 @@ impl MemFs {
         self.st().warn_next = warnings;
     }
 
-    /// 次の `write_in_place` の、最初のチャンクを受け取った後に、渡された `CancelToken` を立てる (元のファイルに書き始めた後に
-    /// 届いた取消しの再現。05 §4.4 手順 6)。
+    /// 次の `write_in_place` の、最初のチャンクを受け取った後 (チャンクが無ければ書き終える前) に、渡された `CancelToken` を
+    /// 立てる (元のファイルに書き始めた後に届いた取消しの再現。05 §4.4 手順 6)。次の 1 回だけで、書く前に失敗しても使い終える。
     pub fn cancel_next_write_in_place(&self) {
         self.st().cancel_in_place = true;
     }
@@ -1367,6 +1367,7 @@ impl FileSystem for MemFs {
         cancel: &eve_core::CancelToken,
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
+        let mut cancel_mid = std::mem::take(&mut s.cancel_in_place);
         if cancel.is_cancelled() {
             return Err(FsError::new(FsErrorKind::SourceFailed));
         }
@@ -1399,18 +1400,24 @@ impl FileSystem for MemFs {
                 Ok(Some(chunk)) => buf.extend_from_slice(chunk),
                 Ok(None) => break,
                 Err(_) => {
-                    let mtime = self.now_time(&mut s);
-                    if let Some(entry) = s.files.get_mut(path) {
-                        let n = buf.len().min(entry.data.len());
-                        entry.data.splice(..n, buf);
-                        entry.mtime = mtime;
+                    // 最初のチャンクの失敗では、まだ 1 バイトも書いていない (更新時刻も変わらない)
+                    if !buf.is_empty() {
+                        let mtime = self.now_time(&mut s);
+                        if let Some(entry) = s.files.get_mut(path) {
+                            let n = buf.len().min(entry.data.len());
+                            entry.data.splice(..n, buf);
+                            entry.mtime = mtime;
+                        }
                     }
                     return Err(FsError::new(FsErrorKind::InPlaceFailed { backup: None }));
                 }
             }
-            if std::mem::take(&mut s.cancel_in_place) {
+            if std::mem::take(&mut cancel_mid) {
                 cancel.cancel();
             }
+        }
+        if cancel_mid {
+            cancel.cancel();
         }
         // 実物 (eve-platform) は、乾式走査で求めた長さ `len` のとおりに書けなかったら失敗にする (途中まで書き換わっている)。
         // ここでは何も書かずに同じ種類の失敗を返す (呼び出し側の長さの見積もりの誤りを、試験で見つけるため)
