@@ -54,7 +54,7 @@ impl EditorState {
         match &c.action {
             // 失敗の本文 (退避・バックアップのパスを含む) と、全保存の一覧の 1 件ずつの理由は、ほかに残らない
             ConfirmAction::SaveFailed(_) | ConfirmAction::Notice => self.keep_confirm_text(&c),
-            // 何も書いていない保存の連鎖の確認: 中止と同じ
+            // 失敗ではない保存の連鎖の確認: 中止と同じ
             ConfirmAction::Fallback(ask) => {
                 self.save_replaced(ask.doc, Some(&ask.path), quit_goes_on);
             }

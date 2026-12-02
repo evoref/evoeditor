@@ -553,7 +553,9 @@ impl EditorState {
     }
 
     /// 「退避先に保存」の結果。文書の状態 (dirty・保存点) は変えない。保存時の変換が本文に残っていれば付記する (SVT-8)。
+    /// 元のファイルに触れた後なら、バックアップのパスを先に履歴に残す (03 §9.7 の「元のファイルに触れた後の中止」)。
     pub(crate) fn finish_write_recovery(&mut self, doc: DocumentId, path: &FsPath, r: JobResult) {
+        self.log_suspect_saves(doc);
         let kept = self.save_transform_kept_suffix(doc);
         match r {
             JobResult::RecoveryWritten { path: target, .. } => self.show_message_with_suffix(
@@ -942,66 +944,6 @@ impl EditorState {
         })
     }
 
-    /// 保存の連鎖の中止を `info.save.aborted` で示す (03 §9.7 の「中止」、04 §15.2)。`{path}` は `path` (無ければ
-    /// `save_abort_path`)。保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)。文書が閉じられていて `path` も
-    /// 無ければ何も出さない。
-    ///
-    /// spec: 03 §9.7, 03 §9.3.1
-    pub(crate) fn notify_save_aborted(&mut self, doc: DocumentId, path: Option<&FsPath>) {
-        let Some((shown, kept)) = self.save_aborted_parts(doc, path) else {
-            return;
-        };
-        self.show_message_with_suffix(
-            MessageLevel::Info,
-            keys::INFO_SAVE_ABORTED,
-            &[("path", &shown)],
-            kept.as_deref(),
-        );
-    }
-
-    /// `notify_save_aborted` の、確認・入力が別のオーバーレイに置き換わったときのもの (利用者が答えたのではない)。表示中の
-    /// 警告・エラーは置き換えずに、履歴にだけ積む。終了が続いて尋ね直す (`quit_goes_on`) なら、表示せずに履歴にだけ積む (後で
-    /// 終了をやめても、保存しなかったことが残る)。
-    ///
-    /// spec: 03 §9.7
-    pub(crate) fn notify_save_replaced(
-        &mut self,
-        doc: DocumentId,
-        path: Option<&FsPath>,
-        quit_goes_on: bool,
-    ) {
-        let Some((shown, kept)) = self.save_aborted_parts(doc, path) else {
-            return;
-        };
-        if quit_goes_on {
-            self.log_message_with_suffix(
-                MessageLevel::Info,
-                keys::INFO_SAVE_ABORTED,
-                &[("path", &shown)],
-                kept.as_deref(),
-            );
-            return;
-        }
-        self.show_background_message_with_suffix(
-            MessageLevel::Info,
-            keys::INFO_SAVE_ABORTED,
-            &[("path", &shown)],
-            kept.as_deref(),
-        );
-    }
-
-    /// `info.save.aborted` の `{path}` と、保存時の変換の付記。文書が閉じられていて `path` も無ければ `None`。
-    fn save_aborted_parts(
-        &self,
-        doc: DocumentId,
-        path: Option<&FsPath>,
-    ) -> Option<(String, Option<String>)> {
-        let shown = path
-            .map(FsPath::display)
-            .or_else(|| self.save_abort_path(doc))?;
-        Some((shown, self.save_transform_kept_suffix(doc)))
-    }
-
     /// `Esc` の段 (04 §7.5): 未編集の上書き保存の照合 (`CheckingUnchanged`) を待っていれば、照合の結果を捨てて後続も捨てる
     /// (03 §9.7 の全状態の遷移表。何も書いていない)。今の文書の照合を、無ければ最後に投入した照合を中止する。中止したら `true`。
     pub(crate) fn cancel_unchanged_check(&mut self) -> bool {
@@ -1020,14 +962,7 @@ impl EditorState {
         };
         self.jobs.cancel(job);
         self.io.pending.remove(&job);
-        let shown = self
-            .docs
-            .documents
-            .get(&doc)
-            .and_then(|d| d.path.as_ref())
-            .map(FsPath::display)
-            .unwrap_or_default();
-        self.message(MessageLevel::Info, keys::INFO_SAVE_ABORTED, &shown);
+        self.notify_save_aborted(doc, None);
         self.mark_dirty_render();
         true
     }
@@ -1086,7 +1021,7 @@ impl EditorState {
             JobResult::Failed {
                 err: JobError::Cancelled,
                 ..
-            } => self.message(MessageLevel::Info, keys::INFO_SAVE_ABORTED, &shown),
+            } => self.notify_save_aborted(doc_id, None),
             _ => {
                 let Some((path, expected)) = self.docs.documents.get(&doc_id).and_then(|d| {
                     Some((
@@ -1488,7 +1423,10 @@ impl EditorState {
                         self.open_dangling_link(ask, link_target)
                     }
                     Some(ask) => self.report_save_failure(Some(ask), key, &args, retry),
-                    // 取消し (`info.save.aborted`) など確認を出さない失敗も、変換が本文に残っていれば付記する (SVT-8)
+                    None if matches!(err, JobError::Cancelled) => {
+                        self.notify_save_aborted(doc_id, Some(path));
+                    }
+                    // 確認を出さない失敗も、変換が本文に残っていれば付記する (SVT-8)
                     None => {
                         let kept = self.save_transform_kept_suffix(doc_id);
                         self.show_message_with_suffix(level, key, &args, kept.as_deref());

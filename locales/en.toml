@@ -1276,6 +1276,12 @@ text = "Cannot reload because {path} was not found"
 hint = "Set them again after saving if needed"
 text = "The ACL and extended attributes of {path} are not preserved"
 
+[msg.save.aborted_suspect]
+text = "Save cancelled ({path} may not be in its original state)"
+
+[msg.save.aborted_suspect_backup]
+text = "Save cancelled ({path} may not be in its original state. Content before writing: {backup})"
+
 [msg.save.attributes_not_copied]
 hint = "Set them again in the OS if needed"
 text = "Some permissions and attributes of {path} could not be carried over: {reason}"

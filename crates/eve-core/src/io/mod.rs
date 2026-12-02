@@ -29,6 +29,7 @@ pub(crate) mod replacing;
 pub(crate) mod rescue;
 pub(crate) mod same_file;
 pub(crate) mod save;
+pub(crate) mod save_abort;
 pub(crate) mod save_all;
 pub(crate) mod save_as;
 pub(crate) mod save_plan;

@@ -269,17 +269,13 @@ impl EditorState {
             .documents
             .get(&ask.doc)
             .map(crate::document::Document::revision);
-        // 保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
-        let kept = self.save_transform_kept_suffix(ask.doc);
         if current != Some(ask.base) {
-            self.show_message_with_suffix(
-                MessageLevel::Info,
-                keys::INFO_SAVE_ABORTED,
-                &[("path", &ask.path.display())],
-                kept.as_deref(),
-            );
+            self.notify_save_aborted(ask.doc, Some(&ask.path));
             return;
         }
+        self.log_suspect_saves(ask.doc);
+        // 保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
+        let kept = self.save_transform_kept_suffix(ask.doc);
         let ranges: Vec<(u64, u64)> = ask
             .approval
             .recorded

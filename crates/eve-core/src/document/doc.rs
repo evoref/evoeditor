@@ -133,6 +133,9 @@ pub struct Document {
     pub path: Option<FsPath>,
     /// 最後に読んだ・保存したときのファイルの Stamp (外部変更の照合に使う)。無題・未保存の新規は `None`。
     pub disk_stamp: Option<FileStamp>,
+    /// 保存先に触れた・触れたか分からない失敗の覚え (保存先ごと)。中止で「書き換えていません」と言わないために使う
+    /// (03 §9.7 の「元のファイルに触れた後の中止」)。保存の成功・再読込で忘れる。
+    pub(crate) suspect_saves: Vec<crate::io::save_abort::SuspectSave>,
     /// 文書の形式 (文字コード・BOM・改行など)。
     pub format: TextFormat,
     revision: Revision,
@@ -310,6 +313,7 @@ impl Document {
             text,
             path: None,
             disk_stamp: None,
+            suspect_saves: Vec::new(),
             format,
             revision: Revision::INITIAL,
             history: UndoHistory::default(),
@@ -844,6 +848,7 @@ impl Document {
         self.history.seal();
         self.history.mark_saved();
         self.disk_stamp = Some(stamp);
+        self.suspect_saves.clear();
         self.external_pending = None;
         self.load_state = LoadState::Ready;
         // ディスクの本文に替えた: もう新しいファイルの文書ではない (後で「新規として保持」しても、読んだ本文の形を設定で
@@ -860,6 +865,7 @@ impl Document {
     /// 保存の完了: 保存に使った位置を保存点にする (その位置が履歴に無ければ保存点なし、INV-H3)。
     pub fn finish_save(&mut self, at: NodeId, stamp: Option<FileStamp>) {
         self.history.mark_saved_at(at);
+        self.suspect_saves.clear();
         if stamp.is_some() {
             self.disk_stamp = stamp;
             self.external_seen = None;

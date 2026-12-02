@@ -1274,6 +1274,12 @@ text = "{path} が見つからないため読み込み直せません"
 hint = "必要なら保存後に設定し直してください"
 text = "{path} の ACL・拡張属性は引き継がれません"
 
+[msg.save.aborted_suspect]
+text = "保存を中止しました ({path} は元の状態ではない可能性があります)"
+
+[msg.save.aborted_suspect_backup]
+text = "保存を中止しました ({path} は元の状態ではない可能性があります。書き込む前の内容: {backup})"
+
 [msg.save.attributes_not_copied]
 hint = "必要なら OS で設定し直してください"
 text = "{path} の権限・属性の一部を引き継げませんでした: {reason}"
