@@ -948,19 +948,58 @@ impl EditorState {
     ///
     /// spec: 03 §9.7, 03 §9.3.1
     pub(crate) fn notify_save_aborted(&mut self, doc: DocumentId, path: Option<&FsPath>) {
-        let Some(shown) = path
-            .map(FsPath::display)
-            .or_else(|| self.save_abort_path(doc))
-        else {
+        let Some((shown, kept)) = self.save_aborted_parts(doc, path) else {
             return;
         };
-        let kept = self.save_transform_kept_suffix(doc);
         self.show_message_with_suffix(
             MessageLevel::Info,
             keys::INFO_SAVE_ABORTED,
             &[("path", &shown)],
             kept.as_deref(),
         );
+    }
+
+    /// `notify_save_aborted` の、確認・入力が別のオーバーレイに置き換わったときのもの (利用者が答えたのではない)。表示中の
+    /// 警告・エラーは置き換えずに、履歴にだけ積む。終了が続いて尋ね直す (`quit_goes_on`) なら、表示せずに履歴にだけ積む (後で
+    /// 終了をやめても、保存しなかったことが残る)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn notify_save_replaced(
+        &mut self,
+        doc: DocumentId,
+        path: Option<&FsPath>,
+        quit_goes_on: bool,
+    ) {
+        let Some((shown, kept)) = self.save_aborted_parts(doc, path) else {
+            return;
+        };
+        if quit_goes_on {
+            self.log_message_with_suffix(
+                MessageLevel::Info,
+                keys::INFO_SAVE_ABORTED,
+                &[("path", &shown)],
+                kept.as_deref(),
+            );
+            return;
+        }
+        self.show_background_message_with_suffix(
+            MessageLevel::Info,
+            keys::INFO_SAVE_ABORTED,
+            &[("path", &shown)],
+            kept.as_deref(),
+        );
+    }
+
+    /// `info.save.aborted` の `{path}` と、保存時の変換の付記。文書が閉じられていて `path` も無ければ `None`。
+    fn save_aborted_parts(
+        &self,
+        doc: DocumentId,
+        path: Option<&FsPath>,
+    ) -> Option<(String, Option<String>)> {
+        let shown = path
+            .map(FsPath::display)
+            .or_else(|| self.save_abort_path(doc))?;
+        Some((shown, self.save_transform_kept_suffix(doc)))
     }
 
     /// `Esc` の段 (04 §7.5): 未編集の上書き保存の照合 (`CheckingUnchanged`) を待っていれば、照合の結果を捨てて後続も捨てる
