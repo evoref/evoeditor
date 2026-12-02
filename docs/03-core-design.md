@@ -109,7 +109,7 @@
 | 長大行 (§11.5) | 閾値超の行を含む文書は **読み取り専用** で開き、その行は先頭 64 KiB まで表示 | 編集 (char 近似モード) は v0.2 (M9d で実装、§11.5.1)、書記素の単位の列の索引 (遅延と差分。§14.4) は v0.4 の M25。長大行の折り返しは M25 の計測で送り、v0.5 の計画で v0.6 以降に、v0.6 の計画で 1.0 の後に送った (§14.4、08 §7) | 読み取り専用の理由 `LongLine`、閾値の名前 `file.long_line_threshold` (v0.1 は定数)、列の索引の差し替え点 (v0.2 から `layout::long` の `ColIndex`、§11.5.1。v0.4 はこれを書記素の単位に広げる。v0.3 までの §14.4 の `LineLayoutCache` の案は採らなかった) |
 | 保存の OS 別手順 (§9.3) | Windows (`ReplaceFileW`) | Unix (rename + ディレクトリ fsync、モード・所有者) は macOS / Linux を出荷する版 | Port の trait (02 §4.5) と OS 別の規則 (05) は Unix の分も仕様として残す |
 | `pending_changes` (§17.1) | なし (Revision 不一致の結果は捨てる) | LSP / AI の着手時 (v1.L) | `Document.pending_changes` のフィールドと 02 §5.3 の規則 |
-| `DecorationProvider` trait (§14.5) | なし (選択・検索一致は Frame 生成で直接合成) | tree-sitter (v0.6) と同時 | `Decoration` / `DecorationKind` の型 |
+| `DecorationProvider` trait (§14.5) | なし (選択・検索一致は Frame 生成で直接合成) | v0.6 でも作らない (構文の色も直接合成する。v1.L の診断・AI 差分の着手時に見直す) | `Decoration` / `DecorationKind` の型 |
 | Proposal の演算 (§18) | `ChangeSet::map_pos` / `map_range` / `from_sorted_edits` のみ (選択・検索結果の写像に使う) | `ChangeSet::rebase` と `RebasePolicy` (収束性のプロパティテストを含む) は v1.L (最初の利用者 = Proposal の写像) | 02 §10.2.1 の型 (eve-view) と本章の演算の名前 |
 | `Origin::Ai` / `Origin::External` (§6.3) | 列挙に予約 | v1.L / 駆動 API (v0.2 以降、dev feature) | 列挙と `Transaction` の拡張メタデータ欄 |
 | `EditorEvent::DocumentChanged` の `EditSummary` (§6.5 手順 10) | **型の予約のみ** (v0.1 の `DocumentChanged` は `edits` を持たない。後から `Option` で追加するのは C2 の「追加」に当たる) | 生成は最初の利用者 (LSP 増分同期、ローカル LLM のキャッシュ境界・補完破棄、v1.L) と同時 | `EditSummary::{Exact, Coarse, Replaced}` と `EditDelta` の名前 (eve-view) |
@@ -593,7 +593,7 @@ v0.5 の M32 (08 §2.6) は、FR-211 複数カーソル (§4.5) → FR-308 対�
 
 ### 5.7 対応括弧・テキストオブジェクト (FR-308 / 309, v0.5)
 
-- 括弧対応は文字ベース (スタックで走査、走査上限 1 MiB で打ち切り) を v0.5 で提供し、tree-sitter の `SyntaxProvider` (v0.6) が対応する言語では構文木ベースを優先する ([§16.5](#165-括弧対応-fr-308-の二段構え))。v0.5 の M32 の仕様の PR (2026-11-22) で決めた細目は下の BRK-1〜BRK-7 (受入基準は 01 §5.5 の FR-308、コマンドと既定キーは 07 §11.6、ロールは 07 §8.8、描画は 04 §9、試験と実装の順は §4.7)。
+- 括弧対応は文字ベース (スタックで走査、走査上限 1 MiB で打ち切り) を v0.5 で提供する。v0.6 で tree-sitter が入っても文字ベースのままにし、構文木を使う形は v1.L で決める ([§16.5](#165-括弧対応-fr-308-の二段構え))。v0.5 の M32 の仕様の PR (2026-11-22) で決めた細目は下の BRK-1〜BRK-7 (受入基準は 01 §5.5 の FR-308、コマンドと既定キーは 07 §11.6、ロールは 07 §8.8、描画は 04 §9、試験と実装の順は §4.7)。
 
 | ID | 規則 |
 |---|---|
@@ -603,7 +603,7 @@ v0.5 の M32 (08 §2.6) は、FR-211 複数カーソル (§4.5) → FR-308 対�
 | BRK-4 | **探す範囲の上限**: 対象の括弧から探す向きに **1 MiB** (1,048,576 バイト。`BRACKET_SCAN_MAX_BYTES`、定数) まで。前向きは対象の括弧の終端から、後ろ向きは対象の括弧の始端から数え、対応の括弧の全体 (全角は 3 バイト) がその範囲に入るときだけ対応とする。上限までに深さが 0 に戻らなければ「範囲を超えた」(対応なし) とする。走査はチャンクごとに組の 2 つのコードポイントだけを探す (ASCII は `memchr2`、全角は UTF-8 の 3 バイトの並びの検索) ので、1 MiB でも打鍵の予算 (NFR-103) に収まる (BM-103b-bracket で確かめる、§4.7) |
 | BRK-5 | **強調**: 表示中の各ペインの View について、主の Range の対象の括弧と対応の括弧の 2 つのセルに `ui.bracket_match` (重ねるロール。07 §8.8) を重ねる。対応が無ければ (BRK-4 の範囲を超えたときも) 何も強調しない。画面の外の片方は描かない。結果は View ごとに `(Revision, 文書の長さ, 主の head, 探す範囲)` を鍵に 1 つ覚え (文書と主のカーソルと探す範囲が変わらない間は探し直さない)、Frame の生成で使う。主でない Range は強調しない。**フォーカスの無いペイン** は、探す範囲をそのペインの可視範囲 (見えている行の始端から終端まで) に限る (同じ文書を N 個のペインに出していても、1 回の打鍵で 1 MiB を N 回探さない)。**細目 (M32 の段 4)**: 求めるのは Frame を作る直前 (`Editor::frame`) で、表示中のペインの View だけ。可視範囲は、先頭の行の始端 (`line_to_byte(top)`) から、ペインの行数ぶん下の行の終端まで (折り返し ON でも論理行で数える)。ただし長い行でも可視範囲の程度に収めるため、始端から **行数 × 桁数 × 4 バイト** (1 セルに UTF-8 の 1 文字の最大 4 バイト) までに切り詰める (書記素の境界へ前に寄せる)。対象の括弧が可視範囲の外なら強調しない。強調するセルは、括弧のコードポイントを含む書記素の始まり。重ねる順は選択の後 (03 §14.5 の最後。属性だけを足す) |
 | BRK-6 | **移動** (`cursor.goto_bracket`、Motion): 各 Range について、対象の括弧に対応があれば、対応の括弧の **直前** へ移って選択を解く (もう一度実行すると元の括弧の直前へ戻る。BRK-2 が直後を優先するため)。対応の無い Range は動かさない。主の Range が動かなかったときは、文書を変えずに理由を出す: 対象の括弧が無い (`info.bracket.none`)・対応が無い (`info.bracket.no_match`)・上限を超えた (`info.bracket.too_far`、`{limit}`)。目標の列 (`goal_dcol`) は消す (§5.2 の水平移動と同じ)。**細目 (M32 の段 4。複数カーソル)**: 主の Range を先に探し、残りは文書の順に探す。全 Range の走査で読む量の合計が **8 MiB** (`GOTO_SCAN_TOTAL_MAX_BYTES`、定数) に達したら、残りの Range は探さずに動かさない (主の Range は必ず探す。1 万個のカーソルの全部が対応の無い括弧の隣にあるときに、1 MiB を 1 万回読まない)。動いた Range があれば選択を置き直し (`normalized()` で同じ位置の Range を併合する)、目標の列・折り返し位置の帰属・「単語の一致」の印 (§4.5.1 の MCUR-2 (j)) を消す。どの Range も動かなければ選択を変えない。対応の括弧が書記素の途中 (前の文字に結合する Prepend の後ろなど) なら、その書記素の始まりへ移る。主の理由は、ほかの Range が動いたときも出す。`{limit}` は `1 MiB` |
-| BRK-7 | **後の版**: `SyntaxProvider` のある言語では `bracket_pairs` を優先する (v0.6、§16.5)。巨大ファイル (`file.large_file_threshold`、v0.6 の FR-123) では強調を止める。選択の拡張 (FR-309、M34) の括弧の段はこの探し方を使う (下の SEL-2) |
+| BRK-7 | **後の版**: 構文木で文字列・コメントの中の括弧を除く形は v1.L で決める (v0.6 は文字ベースのまま、§16.5)。巨大ファイル (`file.large_file_threshold`、v0.6 の FR-123) では強調を止める。選択の拡張 (FR-309、M34) の括弧の段はこの探し方を使う (下の SEL-2) |
 
 **選択の拡張 (FR-309、v0.5 の M34)**: コマンドは `select.line` (行を選ぶ)・`select.expand` (選択を広げる)・`select.shrink` (広げる前に戻す) (07 §11.6 の M34 の表)。受入基準は 01 §5.5 の FR-309。M34 の仕様の PR (2026-11-24) で決めた (試験・実装の段・決めた点は §15.9)。構文の木で広げる形は FR-805 (v1.L。tree-sitter の `node_ranges_at`、§16。コマンドは `lang.select_node`) に任せ、v0.5 は単語・括弧・行・文書に絞る (01 FR-309 の「構文ベースは v1.L」に揃える)。
 
@@ -2240,6 +2240,7 @@ struct Pane {
 | 閾値 (既定、設定可。キー名は 07 §5.2 が正本) | 挙動 | 要件 |
 |---|---|---|
 | `file.large_file_threshold` = 20 MiB (**v0.6**。v0.1 には無効化する対象の機能が無いため、キーと枠組みはハイライトと同時に入れる) | FR-123: シンタックスハイライト・インデント自動検出・括弧対応を無効化し、ステータスに「大きいファイル: 一部機能無効」を表示。往復照合 (§8.7) は **無効化しない** (ストリーミングで安価) | FR-123, ADR-0015 |
+| 構文の色付けの上限 = デコード後の UTF-8 で **1 MiB**、YAML はさらに **32,768 行** (LF の数) まで (**v0.6** の M40。定数で、設定のキーを持たない) | 超えたら構文の色なし (構文の解析を始めない。編集で超えたときは木と色を捨てる。下回ったら解析し直す)。ほかの機能は変えない。知らせ方は M40 の仕様の PR で決める。根拠: 1 MiB は木のメモリ (本文の 25〜53 倍) と構文のレーンのスタック (128 MiB、02 §9.1)、32,768 行は YAML の scanner が行番号を 16 ビットで持つこと (S-27 で 32,719 行は色が付き、33,004 行は付かなかった。ちょうどの境は M40 の試験で確かめる) | FR-123, ADR-0015 |
 | `file.huge_file_warn_bytes` = **512 MiB (固定閾値、v0.1。OQ-05、確定 (ユーザー回答))**。v0.1 は定数で、設定キーの公開は v0.2 (M9d で公開した) | 開く前にジョブ内 `metadata` のサイズで判定し警告: 「大きなファイルです (N MB)。メモリ不足になる可能性があります。読み取り専用で開く / 中止」 (§9.2 手順 2)。サイズが閾値以下でも、sniff の後の **デコード後の見積り** (文字コードの倍率と不正バイトの PUA 展開 (約 4 倍) を掛けたもの) と、読込中の **デコード後のバイト数・読んだバイト数** が閾値を超えたら、本文を捨てて同じ確認を出す (§9.2 手順 3 の「読込中のメモリ検査」。読込中に伸びたファイル・デコードで膨らむファイルへの対策) | FR-127, OQ-05, NFR-104 |
 | `file.huge_file_refuse_bytes` = なし (既定) | 固定上限は設けない。設定で指定可 | OQ-05 |
 | 不正バイトの比率 > 1% (定数。先頭の sniff 範囲 64 KiB で判定) | 開く前 (本文の構築の前) に「メモリを約 N 倍使う」と警告 (§8.3 / §9.2 手順 3。`ConfirmAsk::ManyInvalidBytes`。512 MiB の警告とは別のキー `ui.confirm.open.invalid_bytes` で、選択肢は「読み取り専用で開く / 文字コードを指定して開く / 中止」)。「読み取り専用で開く」の理由は `InvalidBytes` (§9.6)。不正バイト 1 つは UTF-8 で 4 バイトになるため、バイナリに近いファイルではテキストが元の約 4 倍になる | FR-127、02 §14.1 MR4 |
@@ -3055,11 +3056,10 @@ struct ColPoint { byte: usize, col: usize /*表示列*/, graphemes: usize /*行�
 
 ```rust
 pub struct Decoration { range: ByteRange, style: StyleDelta, priority: u16, kind: DecorationKind /*Selection|SearchMatch|Syntax|Diagnostic|AiDiff|BracketMatch|Whitespace|LossyEncoding*/ }
-pub trait DecorationProvider { fn decorations(&self, doc: DocumentId, visible: ByteRange, out: &mut Vec<Decoration>); }
 ```
 
-- Provider は **可視範囲を渡されて** その範囲の Decoration だけ返す ([02 §10.1](02-architecture.md#101-mvp-時点で用意する拡張点-内部-api))。全文の Decoration を保持する義務はない。
-- **v0.1 では `DecorationProvider` trait を定義しない**。選択と検索一致 (と制御文字・全角スペース・タブの可視化) のスタイルは Frame 生成で直接合成する。trait は最初の外部利用者 (tree-sitter、v0.6) と同時に導入する (内部構造であり、先に trait 化しても公開面には影響しない)。`Decoration` / `DecorationKind` / 優先度の表は v0.1 から使う。
+- どの Decoration も **可視範囲の分だけ** を作る。全文の Decoration を保持しない (構文の色は、解析のジョブが渡した範囲のスパンを保持する。§16.4)。
+- **v0.1 では `DecorationProvider` trait を定義しない**。選択と検索一致 (と制御文字・全角スペース・タブの可視化) のスタイルは Frame 生成で直接合成する。**v0.6 の構文の色も同じく直接合成し、trait を作らない** (docs/review/v0.6-plan.md の A-D13。core の外から Decoration を足す利用者がまだ無い)。v1.L の診断・AI 差分の着手時に見直す (内部構造であり、公開面には影響しない。02 §10.1)。`Decoration` / `DecorationKind` / 優先度の表は v0.1 から使う。
 - 合成は優先度順 (低 → 高) に `StyleDelta` を上書き: Syntax (100) < Whitespace (150) < LossyEncoding (表現不能の文字、§8.6。反転 + 下線) (200) < SearchMatch (400。現在の一致はふつうの一致の代わり) < Diagnostic 下線 (500、下線のみ) < AiDiff (600) < Selection (900、背景のみ) < BracketMatch (950、属性だけを足す重ねるロール。07 §8.6) < カーソル (frontend)。数値は 07 のテーマで調整可能。v0.5 の実装 (`layout/rows.rs` の `build_row`) の順は、本文・記号 → 表現不能の文字 → 検索の一致 / 現在の一致 → 選択 → 対応括弧 (M32 の段 4。Syntax・Diagnostic・AiDiff は後の版)。
 - 書記素の内側で Decoration が切れる場合 (バイト精度の診断など。検索の一致は §12.1 で書記素境界のものだけを採るので当たらない)、その書記素全体を含める方向に拡張する。
 
@@ -3136,7 +3136,7 @@ pub struct IndentConfig { style: Spaces | Tabs, width: u8 /*インデント 1 �
 
 | 操作 | 規則 |
 |---|---|
-| 改行 (`edit.newline`) | 挿入位置 p (選択があれば `start`) の行を参照行とし、**参照行の行頭空白 (タブ/空白の生の文字列) のうち p より前にある部分** を複製して、`default_eol` の後に挿入する (p が行頭空白の後ろなら行頭空白の全体、行頭空白の途中ならその手前まで、行頭なら何も複製しない)。p より後ろの文字 (残りの行頭空白を含む) はそのまま新しい行へ移る。構文ベースの追加インデント (FR-803) は `SyntaxProvider::indent_delta` があれば加算。空白のみの行で改行したら、その行の空白を残す (設定で削除可)。改行後のカーソルは複製した空白の直後。期待例は表の下 |
+| 改行 (`edit.newline`) | 挿入位置 p (選択があれば `start`) の行を参照行とし、**参照行の行頭空白 (タブ/空白の生の文字列) のうち p より前にある部分** を複製して、`default_eol` の後に挿入する (p が行頭空白の後ろなら行頭空白の全体、行頭空白の途中ならその手前まで、行頭なら何も複製しない)。p より後ろの文字 (残りの行頭空白を含む) はそのまま新しい行へ移る。追加の字下げ (FR-803、v0.6) は言語定義の開き字と閉じ字の規則で決め、構文木は使わない (細目は FR-803 の仕様の PR)。空白のみの行で改行したら、その行の空白を残す (設定で削除可)。改行後のカーソルは複製した空白の直後。期待例は表の下 |
 | Tab キー (選択なし) | `style = Spaces` なら次のインデント停止位置までの空白数、`Tabs` なら `\t` を挿入。行頭空白内かどうかに依らない (ソフトタブ) |
 | Tab キー (選択あり) / `edit.indent` (選択範囲へのインデントは **v0.2**) | **v0.1: 何もしない** (文書・選択・Undo 履歴・Revision を変えず、メッセージも出さない。選択を置き換えてタブを入れることもしない) (提案、OQ-193)。v0.2: 選択が触れる各行の行頭に 1 段 (`width` 分の空白または 1 タブ) を追加。空行はスキップ。1 Transaction |
 | Shift+Tab / `edit.outdent` (選択なしは v0.1、選択範囲は **v0.2**) | 対象の各行 (選択なしはカーソルの行) の行頭空白 (スペースとタブの並び) の先頭から、**表示幅 (`tab_width` で展開した列) が `width` 以内に完全に収まる部分** だけを削除する。列 `width` をまたぐタブ (途中で切れるタブ) は消さない (例 `width = 4`, `tab_width = 4`: `"  \tx"` → `"x"`、`" \t\tx"` → `"\tx"`、`"      x"` → `"  x"`)。ただし先頭の 1 文字が幅 `width` を超えるタブ (`tab_width > width`) のときは、そのタブ 1 つを削除する (何も起きない状態を避ける)。行頭空白が無ければ何もしない (恒等、§6.5)。**v0.1 で選択があるとき**: 何もしない (Tab と同じ。提案、OQ-193) |
@@ -3347,7 +3347,7 @@ v0.5 の M34 (08 §2.6。**判定の条件にしない**) は、FR-210 自動閉
 
 ### 16.1 版と本書の範囲
 
-- 実装 (tree-sitter、`eve-syntax`) は **v0.6** ([ADR-0015](10-decisions.md#adr-0015-シンタックスハイライト方式))。v0.1 で用意するのは `Document.language` (`LanguageId`)、Decoration の型 (§14.5)、`DocumentChanged` 通知の ChangeSet 形式と、`SyntaxProvider` / `detect_language` の **名前の予約** だけである。§16.2〜§16.5 の署名・規則は v0.6 (tree-sitter と同時。`detect_language` は v0.5) に確定する案である (02 §10.1)。
+- 実装 (tree-sitter、`eve-syntax`) は **v0.6** ([ADR-0015](10-decisions.md#adr-0015-シンタックスハイライト方式))。v0.1 で用意するのは `Document.language` (`LanguageId`)、Decoration の型 (§14.5)、`DocumentChanged` 通知の ChangeSet 形式と、`SyntaxProvider` / `detect_language` の **名前の予約** だけである。§16.2 は v0.5 の形。§16.3〜§16.5 は、S-27 の結果と PO の決定 (2026-12-03、ADR-0015) を反映した **v0.6 の方針** で、署名と細目は M40 の仕様の PR で確定する (02 §10.1)。
 - 「v0.1 で tree-sitter を一時的に組み込んで試す」ことは **しない** (バイナリサイズ NFR-205、C コンパイラ依存を v0.1 で抱えない)。
 
 ### 16.2 言語判定
@@ -3362,37 +3362,51 @@ fn detect_language(path: Option<&Path>, first_line: &str, cfg: &LanguageRegistry
 
 ### 16.3 SyntaxProvider trait
 
+v0.5 までの案 (途中の木を返す `ParseResult::Partial`・20 ms の `budget`・5 回連続の超過での自動無効化) は使わない。中断した解析は木を返さず、再開した木は全文の木と違うことがあるため (S-27 の (4))。
+
 ```rust
-pub trait SyntaxProvider: Send {
+// v0.6 の方針 (ADR-0015、2026-12-03)。署名の細目は M40 の仕様の PR で確定する
+pub trait SyntaxProvider: Send + Sync {
     fn supports(&self, lang: &LanguageId) -> bool;
-    fn parse(&mut self, req: ParseRequest) -> ParseResult;     // ジョブ内で実行
-    fn highlights(&self, tree: &SyntaxTree, range: ByteRange) -> Vec<(ByteRange, ScopeName)>;
-    fn indent_delta(&self, tree: &SyntaxTree, text: &Snapshot, line: LineIdx) -> Option<i8>;   // FR-803
-    fn node_ranges_at(&self, tree: &SyntaxTree, pos: Pos) -> Vec<ByteRange>;                  // FR-805 構文選択
-    fn bracket_pairs(&self, tree: &SyntaxTree, pos: Pos) -> Option<(ByteRange, ByteRange)>;    // FR-308
+    fn parse(&self, req: ParseRequest, cancel: &CancelToken) -> ParseOutcome;   // 構文のレーンのジョブの中だけで呼ぶ
+    fn highlights(&self, tree: &SyntaxTree, text: &Snapshot, range: ByteRange) -> Vec<(ByteRange, ScopeId)>;   // 同上
+    // 構文選択 (FR-805 の node_ranges_at) と括弧 (FR-308 の bracket_pairs) は v1.L で足す
 }
-pub struct ParseRequest { lang: LanguageId, text: Snapshot, revision: Revision /*Snapshot と対で渡す (§2.2)*/, prev: Option<(SyntaxTree, Vec<InputEdit>)>, cancel: CancelToken, budget: Duration }
-pub struct InputEdit { start: ByteOff, old_end: ByteOff, new_end: ByteOff, start_pt: LineByte, old_end_pt: LineByte, new_end_pt: LineByte }
-pub enum ParseResult { Complete(SyntaxTree), Partial(SyntaxTree) /*budget 超過*/, Cancelled, Error(String) }
+pub struct ParseRequest {
+    lang: LanguageId, text: Snapshot, revision: Revision /*Snapshot と対で渡す (§2.2)*/,
+    prev: Option<PrevTree>,     // 古い木・その木の元の Snapshot・それ以降の ChangeSet。None なら初めから解析する
+    spans_in: ByteRange,        // スパンを作る範囲 (可視範囲とその前後)
+}
+pub enum ParseOutcome {
+    Done { tree: SyntaxTree, spans: Vec<(ByteRange, ScopeId)> },
+    GaveUp,      // 累計の時間の上限を超えた。木は捨て、色なしにする
+    Cancelled,   // 文書を閉じた。結果は使わない
+}
 ```
 
-- `SyntaxTree` は不透明型 (tree-sitter の `Tree` を内包。`Tree` は `Send` でクローンが安い)。core は中身を見ない。
-- **InputEdit は core が ChangeSet から生成** する。`changed_ranges()` の各要素を旧/新の `LineByte` に変換 (`pos_to_line_byte`、旧座標は適用前の Snapshot で計算) して渡す。tree-sitter の「古い木に編集を適用してから再解析」に必要。
+- `SyntaxTree` は不透明型 (tree-sitter の `Tree` を内包。`Tree` は `Send` でクローンが安い)。core は中身を見ない。解析の途中の状態 (`Parser`) は外に出さない。
+- **スパンはジョブの中で作る**: `ParseOutcome::Done` の `spans` は、平らに並べた `(バイト範囲, 種類)` の列で、主スレッドはクエリを実行しない。全文のクエリは重い (S-27 で Markdown は 462〜587 ms) ので、可視範囲とその前後に絞る。スクロールで範囲の外へ出たときも、構文のレーンのジョブで作り直す (木はそのまま使う)。クエリは一致の数の上限 (S-27 の試作は 256) と期限を付けて実行する。
+- **座標**: core が渡すのはバイト範囲だけ。tree-sitter の行・桁 (`Point`) と `InputEdit` は、**eve-syntax が旧 `Snapshot` と `ChangeSet` から作る** (LF だけを行の区切りに数える。CR だけの改行は数えない)。1 つの `ChangeSet` の複数の編集は、後ろから順に古い木へ当てる (旧座標のまま使える)。
 - **TextProvider**: tree-sitter には rope のチャンクをそのまま与える (`chunks()`、T6)。全文コピーなし。
-- 実行は **ジョブ** (`bg` スレッド。可視範囲を含む解析を先に)。結果は `(DocumentId, Revision, SyntaxTree)` で返り、§17 の方針 (b) (古ければ破棄して再要求) を取る。ただし **再要求は古い木 + その後の InputEdit 列** を渡すので、インクリメンタル性は失われない (core は「最後に Provider へ渡した Revision 以降の ChangeSet」を保持する)。
-- **タイムアウト**: `budget` (既定 20 ms) を超えたら `Partial` を返し、core は古いハイライトを **写像して** 表示し続ける (NFR-110: 色付けの反映 50 ms)。連続して超過する文書は「構文解析が遅い」として自動無効化 (閾値: 5 回連続)。
-- **巨大ファイル**: `file.large_file_threshold` (20 MiB) 超は無効 (FR-123)。長大行 (`file.long_line_threshold`) ではその行の解析結果を使わない。
-- **注入言語** (Markdown 内のコードブロック等) は Provider の内部責務 (`highlights` が合成済みを返す)。
+- **実行**: `JobKind::Parse` を **構文のレーン** (02 §9.1。専用の 1 本、スタック 128 MiB) で走らせる。`io` / `bg` には載せない。
+- **中断と再開は使わない**: 始めた解析は最後まで走らせる。新しい編集が来ても取り消さず、終わった後に最新の本文でもう 1 回だけ解析する (§17.3)。止めるのは次の 2 つだけで、どちらも木を捨てる: (a) 文書を閉じた (`Cancelled`)、(b) **1 回の解析の開始からの累計の時間** が上限を超えた (`GaveUp`。打鍵ごとの解析の時間は足し合わせない)。上限の値と、`GaveUp` の後に次に試す契機は M40 の仕様の PR で決める。止める判断は解析の途中の呼び戻し (`progress_callback`) で行うので、呼び戻しの来ない文法では効かない (S-27 の (5)。C++ と `markdown_inline` を外した理由)。
+- **古い結果**: 古い Revision の `Done` は、木を次の解析の `prev` に使い、スパンはその後の ChangeSet で写像して使う (§17.2)。
+- **全文の解析との一致**: 差分の解析の木は、全文を解析し直した木とまれに違う (01 FR-801 の受入基準の (1)、§4.6)。**色付けの再要求** は、`prev` を渡さずに初めから解析し直すこと。契機 (コマンドなど) は M40 の仕様の PR で決める。
+- **大きさの上限**: §11.2 の「構文の色付けの上限」。超えた文書は解析を頼まない。`file.large_file_threshold` (20 MiB) より常に小さいので、構文の色はこの上限だけで決まる。長大行 (`file.long_line_threshold`) の扱いは M40 で決める。
+- **切る設定**: 切っている間は、レーンを作らず、文法のコードを呼ばない (07 §9.3)。切ったときに走っている解析は、結果を捨てる。言語の変更・再読込でも、前の文書の状態の結果を捨てる。
+- **異常終了**: 文法の C のコードの中断・スタックのあふれ・確保の失敗は捕まえられず、緊急退避を通らない (02 §11.2.2、01 §4.6)。
+- **注入言語** (Markdown 内のコードブロック等) は M40 の仕様の PR で決める (出発点は入れない。S-27 では測っていない)。
+- **木のメモリ**: 本文の 25〜53 倍で、NFR-202 の基準の外に記す。多数の文書を開いたときに木を持つ文書の数の上限は、M40 の仕様の PR で決める。
 
 ### 16.4 ハイライトの Decoration 化
 
-- `highlights(tree, visible ± 1 画面)` の結果 `(ByteRange, ScopeName)` をテーマ (07) で `StyleDelta` に解決し、`DecorationKind::Syntax` として §14.5 に投入する。
-- 編集直後、新しい木が届くまでは **旧 Decoration を ChangeSet で写像** して表示 (変更範囲はプレーン表示)。これにより入力遅延に解析が乗らない (NFR-110)。
+- ジョブが渡した `(ByteRange, ScopeId)` をテーマ (07) で `StyleDelta` に解決し、`DecorationKind::Syntax` として §14.5 の優先度で行モデルの生成のときに合成する (trait は作らない)。
+- 編集直後、新しい結果が届くまでは **旧スパンを ChangeSet で写像** して表示 (変更範囲はプレーン表示)。これにより入力遅延に解析が乗らない (NFR-110)。
 
 ### 16.5 括弧対応 (FR-308) の二段構え
 
-- 括弧対応 (FR-308) は v0.5。Provider なし (プレーンテキスト・未対応言語): 文字ベース走査 (§5.7 の BRK-1〜BRK-6。v0.5 の M32)。
-- Provider あり: `bracket_pairs` を優先。文字列・コメント内の括弧を誤認しない。
+- 括弧対応 (FR-308) は v0.5 で、**全部の言語で文字ベース走査** (§5.7 の BRK-1〜BRK-6。v0.5 の M32)。v0.6 でも変えない (docs/review/v0.6-plan.md の A-D14)。
+- 構文木を使い、文字列・コメント内の括弧を誤認しない形 (`bracket_pairs`) は v1.L で決める。
 
 ---
 
@@ -3419,7 +3433,7 @@ pub enum ParseResult { Complete(SyntaxTree), Partial(SyntaxTree) /*budget 超過
 | 保存 | Snapshot のノードを `saved` にする。Revision が進んでいても、取消しを送った後に届いた `Saved` でも **採用** (保存した版の記録が目的。`canonical` / `meta` も反映、§9.3 手順 7) | §7.4 / §9.7、02 §9.3 |
 | 退避先に保存 (`WriteRecovery`) | 採用 (書いた場所を示すだけで、文書の状態は変えない) | §9.7、02 §9.3 |
 | 検索 (全件) | **v0.1: (b) 破棄して再要求** (Revision が一致しない結果は捨て、入力が止まって 300 ms 後に可視範囲から再検索)。**v1.L〜 (`pending_changes` 導入後): (a) 写像して採用**。ChangeSet を順に `map_range` し、変更範囲と交差する一致は無効化してその周辺を再検索。写像不能なら再要求 | §12.2 |
-| 構文解析 | **(b) 破棄して再要求** (ただし古い木と InputEdit 列を渡す)。見た目は旧 Decoration の写像でつなぐ | §16.3 |
+| 構文解析 (`JobKind::Parse`、v0.6) | 古い木は次の解析の元 (`prev`) に使い、その後の ChangeSet を添えて最新の本文で 1 回だけ解析し直す。スパンは写像して使い、新しい結果で置き換える。文書が閉じられた・言語が変わった・再読込した・構文を切ったときは破棄。`GaveUp` は色なし | §16.3 |
 | スワップ書き出し (v0.2) | `JobResult::SwapWritten { revision }` で書いた Revision を記録するだけ (古くても採用)。待っている要求があれば最新の Snapshot で 1 回だけ再実行 | §10.2 |
 | 文字コード往復検証 (§8.7) | 読込時のみ。古くならない | — |
 | Undo の実体化 (`JobKind::Materialize`) | Revision ではなく **`SliceKey`** で採否を決める: その `Slice` がまだ履歴 (undo / redo) にあれば `Rope` に置き換えて採用、無ければ破棄 | §6.5 |
@@ -3433,11 +3447,11 @@ pub enum ParseResult { Complete(SyntaxTree), Partial(SyntaxTree) /*budget 超過
 
 ### 17.3 ジョブの投入規律
 
-- 同一 `(DocumentId, JobKind)` の実行中ジョブは **1 つ** (検索・構文・スワップ)。新しい要求は古いものをキャンセルするか (検索・構文)、完了後に最新で再実行する (保存・スワップ: キュー深さ 1。実行中のものはキャンセルせず、待っている要求は文書ごとに 1 つに畳み、完了後に最新の Snapshot で 1 回だけ再実行する。02 §9.1)。例外は `Materialize` で、ノードごとに独立しており、後続の要求にキャンセルされず順に実行する (文書を閉じたときはキャンセルする)。
+- 同一 `(DocumentId, JobKind)` の実行中ジョブは **1 つ** (検索・構文・スワップ)。新しい要求は古いものをキャンセルするか (検索)、完了後に最新で再実行する (保存・スワップ・構文解析 (v0.6、§16.3): キュー深さ 1。実行中のものはキャンセルせず、待っている要求は文書ごとに 1 つに畳み、完了後に最新の Snapshot で 1 回だけ再実行する。02 §9.1)。例外は `Materialize` で、ノードごとに独立しており、後続の要求にキャンセルされず順に実行する (文書を閉じたときはキャンセルする)。
 - ジョブは Snapshot 以外に **Document の可変状態を参照しない** (Send の制約で型的に保証)。ワーカーとメインスレッドの間で `Mutex` を共有しない (メッセージのみ。ワーカーのパニックでロックが poison されるのを防ぐ)。
 - ジョブ結果の処理はメインスレッドで、1 件あたり O(結果サイズ) に抑える (大きな結果は分割バッチで届く)。
 - **受信口に送る側の規則** (受信口は上限なしの 1 本なので、送る側がまとめる。02 §9.2): 進捗は 10 Hz 以下、検索結果は 256 件または 20 ms ごと、入力スレッドは連続する `Text` を 1 メッセージ (最大 64 KiB) にまとめる (04 §6.1)。debug ビルドでは受信口の滞留数を計測し、1 万件を超えたら警告する。
-- スレッド構成は **固定 2 本** (`io`: 読込・保存・metadata を直列、`bg`: 検索・スワップ (v0.2)・Undo の実体化・E3 の置換・すべて置換・改行コードの変換の ChangeSet 構築・退避先に保存 (`WriteRecovery`)。新しい要求が来たら同種の古い要求をキャンセルする。例外は実体化 (キャンセルしない) とスワップ (完了後に最新で 1 回再実行)。02 §9.1)。`JobSpawner` Port の形は変えずに、後から内部の構成を差し替えられる。
+- スレッド構成は **固定 2 本** (`io`: 読込・保存・metadata を直列、`bg`: 検索・スワップ (v0.2)・Undo の実体化・E3 の置換・すべて置換・改行コードの変換の ChangeSet 構築・退避先に保存 (`WriteRecovery`)。新しい要求が来たら同種の古い要求をキャンセルする。例外は実体化 (キャンセルしない) とスワップ (完了後に最新で 1 回再実行)。02 §9.1)。v0.6 から、構文解析だけを走らせる **構文のレーン** 1 本を足す (ADR-0006 の改訂、2026-12-03)。`JobSpawner` Port の形は変えずに、後から内部の構成を差し替えられる。
 - **`bg` のキューの優先順** (提案、OQ-198): `bg` の待ち行列は到着順ではなく次の優先順で取り出す (同じ優先度の中は到着順)。(1) `WriteRecovery` (利用者が終了や退避を待っている)、(2) `Materialize` (待つ間は旧 Snapshot が会計外のメモリとして残る、§6.5)、(3) `ReplaceUnmappable`・`ReplaceAll`・`ConvertEol` (利用者が結果を待っている) と (v0.2) `Swap`、(4) 検索 (全件・単発・可視範囲の行、§12.2)。実行中のジョブは中断しないが、**検索はチャンクごとの取消しの確認と同じ箇所で、(1)〜(3) の要求が待っていれば走査位置を保存して自分をキューの (4) に積み直し** (同じ検索の続きとして、結果の Revision と件数は引き継ぐ)、先に高い方を実行させる。これで (1)〜(3) の待ち時間は検索の 1 チャンク分 (1 MiB の走査、1 ms 前後) 以下になり、100 MB の全件検索の後ろで実体化や退避が数百 ms 待つことはない。検索どうしの優先は「単発の `search.next` / `search.prev` (利用者が待っている) > 可視範囲の行 > 全件」とする。
 
 ---
@@ -3548,8 +3562,7 @@ pub struct TextFormat { encoding: Encoding, has_bom: bool, default_eol: LineEndi
 // ClipboardText (eve-view、02 §6.3): Inline(String) | Handle(ClipboardHandleId)。Effect::SetClipboard が運ぶ (eve-view は eve-text の型を参照しない、02 §4.3 R4)。
 // Handle の中身 ClipboardSource (Snapshot + 範囲、Send) は eve-core の Editor のハンドル表にあり、Host が Editor::take_clipboard(id) で取り出す (§12.6、02 §5.4)
 // Proposal / Hunk の型は 02 §10.2.1 が正本 (eve-view に置く提案。eve-ai が生成)。本書は演算のみ (§18)
-pub trait SyntaxProvider { /* §16.3。v0.1 は名前の予約のみ、署名は v0.6 */ }
-pub trait DecorationProvider { fn decorations(&self, doc: DocumentId, visible: ByteRange, out: &mut Vec<Decoration>); }   // v0.6 で導入 (§14.5)
+pub trait SyntaxProvider { /* §16.3。v0.1 は名前の予約のみ、署名は v0.6 (M40) */ }
 // FileSystem trait / FileStamp / SaveOptions / FsErrorKind は 02 §4.5 が正本 (§9.1 は要求一覧のみ)
 // JobRequest { id /*JobSpawner が採番*/, doc: Option<DocumentId> /*文書に属さない RecoveryScan は None*/, base, kind } / JobKind / JobResult / JobError は 02 §9.3 が正本。v0.1 の JobKind は Open (OpenOptions、§9.2) / Save / Metadata (MetaPurpose: UnchangedSave・SaveAsTarget、v0.2 で ExternalCheck) /
 // ReplaceUnmappable (§8.6 E3 の置換、bg) / Search / Materialize (§6.5) / WriteRecovery (§9.7 の「退避先に保存」、bg。結果は RecoveryWritten { path }) /
@@ -3610,7 +3623,7 @@ enum Continuation { Quit, Replace(ReplaceTarget), Reopen { encoding: EncodingNam
 | NFR-106 長大行 | **v0.1 Must: 閾値 (1 MiB) 超の行を含む文書は読み取り専用で開き、その行は先頭 64 KiB まで表示。表示・End・スクロールが p99 ≤ 100 ms**。v0.2: char 近似モードで表示・End・中央挿入が p99 ≤ 100 ms。50 ms と書記素単位の正確さは v0.4 の M25 (書記素の単位の列の索引、遅延と差分。§14.4) | §11.5 の縮退 (v0.1)、char 近似モード (v0.2、§11.5.1)、書記素の単位の索引 (v0.4、§14.4) | char ごとの表引きが数百 MB/s 出るか (09 BM-106 で実測)。v0.4: 書記素の分割の高速経路で、開いた直後の `End` (行末までの 1 回の走査) が 50 ms に収まるか (絵文字の多い行が最も重い) |
 | NFR-107 保存 | 参考値 (fsync は OS とディスクで決まる)。Must は「**保存中も NFR-103 を維持する**」 | ストリーミングエンコード (チャンク直書き)、追加メモリなし。保存はジョブなので UI は止まらない | macOS の `F_FULLFSYNC` は遅い |
 | NFR-108 / 109 検索 100 MB | **リテラル検索** に 50 ms / 300 ms (Should)。正規表現は「入力を止めない」のみ Must、所要時間は参考値 | カーソル位置から前方優先走査、`memmem` で 1 GB/s 級。結果はバッチ送信 (256 件 / 20 ms) | 行単位の正規表現は 100 MB の全件走査が 1〜2 s になり得る → 件数上限と打ち切り表示 |
-| NFR-110 ハイライト 50 ms (v0.6) | — | 旧 Decoration の写像で即時表示、解析はジョブ、`budget` 20 ms で Partial | 注入言語の多い Markdown で解析が重い |
+| NFR-110 ハイライト 50 ms (v0.6) | — | 旧スパンの写像で即時表示、解析は構文のレーンのジョブで最後まで (§16.3)、クエリは可視範囲だけ | 構文の誤りや引用符・コメントの開始で、後ろが広く読み直される (S-27 の (2) の裾。静かな機械での測り直しを待つ、08 §3) |
 | NFR-111 10 MB ペースト | Windows の自前の入力ループ (`ReadConsoleInputW`) + バースト検出 (04 §6.6、S-07 で測る) で 1 s (Should。Unix のブラケットペーストは出荷する版)。入力スレッドで `Text` をまとめる処理 (04 §6.1) は Must | 1 Transaction、`Insert(Arc<str>)` で 1 回のコピー、`eol_stats` 走査 10 MB ~10 ms、改行正規化 (§8.4) は 1 パス | 貼り付け後のレイアウトはカーソル行のみ。Windows は自前ループ + バースト検出の性能 (S-07 で測る) 次第 |
 | NFR-201 アイドル RSS | 10 MB (許容 20 MB)。指標を OS ごとに固定: Windows `PrivateUsage` (v0.1)、Linux `VmRSS`、macOS `phys_footprint` (出荷する版)。最初の Frame を描いてから 10 秒アイドル | §11.7 | — |
 | NFR-202 開いた時のメモリ | **デコード後の UTF-8 サイズ** × 1.5 + 15 MB (読込完了から 1 秒アイドル後に計測)。妥当なテキストに適用し、不正バイトの多い文書は警告の対象 | §11.7 | ropey 1.x のノード倍率 (P0 実測)。musl 版はアロケータの差があるので別に記録 |

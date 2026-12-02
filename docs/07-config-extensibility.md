@@ -982,7 +982,7 @@ name = "default"
 
 ### 8.5 シンタックススコープの命名
 
-tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチャ名を **そのままスコープ名** とし、Helix / nvim-treesitter で広く使われている命名に揃える (既存クエリ・テーマ資産の流用が容易。流用時のライセンスは ADR-0018 に従って管理)。正式な一覧は v0.6 着手時に `eve-syntax` の文書で固定し、本書の表は骨子とする。
+tree-sitter のハイライトクエリ (`@keyword.control` 等) のキャプチャ名を **そのままスコープ名** とし、Helix / nvim-treesitter で広く使われている命名に揃える (テーマ資産の流用が容易。流用時のライセンスは ADR-0018 に従って管理)。クエリは上流の文法の crate のものを直さずに使い (OQ-22 は確定、2026-12-03)、キャプチャ名が本書の語彙と違うものは **`eve-syntax` が対応表で本書の語彙へ直す**。正式な一覧と対応表は M40 の仕様の PR で固定し、本書の表は骨子とする。
 
 ### 8.6 テーマを使う側の突合と実装の分け方 (M9c、2026-10-30。案)
 
@@ -1218,20 +1218,20 @@ max_line_length  = 100                           # ruler に反映 (EditorConfig
 |---|---|---|---|---|---|
 | `plain` | 既定 | — | — | — | — |
 | `rust` | rs | 静的 | rust-analyzer | `//` | — |
-| `markdown` | md, markdown | 静的 (+ inline) | — | — | — |
+| `markdown` | md, markdown | 静的 (ブロックだけ。inline は入れない) | — | — | — |
 | `toml` | toml, Cargo.lock | 静的 | taplo (任意) | `#` | — |
 | `json` | json, jsonc, json5 (別 ID `jsonc`) | 静的 | — | — / `//` (`jsonc`) | — |
-| `yaml` | yml, yaml | 静的 | yaml-language-server (任意) | `#` | — |
+| `yaml` | yml, yaml | 静的 (1 行を直した写し。32,768 行まで) | yaml-language-server (任意) | `#` | — |
 | `python` | py, pyi; shebang python | 静的 | pyright / pylsp (任意) | `#` | — |
-| `javascript` / `typescript` / `tsx` / `jsx` | js, mjs, cjs / ts, mts / tsx / jsx | 静的 (typescript は大きい → OQ-22) | typescript-language-server | `//` | — |
-| `c` / `cpp` | c, h / cc, cpp, cxx, hpp, hh | 静的 | clangd | `//` | — |
+| `javascript` / `typescript` / `tsx` / `jsx` | js, mjs, cjs / ts, mts / tsx / jsx | 静的 (`javascript` / `jsx`。文法は JavaScript)。`typescript` / `tsx` は色なし (08 §7) | typescript-language-server | `//` | — |
+| `c` / `cpp` | c, h / cc, cpp, cxx, hpp, hh | `c` は静的。`cpp` は色なし (08 §7) | clangd | `//` | — |
 | `go` | go | 静的 | gopls | `//` | `tab` (gofmt) |
 | `bash` | sh, bash, zsh (別 ID `zsh` は bash 文法で代替); shebang | 静的 | bash-language-server (任意) | `#` | — |
-| `html` / `css` | html, htm / css | 静的 (v0.6 Should) | — | — | — |
-| `diff` / `gitcommit` / `gitrebase` | patch, diff / COMMIT_EDITMSG / git-rebase-todo | 静的 (小) | — | — / `#` / `#` | — |
-| `ini` / `dockerfile` / `make` | ini, cfg, .editorconfig / Dockerfile / Makefile | 静的 (小) | — | `;` / `#` / `#` | — / — / `tab` (make のレシピ) |
+| `html` / `css` | html, htm / css | 静的 | — | — | — |
+| `diff` / `gitcommit` / `gitrebase` | patch, diff / COMMIT_EDITMSG / git-rebase-todo | `diff` は静的。`gitcommit` / `gitrebase` は色なし (使える文法の crate が無い) | — | — / `#` / `#` | — |
+| `ini` / `dockerfile` / `make` | ini, cfg, .editorconfig / Dockerfile / Makefile | `ini` / `make` は静的。`dockerfile` は色なし (後の版) | — | `;` / `#` / `#` | — / — / `tab` (make のレシピ) |
 
-v0.5 の M33 の組込みの言語定義の正本 (1 行 1 言語・判定の項目の全部) は §9.6.1 で、この表はその要約。`gitcommit` / `gitrebase` / `diff` は `$GIT_EDITOR` 利用 (U1、§18.6) のための追加。合計 20 文法前後で NFR-205 (v0.6 30 MB) に収まるかは [OQ-22](10-decisions.md#oq-22-tree-sitter-文法の同梱方式) と v0.6 の計測で判断し、超える場合は `typescript` / `cpp` を外部ロード候補にする。
+v0.5 の M33 の組込みの言語定義の正本 (1 行 1 言語・判定の項目の全部) は §9.6.1 で、この表はその要約。`gitcommit` / `gitrebase` / `diff` は `$GIT_EDITOR` 利用 (U1、§18.6) のための追加。「文法同梱」の列は、S-27 の結果と PO の決定 (2026-12-03、[ADR-0015](10-decisions.md#adr-0015-シンタックスハイライト方式)・[OQ-22](10-decisions.md#oq-22-tree-sitter-文法の同梱方式)) による。**色なし** の言語も、判定・行コメント・字下げは今のまま働く。文法の外部ロードは採らない。構文だけの大きさの上限は 03 §11.2。構文の色付けは既定で有効で、切る設定の名前は M40 の仕様の PR で §5.3 に足す (見込み `view.syntax`)。切っている間は文法のコードを呼ばない。配布の大きさは第 1 段で 14.3 MB (Windows) で、NFR-205 (30 MB) に収まる。
 
 ### 9.4 言語サーバ定義 (書式。意味・プロトコルは eve-lsp)
 
@@ -1974,7 +1974,7 @@ v0.5 の M33 (08 §2.6) は、NFR-405 (条件付きセクション、§3.4) → 
 |---|---|---|---|
 | **0: 設定による拡張** | v0.1〜v0.6 | キーマップ・テーマ・言語定義・フォーマッタ/外部フィルタ (`ProcessRunner`、FR-709)・コマンド alias。**「宣言 + 既存コマンドの組合せ」で届く範囲** | 全ユーザー |
 | **D: 駆動 API (ヘッドレス RPC)** | v0.2 以降 (dev feature `headless`。v0.1 はメソッド名と Frame JSON の形の予約のみ。v0.x の配布ビルドには同梱しない、OQ-120) | `evoeditor --headless --rpc stdio [--fake-ports] [--allow-write]` で **エディタ自身を JSON-RPC 2.0 (Content-Length フレーミング) のサーバ** にする。メソッド (`initialize` / `editor/input` / `editor/execute` / `editor/query` / `editor/frame{json\|ascii}` / 通知 `editor/events` / `edit/propose` / 駆動モード限定 `host/*`) の正本は [02 §10.5](02-architecture.md#105-駆動-api-stage-d)。主体は External (X16)、権限は read + propose + ui、`exec` / `net` は常に拒否、保存は `--allow-write` 時のみ。動作中のエディタへ接続する **sidecar モード** (ローカルソケット、所有者のみ) は v1.L-b 候補で、MCP サーバ (06 §3.5) の土台。使い方は 11-dev-workflow | テストハーネス、AI コーディングエージェント、将来のスクリプト |
-| **1: 専用プロトコル** | v0.6〜v1.L | tree-sitter 文法/クエリの追加 (OQ-22)、LSP (eve-lsp)、AI プロバイダ (eve-ai)。それぞれ既存の標準プロトコル・形式を使う。汎用プラグイン API は作らない | 言語サーバ作者など外部エコシステム |
+| **1: 専用プロトコル** | v0.6〜v1.L | tree-sitter の文法の同梱 (静的リンクだけ。利用者による文法の追加は無い。OQ-22)、LSP (eve-lsp)、AI プロバイダ (eve-ai)。それぞれ既存の標準プロトコル・形式を使う。汎用プラグイン API は作らない | 言語サーバ作者など外部エコシステム |
 | **2: 汎用プラグイン (外部プロセス)** | v1.X | 駆動 API と同じ crate `eve-protocol` に足すプラグインのプロトコル (JSON-RPC 2.0 over stdio、LSP と同じフレーミング `Content-Length`。プラグイン専用の crate は作らない、02 §4.1 / §10.3)。manifest、権限、Command 登録、Proposal、Decoration、UI モデル。Stage D の駆動 API と **同じ JSON-RPC 配管・同じメソッド系統** を使い、プラグインは駆動 API のメソッドを権限付きで呼べるようにする (Stage D のメソッドが Stage 2 の下位集合になる) | サードパーティ |
 | **3: 軽量同期拡張 (WASM)** | v1.X 以降、要望と計測で判断 | キー入力に同期する処理 (入力補助・テキスト変換・独自 Decoration) が外部プロセスでは遅い場合に限り、extism/wasmtime を **cargo feature** で追加。本体既定ビルドには含めない | — |
 | 組込みスクリプト | 計画なし | 設定にスクリプトは使わない (ADR-0011)。「マクロの保存・簡単な条件分岐」は、マクロ (FR-215) の Command 列保存と `when` 句で満たす | — |
@@ -2479,7 +2479,7 @@ lexopt は補完スクリプトを生成しない。`evoeditor --list-commands` 
 | 種類 | 形式 | 実行を伴うか | 共有時の扱い |
 |---|---|---|---|
 | テーマ / キーマップ / ロケール / 言語定義 (データ項目) | TOML | × | **安全**。コピーして置くだけ。`evoeditor --check-config` で検証可 |
-| tree-sitter 文法 (外部ロード、OQ-22) / ハイライトクエリ | 共有ライブラリ (.so/.dll/.dylib) または .wasm / .scm | 共有ライブラリは **ネイティブコード実行** (= プラグインと同等の危険)。.wasm/.scm はデータ | 共有ライブラリ形式はユーザー層のみ・明示承認。WASM 文法を優先候補にする理由 |
+| tree-sitter 文法 (外部ロード。**採らない** (OQ-22、2026-12-03)。この行は、将来見直すときの材料) / ハイライトクエリ | 共有ライブラリ (.so/.dll/.dylib) または .wasm / .scm | 共有ライブラリは **ネイティブコード実行** (= プラグインと同等の危険)。.wasm/.scm はデータ | 共有ライブラリ形式はユーザー層のみ・明示承認。WASM 文法を優先候補にする理由 |
 | 言語サーバ・フォーマッタ定義 | TOML (コマンド行) | ○ (間接) | ワークスペース層は信頼後 (§12) |
 | プラグイン (v1.X) | manifest + コード | ○ | 権限承認 (§14.3) |
 
