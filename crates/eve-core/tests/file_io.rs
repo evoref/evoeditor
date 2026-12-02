@@ -945,7 +945,7 @@ fn busy_のときだけ再試行でき_照合を通って保存される() {
     // Busy 以外には再試行が無い (t は無視される)
     let mut s = env();
     edited_save_fails(&mut s, eve_core::FsErrorKind::PermissionDenied);
-    type_text(&mut s, "t");
+    s.answer_key("t");
     s.run_jobs();
     assert!(dialog_open(&s));
 }
