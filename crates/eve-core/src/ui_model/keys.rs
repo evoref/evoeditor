@@ -47,7 +47,9 @@ pub(crate) const INFO_PANE_COLLAPSED: &str = "info.pane.collapsed";
 pub(crate) const INFO_PANE_NO_ROOM: &str = "info.pane.no_room";
 pub(crate) const INFO_PANE_SINGLE_PANE: &str = "info.pane.single_pane";
 pub(crate) const INFO_PASTE_AS_BYTES: &str = "info.paste.as_bytes";
+pub(crate) const INFO_PASTE_DISCARDED: &str = "info.paste.discarded";
 pub(crate) const INFO_PASTE_ESCAPE_AS_TEXT: &str = "info.paste.escape_as_text";
+pub(crate) const INFO_PASTE_FIRST_LINE_ONLY: &str = "info.paste.first_line_only";
 pub(crate) const INFO_PASTE_MULTI_TOO_LARGE: &str = "info.paste.multi_too_large";
 pub(crate) const INFO_PASTE_NOTATION_AS_TEXT: &str = "info.paste.notation_as_text";
 pub(crate) const INFO_PASTE_PUA_AS_TEXT: &str = "info.paste.pua_as_text";
@@ -462,7 +464,9 @@ const ALL: &[&str] = &[
     INFO_PANE_NO_ROOM,
     INFO_PANE_SINGLE_PANE,
     INFO_PASTE_AS_BYTES,
+    INFO_PASTE_DISCARDED,
     INFO_PASTE_ESCAPE_AS_TEXT,
+    INFO_PASTE_FIRST_LINE_ONLY,
     INFO_PASTE_MULTI_TOO_LARGE,
     INFO_PASTE_NOTATION_AS_TEXT,
     INFO_PASTE_PUA_AS_TEXT,

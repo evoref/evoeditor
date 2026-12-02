@@ -610,6 +610,7 @@ no_room = "There is no room to split the pane. Enlarge the terminal or close ano
 single_pane = "There is only one pane"
 
 [info.paste]
+discarded = "Cannot paste here; the pasted text was discarded"
 first_line_only = "Only the first line was pasted into the input field"
 as_bytes = "Pasted {count} invalid bytes as bytes"
 escape_as_text = "{count} invalid bytes were pasted as <0xNN> text, because this document cannot hold them as bytes"

@@ -8,7 +8,7 @@ use std::borrow::Cow::Borrowed as B;
 
 use crate::catalog::Entry;
 
-/// `locales/en.toml` の文言 (1151 件)。
+/// `locales/en.toml` の文言 (1152 件)。
 #[rustfmt::skip]
 pub(crate) static EN: &[Entry] = &[
     (B("cmd.app.quit.description"), B("Quit the editor.")),
@@ -328,6 +328,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("info.pane.no_room"), B("There is no room to split the pane. Enlarge the terminal or close another pane")),
     (B("info.pane.single_pane"), B("There is only one pane")),
     (B("info.paste.as_bytes"), B("Pasted {count} invalid bytes as bytes")),
+    (B("info.paste.discarded"), B("Cannot paste here; the pasted text was discarded")),
     (B("info.paste.escape_as_text"), B("{count} invalid bytes were pasted as <0xNN> text, because this document cannot hold them as bytes")),
     (B("info.paste.first_line_only"), B("Only the first line was pasted into the input field")),
     (B("info.paste.multi_too_large"), B("The total to paste is too large (up to 64 MiB across all cursors); nothing was pasted")),
@@ -1164,7 +1165,7 @@ pub(crate) static EN: &[Entry] = &[
     (B("ui.workspace_search.title"), B("Search Workspace {toggles}")),
 ];
 
-/// `locales/ja.toml` の文言 (1151 件)。
+/// `locales/ja.toml` の文言 (1152 件)。
 #[rustfmt::skip]
 pub(crate) static JA: &[Entry] = &[
     (B("cmd.app.quit.description"), B("エディタを終了します。")),
@@ -1484,6 +1485,7 @@ pub(crate) static JA: &[Entry] = &[
     (B("info.pane.no_room"), B("ペインを分ける広さがありません。端末を広げるか、ほかのペインを閉じてください")),
     (B("info.pane.single_pane"), B("ペインが 1 つだけです")),
     (B("info.paste.as_bytes"), B("不正なバイト {count} 個を、バイトのまま貼り付けました")),
+    (B("info.paste.discarded"), B("ここには貼り付けられないため、貼り付けの内容を捨てました")),
     (B("info.paste.escape_as_text"), B("不正なバイト {count} 個は、この文書ではバイトとして扱えないため <0xNN> の文字列として貼り付けました")),
     (B("info.paste.first_line_only"), B("入力欄には最初の行だけを貼り付けました")),
     (B("info.paste.multi_too_large"), B("貼り付ける量の合計が大きすぎるため (全カーソルで 64 MiB まで)、貼り付けませんでした")),
