@@ -64,6 +64,38 @@ impl Range {
             head: cs.map_pos(self.head, bias),
         }
     }
+
+    /// 並び `rs` の各 (Range, `start` を寄せる向き, `end` を寄せる向き) を、前向き・後ろ向きを保って写す (順は入力のまま。2 つの
+    /// 寄せる向きが同じなら `Range::map` と同じ結果)。演算を 1 回だけたどる ([`ChangeSet::map_all`])。Range ごとに `map` を
+    /// 呼ぶと、費用が Range の数 × 演算の数になる。
+    ///
+    /// spec: 03 §6.4
+    pub fn map_all(
+        rs: impl IntoIterator<Item = (Range, Bias, Bias)>,
+        cs: &ChangeSet,
+    ) -> Vec<Range> {
+        // 昇順で重ならない Range の `start`・`end` の並びは昇順 (後ろ向きの選択でも並べ替えが要らない)
+        let mut ps = Vec::new();
+        let mut forward = Vec::new();
+        for (r, start, end) in rs {
+            ps.extend([(r.start(), start), (r.end(), end)]);
+            forward.push(r.is_forward());
+        }
+        let mapped = cs.map_all(&ps);
+        mapped
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .zip(forward)
+            .map(|(&[s, e], forward)| {
+                if forward {
+                    Range::new(s, e)
+                } else {
+                    Range::new(e, s)
+                }
+            })
+            .collect()
+    }
 }
 
 /// `Selection::map` の方針 (03 §6.4)。
@@ -275,10 +307,12 @@ impl Selection {
     }
 
     /// `ChangeSet` による写像 (03 §6.4)。元の `ChangeSet` を順に使う (合成したものは使わない)。
-    /// 結果は N2〜N6 を満たす。
+    /// 結果は N2〜N6 を満たす。写像の費用は演算の数 + Range の数 ([`Range::map_all`])。
+    ///
+    /// spec: 03 §4.6, 03 §6.4
     pub fn map(&self, cs: &ChangeSet, policy: MapPolicy) -> Selection {
         let bias = policy.bias();
-        let ranges = self.ranges.iter().map(|r| r.map(cs, bias)).collect();
+        let ranges = Range::map_all(self.ranges.iter().map(|r| (*r, bias, bias)), cs);
         Selection {
             ranges,
             primary: self.primary,

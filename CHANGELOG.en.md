@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster editing with many cursors**: typing while the same document is also shown in another pane, indenting many selected lines, toggling line comments and similar edits no longer slow down as sharply as the number of cursors grows (the gain is largest near 10,000 cursors). The result of each edit is unchanged. (#653)
+
 ### Fixed
 
 - **Saving on file systems where new files could not be created (Linux build)**: new files can now be saved on file systems that have neither a no-overwrite move nor hard links (WSL DrvFs backed by a FAT / exFAT drive, FUSE file systems without hard links, and so on). **This has not yet been tried on real hardware with DrvFs backed by exFAT, nor on macOS.** An empty file is created first and then replaced, so a forced termination or power loss in the middle can leave an empty file; the next time you open it, evoeditor shows where the temporary file with the content is. It also tells you when the replacement failed (for example because another program is using the file) and an empty file was left. (#635)
