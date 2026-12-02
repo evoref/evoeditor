@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-03
+
+A patch release that fixes bugs in v0.5.1. There are no new features. When you update from v0.5.1, your settings files keep working.
+
 ### Changed
 
 - **Faster editing with many cursors**: typing while the same document is also shown in another pane, indenting many selected lines, toggling line comments and similar edits no longer slow down as sharply as the number of cursors grows (the gain is largest near 10,000 cursors). The result of each edit is unchanged. (#653)
