@@ -166,6 +166,7 @@ impl EditorState {
     /// 表現不能の文字を置換する `ChangeSet` を作るジョブを投入する (03 §8.6 の選択肢 2)。
     pub(crate) fn spawn_replace(&mut self, ask: UnmappableAsk, retried: bool) -> CommandResult {
         let Some(doc) = self.docs.documents.get(&ask.doc) else {
+            self.abandon(ask.cont.as_ref());
             return CommandResult::Done;
         };
         let revision = doc.revision();
@@ -209,10 +210,12 @@ impl EditorState {
                 ..
             } => {
                 let Some(doc) = self.docs.documents.get(&ask.doc) else {
+                    self.abandon(ask.cont.as_ref());
                     return;
                 };
                 if doc.revision() != revision {
                     if retried {
+                        self.abandon(ask.cont.as_ref());
                         self.show_message(
                             MessageLevel::Error,
                             keys::MSG_SAVE_FAILED,
@@ -274,6 +277,7 @@ impl EditorState {
                 });
             }
             JobResult::Failed { err, .. } => {
+                self.abandon(ask.cont.as_ref());
                 let (level, key) = match err {
                     JobError::Cancelled => (MessageLevel::Info, keys::INFO_SAVE_ABORTED),
                     _ => (MessageLevel::Error, keys::MSG_SAVE_FAILED),
@@ -287,7 +291,7 @@ impl EditorState {
                     kept.as_deref(),
                 );
             }
-            _ => {}
+            _ => self.abandon(ask.cont.as_ref()),
         }
     }
 
@@ -317,6 +321,7 @@ impl EditorState {
     ) -> CommandResult {
         use crate::document::{Origin, Transaction, UndoGroupHint};
         let Some(doc) = self.docs.documents.get(&ask.doc) else {
+            self.abandon(ask.cont.as_ref());
             return CommandResult::Done;
         };
         if doc.revision() != revision {
@@ -342,6 +347,7 @@ impl EditorState {
             tx = tx.with_view(v);
         }
         if self.apply_transaction(ask.doc, tx).is_err() {
+            self.abandon(ask.cont.as_ref());
             self.show_message(
                 MessageLevel::Error,
                 keys::MSG_SAVE_FAILED,

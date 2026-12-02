@@ -37,6 +37,8 @@ impl EditorState {
         if self.io.save_all.is_some() {
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
+        // 全部の保存の要求なので、終了の連鎖の「破棄」の印は (保存できずに飛ばす文書のものも) 全部外す (03 §9.8)
+        self.forget_discard_marks();
         let mut batch = SaveAll::default();
         let ids: Vec<DocumentId> = self.docs.documents.keys().copied().collect();
         for id in ids {
@@ -46,7 +48,12 @@ impl EditorState {
             if !doc.is_dirty() || self.save_in_progress(id) {
                 continue;
             }
-            let Some(path) = doc.path.clone().filter(|_| doc.is_editable()) else {
+            // 置換の一覧の作成・退避先への書込を待つ文書は、2 つ目の保存を始めずに飛ばす (03 §9.7 の遷移表)
+            let Some(path) = doc
+                .path
+                .clone()
+                .filter(|_| doc.is_editable() && !self.save_chain_busy(id))
+            else {
                 batch.skipped += 1;
                 continue;
             };

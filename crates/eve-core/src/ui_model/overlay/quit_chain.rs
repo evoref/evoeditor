@@ -2,14 +2,15 @@
 //!
 //! 確認ダイアログの選択肢と、選んだ後に続ける操作 (`Continuation`)、終了するときに未保存の文書を順に確認する連鎖。
 
-use eve_view::{DocumentId, Effect, QuitRescue, Revision};
+use eve_view::{DocumentId, Effect, JobId, MessageLevel, QuitRescue, Revision};
 
 use crate::command::{CommandResult, RejectReason};
 use crate::ui_model::keys;
 
 use crate::editor::state::EditorState;
+use crate::io::pending::Pending;
 
-use super::Overlay;
+use super::{Overlay, PromptKind, PromptState};
 
 /// `app.quit_with_error` の終了コード (07 §18.4)。
 const EXIT_QUIT_WITH_ERROR: u8 = 4;
@@ -112,6 +113,171 @@ pub(crate) enum ConfirmAction {
     },
     /// 名前を付けて保存の保存先が既にある (上書き / 別の名前を入力 (既定)、03 §9.7 (a) の 6)。キャンセルも名前の入力に戻る。
     SaveAsOverwrite(Box<crate::io::save_as::SaveAsAsk>),
+}
+
+impl ConfirmAction {
+    /// 保存の連鎖の確認 (03 §9.7 の `AskUnsaved`・`ConfirmOverwrite`・`PreConfirm`・`ConfirmReplacement`・`AfterFailure`) か。
+    /// 表示中は終了の要求を無視する (`ignore_quit_while_asking`)。
+    fn is_save_chain(&self) -> bool {
+        match self {
+            ConfirmAction::Unsaved(_)
+            | ConfirmAction::StdinLoading { .. }
+            | ConfirmAction::Fallback(_)
+            | ConfirmAction::Lossy(_)
+            | ConfirmAction::ClearReadOnly(_)
+            | ConfirmAction::DanglingLink(_)
+            | ConfirmAction::SaveFailed(_)
+            | ConfirmAction::Unmappable(_)
+            | ConfirmAction::EscapeMerge(_)
+            | ConfirmAction::UnmappableReplace { .. }
+            | ConfirmAction::SaveAsOverwrite(_) => true,
+            ConfirmAction::Notice
+            | ConfirmAction::ExternalModified { .. }
+            | ConfirmAction::ExternalDeleted(_)
+            | ConfirmAction::Open(_)
+            | ConfirmAction::Reload(_)
+            | ConfirmAction::SwapRecovery { .. }
+            | ConfirmAction::QuitSaving
+            | ConfirmAction::Leftover(_)
+            | ConfirmAction::ReleaseInvalidBytes(_)
+            | ConfirmAction::StdinStop(_) => false,
+        }
+    }
+
+    /// 保存の連鎖の確認が持つ、保存が成功したときの後続の欄 (持たない確認は `None`。未保存の確認と読込中の標準入力の確認は
+    /// 後続そのものを尋ねるので、欄ではない)。
+    fn save_cont_mut(&mut self) -> Option<&mut Option<Continuation>> {
+        match self {
+            ConfirmAction::Fallback(ask) => Some(&mut ask.cont),
+            ConfirmAction::Lossy(ask) | ConfirmAction::ClearReadOnly(ask) => Some(&mut ask.cont),
+            ConfirmAction::DanglingLink(ask) | ConfirmAction::SaveFailed(ask) => {
+                Some(&mut ask.cont)
+            }
+            ConfirmAction::Unmappable(ask) | ConfirmAction::UnmappableReplace { ask, .. } => {
+                Some(&mut ask.cont)
+            }
+            ConfirmAction::EscapeMerge(ask) => Some(&mut ask.cont),
+            ConfirmAction::SaveAsOverwrite(ask) => Some(&mut ask.cont),
+            ConfirmAction::Unsaved(_)
+            | ConfirmAction::StdinLoading { .. }
+            | ConfirmAction::Notice
+            | ConfirmAction::ExternalModified { .. }
+            | ConfirmAction::ExternalDeleted(_)
+            | ConfirmAction::Open(_)
+            | ConfirmAction::Reload(_)
+            | ConfirmAction::SwapRecovery { .. }
+            | ConfirmAction::QuitSaving
+            | ConfirmAction::Leftover(_)
+            | ConfirmAction::ReleaseInvalidBytes(_)
+            | ConfirmAction::StdinStop(_) => None,
+        }
+    }
+
+    /// この確認が運ぶ後続 (答えの後に行う、または保存が成功したら行う操作)。
+    fn cont(&self) -> Option<&Continuation> {
+        match self {
+            ConfirmAction::Unsaved(cont) | ConfirmAction::StdinLoading { cont, .. } => Some(cont),
+            ConfirmAction::Fallback(ask) => ask.cont.as_ref(),
+            ConfirmAction::Lossy(ask) | ConfirmAction::ClearReadOnly(ask) => ask.cont.as_ref(),
+            ConfirmAction::DanglingLink(ask) | ConfirmAction::SaveFailed(ask) => ask.cont.as_ref(),
+            ConfirmAction::Unmappable(ask) | ConfirmAction::UnmappableReplace { ask, .. } => {
+                ask.cont.as_ref()
+            }
+            ConfirmAction::EscapeMerge(ask) => ask.cont.as_ref(),
+            ConfirmAction::SaveAsOverwrite(ask) => ask.cont.as_ref(),
+            ConfirmAction::Notice
+            | ConfirmAction::ExternalModified { .. }
+            | ConfirmAction::ExternalDeleted(_)
+            | ConfirmAction::Open(_)
+            | ConfirmAction::Reload(_)
+            | ConfirmAction::SwapRecovery { .. }
+            | ConfirmAction::QuitSaving
+            | ConfirmAction::Leftover(_)
+            | ConfirmAction::ReleaseInvalidBytes(_)
+            | ConfirmAction::StdinStop(_) => None,
+        }
+    }
+
+    /// 保存した結果で出す確認の文書。終了を引き継いだのがその保存の文書の確認かを見るのに使う。未保存の確認など、保存の
+    /// 結果で出さないものは `None`。
+    fn failed_save_doc(&self) -> Option<DocumentId> {
+        match self {
+            ConfirmAction::Fallback(ask) => Some(ask.doc),
+            ConfirmAction::Lossy(ask) | ConfirmAction::ClearReadOnly(ask) => Some(ask.doc),
+            ConfirmAction::DanglingLink(ask) | ConfirmAction::SaveFailed(ask) => Some(ask.doc),
+            ConfirmAction::Unmappable(ask) | ConfirmAction::UnmappableReplace { ask, .. } => {
+                Some(ask.doc)
+            }
+            ConfirmAction::EscapeMerge(ask) => Some(ask.doc),
+            ConfirmAction::SaveAsOverwrite(ask) => Some(ask.doc),
+            ConfirmAction::Unsaved(_)
+            | ConfirmAction::StdinLoading { .. }
+            | ConfirmAction::Notice
+            | ConfirmAction::ExternalModified { .. }
+            | ConfirmAction::ExternalDeleted(_)
+            | ConfirmAction::Open(_)
+            | ConfirmAction::Reload(_)
+            | ConfirmAction::SwapRecovery { .. }
+            | ConfirmAction::QuitSaving
+            | ConfirmAction::Leftover(_)
+            | ConfirmAction::ReleaseInvalidBytes(_)
+            | ConfirmAction::StdinStop(_) => None,
+        }
+    }
+}
+
+impl Overlay {
+    /// 保存の連鎖の確認・入力 (03 §9.7 の遷移表の、オーバーレイを出す状態) か。
+    pub(super) fn is_save_chain(&self) -> bool {
+        match self {
+            Overlay::Confirm(c) => c.action.is_save_chain(),
+            Overlay::Prompt(p) => matches!(
+                p.kind,
+                PromptKind::SaveAs { .. } | PromptKind::SaveAsFormat { .. }
+            ),
+            _ => false,
+        }
+    }
+
+    /// この確認・入力が運ぶ後続。
+    pub(super) fn cont(&self) -> Option<&Continuation> {
+        match self {
+            Overlay::Confirm(c) => c.action.cont(),
+            Overlay::Prompt(PromptState {
+                kind: PromptKind::SaveAs { then, .. },
+                ..
+            }) => then.as_ref(),
+            _ => None,
+        }
+    }
+
+    /// 答えを待つ読込中の文書がある確認・入力 (開くときの確認と、その「文字コードを指定して開く」の入力) の材料。答えずに
+    /// 消えると、文書が読込中のまま残る (03 §9.7 の「置き換えると宙に浮く確認・入力」)。
+    pub(super) fn open_ask(&self) -> Option<&crate::io::open::OpenAsk> {
+        match self {
+            Overlay::Confirm(c) => match &c.action {
+                ConfirmAction::Open(ask) => Some(ask),
+                _ => None,
+            },
+            Overlay::Prompt(PromptState {
+                kind: PromptKind::Encoding { ask },
+                ..
+            }) => Some(ask),
+            _ => None,
+        }
+    }
+
+    /// 終了を運ぶ確認・入力か。
+    pub(super) fn carries_quit(&self) -> bool {
+        self.cont() == Some(&Continuation::Quit)
+    }
+}
+
+/// 後続が終了なら外す。
+fn drop_quit(cont: &mut Option<Continuation>) {
+    if *cont == Some(Continuation::Quit) {
+        *cont = None;
+    }
 }
 
 /// 確認ダイアログ。選択肢は `choices` (+ 最後にキャンセル)。
@@ -226,6 +392,15 @@ impl EditorState {
         self.mark_dirty_render();
         // キャンセル (最後の選択肢): データを変えない
         if choice >= c.cancel_index() {
+            // 上書きの確認の `Esc` は確認だけを閉じて名前の入力に戻る (04 §7.5。後続も保つ)
+            if let ConfirmAction::SaveAsOverwrite(ask) = c.action {
+                return self.choose_save_as_overwrite(*ask, None);
+            }
+            // 進めるのを保留した終了もやめる (`Enter` でキャンセルを選んでも `Esc` と同じ)
+            self.stop_held_quit();
+            // ほかの確認のキャンセルは後続を捨てる。後続が終了なら、終了そのものが止まる (終了の連鎖の破棄の印もすべて
+            // 無効になる。文書は元のまま。03 §9.7 の「終了が止まるとき」、§9.8 の「キャンセル」)
+            self.abandon(c.action.cont());
             match &c.action {
                 // 保存の連鎖の確認のキャンセルは中止 (03 §9.7 の「中止」): 保存の失敗 (`AfterFailure`)・保存の前の確認
                 // (`PreConfirm`)・外部変更・原子的置換不可・ハードリンク・バックアップなし・ダングリングのリンク・読み取り専用を
@@ -240,22 +415,12 @@ impl EditorState {
                     self.notify_save_aborted(*doc, Some(path));
                 }
                 ConfirmAction::Open(ask) => self.open_aborted(ask),
-                // 未保存の確認 (`AskUnsaved`) のキャンセルは `info.save.aborted` を出さない (取り消したのは終了・閉じる・
-                // 開き直しで、保存は始めていない。03 §9.7 の「中止」の行の例外)。終了の連鎖のキャンセルは連鎖全体を中止し、
-                // 破棄の印をすべて無効にする (文書は元のまま)
-                ConfirmAction::Unsaved(Continuation::Quit)
-                | ConfirmAction::StdinLoading {
-                    cont: Continuation::Quit,
-                    ..
-                } => self.ui.quit_chain = None,
                 ConfirmAction::Unmappable(ask) | ConfirmAction::UnmappableReplace { ask, .. } => {
                     self.unmappable_cancelled(ask)
                 }
                 ConfirmAction::EscapeMerge(ask) => self.escape_merge_cancelled(ask),
-                // 上書きの確認の `Esc` は確認だけを閉じて名前の入力に戻る (04 §7.5)
-                ConfirmAction::SaveAsOverwrite(ask) => {
-                    return self.choose_save_as_overwrite((**ask).clone(), None);
-                }
+                // 未保存の確認 (`AskUnsaved`) のキャンセルは `info.save.aborted` を出さない (取り消したのは終了・閉じる・
+                // 開き直しで、保存は始めていない。03 §9.7 の「中止」の行の例外)
                 _ => {}
             }
             return CommandResult::Done;
@@ -334,26 +499,29 @@ impl EditorState {
     }
 
     /// 終了コード `code` で終了する要求。「保存を中止して終了」の最中は、その終了コードを変えない。
+    ///
+    /// spec: 03 §9.7, 03 §9.8
     fn request_quit_with(&mut self, code: u8) -> CommandResult {
-        // 名前を付けて保存の照合の間は無視する (03 §9.7 の全状態の遷移表の `CheckTarget` の行。終了の連鎖を始めない)。
-        // 無視した要求では終了コードを変えない (前の `app.quit_with_error` の終了コードを保つ)
-        if self.ignore_while_save_as_check() {
+        if self.ui.quit_abort.is_some() {
+            // 中止して終了の最中: 終了は取り消せない
             return CommandResult::Done;
         }
-        // 表現不能の置換の一覧を作る間・退避先に書く間も無視する (03 §9.7 の全状態の遷移表の `BuildingReplacement`・
-        // `WritingRecovery` の行。Issue #665)
-        if self.ui.quit_abort.is_none() && self.ignore_quit_while_chain_waits() {
+        // 保存の連鎖の確認・入力の表示中と、名前を付けて保存の照合・置換の一覧の作成の間は無視する (03 §9.7 の全状態の
+        // 遷移表)。無視した要求では終了コードも終了の連鎖も変えない (前の `app.quit_with_error` の終了コードを保つ)
+        if self.ignore_quit_while_asking() || self.ignore_quit_while_chain_waits() {
             return CommandResult::Done;
         }
-        if self.ui.quit_abort.is_none() {
-            self.ui.quit_code = code;
-        }
-        // 前の終了の連鎖が中止 (確認のキャンセルのほか、連鎖の中の保存の中止) で残っていれば捨てる。破棄の印を次の終了に
-        // 持ち越さない (03 §9.8 の「キャンセル」と、その下の「連鎖の中止の後の印」。Issue #665)
-        if self.ui.quit_abort.is_none() && !self.quit_in_progress() {
+        self.ui.quit_code = code;
+        // 終了が止まる各点で連鎖を捨てている (`stop_quit`) ので、終了を運ぶもの無しに連鎖だけが残ることは無い。実装の誤りで
+        // 残っていたときの受け止め: 破棄の印を次の終了に持ち越さない (03 §9.8 の「連鎖の中止の後の印」)
+        if !self.quit_carried() {
+            debug_assert!(
+                self.ui.quit_chain.is_none(),
+                "終了を運ぶものが無いのに終了の連鎖が残っている"
+            );
             self.ui.quit_chain = None;
         }
-        // 保存ジョブの実行中は、その完了を待つ (03 §9.7 (f))
+        // 保存ジョブ・退避先への書込の実行中は、その完了を待つ (03 §9.7 (f))
         if let Some(r) = self.quit_while_saving(true) {
             return r;
         }
@@ -364,6 +532,8 @@ impl EditorState {
     /// 保存は終了の連鎖の「保存」と同じ経路で、無題・読み取り専用の文書は名前を尋ね、保存が失敗・キャンセルされたら
     /// 終了しない。保存の後は `app.quit` と同じで、ほかに dirty な文書があれば終了の連鎖で確認する。
     /// 表示中の文書が dirty でなければ、保存せずに `app.quit` と同じ終了へ進む。終了コードは 0。
+    ///
+    /// spec: 03 §9.7, 07 §18.6
     pub fn request_save_and_quit(&mut self) -> CommandResult {
         if self.ui.quit_abort.is_some() {
             return CommandResult::Done;
@@ -374,6 +544,14 @@ impl EditorState {
         else {
             return self.request_quit();
         };
+        // `app.quit` と同じ無視に加えて、表示中の文書を退避先に書いている間も無視する (2 つ目の保存を始めない。03 §9.7 の
+        // 「待つ状態の文書の、後続のある保存」)。終了コードと進んでいる終了を変える前に判定する
+        if self.ignore_quit_while_asking()
+            || self.ignore_quit_while_chain_waits()
+            || self.ignore_while_writing_recovery(doc)
+        {
+            return CommandResult::Done;
+        }
         self.ui.quit_code = 0;
         // 連鎖の途中の (前の終了の) 状態は持ち越さない。保存の成功後に、連鎖を作り直して残りを確かめる
         self.ui.quit_chain = None;
@@ -384,23 +562,177 @@ impl EditorState {
         )
     }
 
-    /// 終了が進んでいるか: 後続が終了の保存・照合 (と標準入力の読込) がある、または保存中の終了を待っている。進んでいなければ、
-    /// 残っている終了の連鎖は中止の名残である (03 §9.8)。開いているオーバーレイは見ない: `app.quit` はどのオーバーレイも
-    /// 素通りする (パレット・ファインダなど終了と関係の無いものも) ので、見ると名残の連鎖を使い続けてしまう。連鎖の確認・
-    /// 入力が開いている間の `app.quit` は、保存中でなければ `begin_quit` で連鎖を作り直すので、捨てても振る舞いは変わらない
-    /// (保存中なら、保存の後に全部を尋ね直す。安全側)。
-    fn quit_in_progress(&self) -> bool {
-        self.ui.quit_wait.is_some()
-            || self
-                .ui
-                .continuations
-                .values()
-                .any(|c| *c == Continuation::Quit)
+    /// 終了の前に答える確認・入力 (`asking_before_quit`) を表示していれば、終了の要求を無視して、先に答えるよう
+    /// `info.quit.answer_first` で示し、`true` を返す (03 §9.7 の全状態の遷移表の `app.quit` の列。確認・入力はそのまま
+    /// 残す)。パレットなどほかのオーバーレイでは `false`。
+    ///
+    /// spec: 03 §9.7
+    fn ignore_quit_while_asking(&mut self) -> bool {
+        if !self.asking_before_quit() {
+            return false;
+        }
+        self.show_message(MessageLevel::Info, keys::INFO_QUIT_ANSWER_FIRST, &[]);
+        true
+    }
+
+    /// 終了の前に答える確認・入力 (保存の連鎖のものと、開くときの確認・その文字コードの入力) を表示しているか (外からは
+    /// 試験用)。
+    ///
+    /// spec: 03 §9.7
+    #[doc(hidden)]
+    pub fn asking_before_quit(&self) -> bool {
+        self.ui
+            .overlay
+            .as_ref()
+            .is_some_and(|o| o.is_save_chain() || o.open_ask().is_some())
+    }
+
+    /// 保存の結果で出した、終了を運ぶ確認の文書 (03 §9.7 の「終了が止まるとき」)。
+    pub(crate) fn quit_asking_doc(&self) -> Option<DocumentId> {
+        match &self.ui.overlay {
+            Some(Overlay::Confirm(c)) if c.action.cont() == Some(&Continuation::Quit) => {
+                c.action.failed_save_doc()
+            }
+            _ => None,
+        }
+    }
+
+    /// ジョブ `job` に後続 `cont` を付ける。後続が終了のものは、閉じる・開き直しで置き換えずに終了を保つ (終了は文書を
+    /// 閉じることも含む。03 §9.7 の「後続が終了の保存に、ほかの後続を付けるとき」、Issue #665)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn attach_continuation(&mut self, job: JobId, cont: Continuation) {
+        if self.ui.continuations.get(&job) != Some(&Continuation::Quit) {
+            self.ui.continuations.insert(job, cont);
+        }
+    }
+
+    /// 文書 `doc` の保存を求められた: 終了の連鎖の「破棄」の答えを取り消す (保存が失敗・中止で終わっても、尋ね直さずに
+    /// 終了しない)。
+    ///
+    /// spec: 03 §9.8
+    pub(crate) fn forget_discard_mark(&mut self, doc: DocumentId) {
+        if let Some(chain) = self.ui.quit_chain.as_mut() {
+            chain.discarded.retain(|(d, _)| *d != doc);
+        }
+    }
+
+    /// 全部の文書の「破棄」の答えを取り消す (全保存)。
+    ///
+    /// spec: 03 §9.8
+    pub(crate) fn forget_discard_marks(&mut self) {
+        if let Some(chain) = self.ui.quit_chain.as_mut() {
+            chain.discarded.clear();
+        }
+    }
+
+    /// 進めるのを保留した終了 (`quit_resume`) をやめて知らせる。保留していなければ何もしない。
+    ///
+    /// spec: 03 §9.7
+    pub(super) fn stop_held_quit(&mut self) {
+        if self.ui.quit_resume {
+            self.stop_quit();
+            self.show_message(MessageLevel::Info, keys::INFO_QUIT_STOPPED, &[]);
+        }
+    }
+
+    /// 終了を運ぶ確認・入力を表示しているか (外からは試験用)。
+    #[doc(hidden)]
+    pub fn overlay_carries_quit(&self) -> bool {
+        self.ui.overlay.as_ref().is_some_and(Overlay::carries_quit)
+    }
+
+    /// 終了を運ぶものがあるか: 後続が終了の保存・退避の書込・照合・置換・標準入力の読込・確認・入力、保存中の終了の待ち、
+    /// 進めるのを保留した終了、「保存を中止して終了」。無ければ、終了の連鎖 (`quit_chain`) も無い (不変条件、03 §9.7 の
+    /// 「終了が止まるとき」)。外からは試験用。
+    ///
+    /// spec: 03 §9.7
+    #[doc(hidden)]
+    pub fn quit_carried(&self) -> bool {
+        let quit = |c: Option<&Continuation>| c == Some(&Continuation::Quit);
+        self.ui.quit_abort.is_some()
+            || self.ui.quit_wait.is_some()
+            || self.ui.quit_resume
+            || self.overlay_carries_quit()
+            || self.ui.continuations.values().any(|c| quit(Some(c)))
+            || self.io.stdin_conts.iter().any(|(_, c)| quit(Some(c)))
             || self
                 .io
-                .stdin_conts
+                .held_save_as
                 .iter()
-                .any(|(_, c)| *c == Continuation::Quit)
+                .any(|(a, _)| quit(a.cont.as_ref()))
+            || self.io.pending.values().any(|p| match p {
+                Pending::SaveAsTarget(a) => quit(a.cont.as_ref()),
+                Pending::ReplaceUnmappable { ask, .. } => quit(ask.cont.as_ref()),
+                _ => false,
+            })
+    }
+
+    /// 終了の連鎖の状態と、終了を運ぶものが食い違っていないか (試験用。03 §9.7 の「終了が止まるとき」の不変条件)。
+    #[doc(hidden)]
+    pub fn quit_state_consistent(&self) -> bool {
+        self.ui.quit_chain.is_none() || self.quit_carried()
+    }
+
+    /// 後続 `cont` を行わずに捨てる。終了なら、終了そのものを止める (`stop_quit`)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn abandon(&mut self, cont: Option<&Continuation>) {
+        if cont == Some(&Continuation::Quit) {
+            self.stop_quit();
+        }
+    }
+
+    /// 終了が止まった: 終了の状態を全部捨てる (03 §9.7 の「終了が止まるとき」)。ほかの文書の保存・照合・置換・読込・確認に
+    /// 付いた終了の後続を外し (ジョブは取り消さず、単独の保存として続ける)、終了の連鎖 (破棄の印を含む) と保存中の終了の
+    /// 待ちを捨てる。`ui.confirm.quit_saving` が出ていれば閉じる。「保存を中止して終了」を選んだ後は止めない。
+    ///
+    /// spec: 03 §9.7, 03 §9.8
+    pub(crate) fn stop_quit(&mut self) {
+        if self.ui.quit_abort.is_some() {
+            return;
+        }
+        self.ui.quit_chain = None;
+        self.ui.quit_wait = None;
+        self.ui.quit_resume = false;
+        self.ui
+            .continuations
+            .retain(|_, c| *c != Continuation::Quit);
+        self.io
+            .stdin_conts
+            .retain(|(_, c)| *c != Continuation::Quit);
+        for (ask, _) in &mut self.io.held_save_as {
+            drop_quit(&mut ask.cont);
+        }
+        for p in self.io.pending.values_mut() {
+            match p {
+                Pending::SaveAsTarget(ask) => drop_quit(&mut ask.cont),
+                Pending::ReplaceUnmappable { ask, .. } => drop_quit(&mut ask.cont),
+                _ => {}
+            }
+        }
+        let close = match &mut self.ui.overlay {
+            Some(Overlay::Confirm(c)) => {
+                if let Some(cont) = c.action.save_cont_mut() {
+                    drop_quit(cont);
+                }
+                // 終了そのものを尋ねる確認は、答える意味が無くなった
+                matches!(c.action, ConfirmAction::QuitSaving)
+                    || c.action.cont() == Some(&Continuation::Quit)
+            }
+            Some(Overlay::Prompt(PromptState {
+                kind: PromptKind::SaveAs { then, .. },
+                ..
+            })) => {
+                drop_quit(then);
+                false
+            }
+            _ => false,
+        };
+        if close {
+            self.take_overlay();
+        }
+        self.mark_dirty_render();
     }
 
     /// 保存中の待ちを済ませた後の終了の入口: dirty な全文書の確認 (終了の連鎖) へ進む。
@@ -438,13 +770,43 @@ impl EditorState {
         ids
     }
 
-    /// 終了の連鎖を次へ進める: 次の dirty な文書をアクティブにして確認を出す。全部済んで、
-    /// 確認の間に変わった文書も無ければ終了する。
+    /// 終了を進めるのを待つ理由があるか: 終了の前に答えるほかの確認・入力を表示している、名前を付けて保存の照合・置換の一覧を
+    /// 待っている (03 §9.7 の「終了を進める前に待つもの」)。
+    fn quit_advance_blocked(&self) -> bool {
+        self.asking_before_quit()
+            || self.save_as_checking(None).is_some()
+            || self
+                .io
+                .pending
+                .values()
+                .any(|p| matches!(p, Pending::ReplaceUnmappable { .. }))
+    }
+
+    /// 進めるのを保留した終了を、待つ理由が片付いていれば進める (Editor が状態を変える呼出しの最後に呼ぶ)。オーバーレイが
+    /// 出ている間は待つ。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn resume_quit(&mut self) {
+        if self.ui.quit_resume && self.ui.overlay.is_none() && !self.quit_advance_blocked() {
+            self.advance_quit_chain();
+        }
+    }
+
+    /// 終了の連鎖を次へ進める: 次の dirty な文書をアクティブにして確認を出す。全部済んで、確認の間に変わった文書も無ければ
+    /// 終了する。終了が進む経路はすべてここを通る。保存ジョブ・退避の書込が残っていれば、終了の後続を付けて待つ。ほかの保存の
+    /// 連鎖の確認・入力などがあれば保留する (03 §9.7 の「終了を進める前に待つもの」)。
+    ///
+    /// spec: 03 §9.7, 03 §9.8
     pub(crate) fn advance_quit_chain(&mut self) -> CommandResult {
+        self.ui.quit_resume = false;
+        if let Some(r) = self.quit_while_saving(false) {
+            return r;
+        }
+        if self.quit_advance_blocked() {
+            self.ui.quit_resume = true;
+            return CommandResult::Done;
+        }
         let Some(mut chain) = self.ui.quit_chain.take() else {
-            if let Some(r) = self.quit_while_saving(false) {
-                return r;
-            }
             return self.begin_quit();
         };
         // 保存して clean になった・閉じた文書は済んだものとして外す

@@ -469,6 +469,33 @@ impl RescueWriter for StateRescue {
             &sync_file,
         )
     }
+
+    /// 代替の退避先だけに書く (`state_dir` が無いときと同じ経路で、ログにも触れない)。全文書を OS に渡せなければ、失わない側に
+    /// 倒して通常の書き方でも書き (応答しない状態ディレクトリなら止まり得る)、渡せた文書の多いほうの結果を返す。
+    ///
+    /// spec: 02 §11.2.1, 05 §7.5
+    fn write_avoiding_state_dir(
+        &self,
+        docs: &[Arc<DocSnapshot>],
+        reason: RescueReason,
+        received: Instant,
+        budget: Duration,
+    ) -> RescueOutcome {
+        let without_state = StateRescue {
+            state_dir: None,
+            ..self.clone()
+        };
+        let fallback = without_state.write(docs, reason, received, budget);
+        if fallback.error.is_none() && fallback.stored == fallback.total {
+            return fallback;
+        }
+        let normal = self.write(docs, reason, received, budget);
+        if normal.stored >= fallback.stored {
+            normal
+        } else {
+            fallback
+        }
+    }
 }
 
 /// 退避の各段の経過時間 (Issue #342、docs/review/v0.3-findings.md の SAF-35)。時刻は受信 (`received`) から数える。
@@ -1129,7 +1156,8 @@ mod tests {
         let left: Vec<_> = fs::read_dir(st.join("recovery")).unwrap().collect();
         assert!(left.is_empty());
         let _ = fs::remove_dir_all(&st);
-        let _ = fs::remove_dir_all(d.parent().unwrap());
+        // 作った退避ディレクトリだけを消す (代替の退避先の根には、並行に走る試験や本物の退避があり得る)
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1263,6 +1291,32 @@ mod body_writer_tests {
 
     fn manifest(dir: &Path) -> String {
         fs::read_to_string(dir.join("manifest.toml")).unwrap()
+    }
+
+    // spec: 02 §11.2.1 の「応答しない退避先」、05 §7.5
+    // verifies: AC-NFR-302-1
+    #[test]
+    fn 応答しないかもしれない状態ディレクトリには触れずに_代替の退避先に書く() {
+        let st = std::env::temp_dir().join(format!("eve-rescue-avoid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&st);
+        let docs = [doc(1, "大事な内容\n", Some("/w/a.txt"), |_| {})];
+        let writer = StateRescue::new(Some(st.clone())).with_slow_stage(Duration::ZERO);
+        let out = writer.write_avoiding_state_dir(
+            &docs,
+            RescueReason::QuitAbortedSave,
+            Instant::now(),
+            Duration::from_secs(60),
+        );
+        assert!(out.fallback && out.complete, "{out:?}");
+        assert!(!st.exists(), "状態ディレクトリに (ログも) 何も作らない");
+        let dir = out.dir.expect("退避先");
+        let body = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().ends_with(".txt"))
+            .expect("本文");
+        assert_eq!(fs::read_to_string(body.path()).unwrap(), "大事な内容\n");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     // 03 §9.8 の不変条件 5: 1 文書の書込の失敗 (権限・ロック) は、その文書だけ `written = false` にして次の文書へ進む。

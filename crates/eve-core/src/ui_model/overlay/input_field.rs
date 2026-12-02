@@ -112,6 +112,13 @@ impl EditorState {
         if id.starts_with("ui.") || id == ids::APP_QUIT {
             return None;
         }
+        // 終了の前に答える確認・入力の間は、ほかの終了の要求も通す (無視して、先に答えるよう示す。03 §9.7 の「確認・入力の間の
+        // 終了の要求」)
+        if matches!(id, ids::APP_QUIT_WITH_ERROR | ids::APP_SAVE_AND_QUIT)
+            && self.asking_before_quit()
+        {
+            return None;
+        }
         // 横断検索のトグルは、オーバーレイの検索語に効く (03 §12.7.5)
         if matches!(
             id,

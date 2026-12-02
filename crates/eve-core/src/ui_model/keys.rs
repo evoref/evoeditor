@@ -53,6 +53,9 @@ pub(crate) const INFO_PASTE_NOTATION_AS_TEXT: &str = "info.paste.notation_as_tex
 pub(crate) const INFO_PASTE_PUA_AS_TEXT: &str = "info.paste.pua_as_text";
 pub(crate) const INFO_PASTE_SEARCH_NOTATION: &str = "info.paste.search_notation";
 pub(crate) const INFO_PROMPT_TARGET_CLOSED: &str = "info.prompt.target_closed";
+pub(crate) const INFO_QUIT_ANSWER_FIRST: &str = "info.quit.answer_first";
+pub(crate) const INFO_QUIT_STOPPED: &str = "info.quit.stopped";
+pub(crate) const INFO_QUIT_WAITING_RECOVERY: &str = "info.quit.waiting_recovery";
 pub(crate) const INFO_READ_ONLY_RELEASED: &str = "info.read_only.released";
 pub(crate) const INFO_READ_ONLY_RELEASED_INVALID_BYTES: &str =
     "info.read_only.released_invalid_bytes";

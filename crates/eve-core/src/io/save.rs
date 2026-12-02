@@ -134,9 +134,11 @@ impl EditorState {
         cont: Continuation,
         command: &'static str,
     ) -> CommandResult {
-        if self.document(doc_id).is_none() {
+        let Some(shown) = self.save_abort_path(doc_id) else {
+            self.abandon(Some(&cont));
             return CommandResult::Rejected(RejectReason::NoTarget);
-        }
+        };
+        self.forget_discard_mark(doc_id);
         // 保存中なら、その保存の完了後に続ける (二重に保存しない)
         let in_flight = self.io.pending.iter().find_map(|(job, p)| match p {
             Pending::Save { doc, .. } if *doc == doc_id => Some(*job),
@@ -146,20 +148,24 @@ impl EditorState {
             // 後続を付け直したので、`Esc` で後続を取り消した印 (`cancel_origin = User`) は外す (03 §9.7 の
             // `cancel_origin = User` の行の `app.quit` と同じ。取消しが間に合っていれば中止になり、後続は行わない)
             self.ui.save_cancelled_by_user.remove(&job);
-            // 後続が終了の保存は、閉じる・開き直しで置き換えずに終了を保つ (終了は文書を閉じることも含む。(f) 1 で
-            // 置き換え・開き直しを終了で置き換えるのと同じ優先。03 §9.7 の「後続が終了の保存に、ほかの後続を付けるとき」、
-            // Issue #665)
-            if self.ui.continuations.get(&job) != Some(&Continuation::Quit) {
-                self.ui.continuations.insert(job, cont);
-            }
+            self.attach_continuation(job, cont);
             // 後続を付けた保存は単独の保存でなくなるので、積んだ保存要求も捨てる (03 §9.3 手順 4)
             self.io.save_queue.remove(&doc_id);
             return CommandResult::Pending(job);
+        }
+        // 未編集の照合を待っていれば捨てて保存を始める (何も書いていない。待つ間の編集で dirty になった)。ほかの待ち (名前を
+        // 付けて保存の照合・置換の一覧・退避先への書込) では、2 つ目の保存を始めずに無視する (後続も付けない。03 §9.7 の
+        // 「待つ状態の文書の、後続のある保存」)
+        self.drop_unchanged_checks(Some(doc_id));
+        if let Some(r) = self.ignore_save_request(doc_id, &shown) {
+            self.abandon(Some(&cont));
+            return r;
         }
         // `AskUnsaved` の「保存」は新しい連鎖 (保存の完了の後に出し直したものも。03 §9.3.1 の SVT-4 (c))
         self.begin_save_chain(doc_id, command);
         // 名前の入力 (無題・読み取り専用) より先に拒否する。後続 (終了・閉じる・開き直し) も行わない (03 §9.7)
         if self.reject_stateful_invalid(doc_id, None) {
+            self.abandon(Some(&cont));
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
         let Some(doc) = self.document(doc_id) else {
@@ -177,6 +183,7 @@ impl EditorState {
         };
         if doc.load_state != crate::document::LoadState::Ready {
             self.message(MessageLevel::Info, keys::INFO_RELOAD_BUSY, &path.display());
+            self.abandon(Some(&cont));
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
         // 読み取り専用 (`--readonly`・書込権限なし・不正バイト等) の文書は同じパスへ書かず、名前を尋ねる
@@ -312,7 +319,9 @@ impl EditorState {
             .link_create_ok
             .take_if(|(d, p)| *d == doc_id && *p == path)
             .is_some();
+        // 拒否したら後続は行わない (後続が終了なら、終了は止まる。03 §9.7 の「終了が止まるとき」)
         let Some(doc) = self.docs.documents.get_mut(&doc_id) else {
+            self.abandon(cont.as_ref());
             return CommandResult::Rejected(RejectReason::NoTarget);
         };
         // 読込中 (開き直し・再読込の途中を含む) は保存しない。旧本文の保存の結果が新しい文書の保存点と照合を狂わせる
@@ -320,6 +329,7 @@ impl EditorState {
         if doc.load_state != crate::document::LoadState::Ready {
             let shown = path.display();
             self.message(MessageLevel::Info, keys::INFO_RELOAD_BUSY, &shown);
+            self.abandon(cont.as_ref());
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
         // 状態付き符号化 (ISO-2022-JP) で不正バイトを含む文書は保存しない (03 §8.3 (a)。不正バイトを失わないため)。
@@ -327,6 +337,7 @@ impl EditorState {
         // (確認の後の再投入・E3 の「UTF-8 で保存」等) の受け止めで、保存の前の確認のどれよりも先に拒否する
         // (03 §9.7 の「連鎖の開始時の拒否」)
         if self.reject_stateful_invalid(doc_id, fmt) {
+            self.abandon(cont.as_ref());
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
         let Some(doc) = self.docs.documents.get_mut(&doc_id) else {
@@ -437,6 +448,10 @@ impl EditorState {
             self.mark_snapshot_update(doc);
             return;
         }
+        // 「中止して終了」の最中は、残した公開物を緊急退避が書く (退避先への書込を別に始めない)
+        if self.ui.quit_abort.is_some() {
+            return;
+        }
         // 失敗: 退避先への書込が終わるまで、公開物は緊急退避に残す
         let Some(snapshot) = self.io.closing_snapshots.get(&doc).cloned() else {
             return;
@@ -536,7 +551,9 @@ impl EditorState {
         match id {
             "retry" => self.start_save_fmt(doc, path, expected, cont, fmt),
             "recovery" => {
-                // 続きの操作 (終了・置き換え) は行わない。書いた場所は結果のメッセージで示す
+                // 続きの操作 (終了・置き換え) は行わない。書いた場所は結果のメッセージで示す。後続が終了なら、ほかの文書の
+                // 保存に付いた終了も止める (03 §9.7 の「終了が止まるとき」)
+                self.abandon(cont.as_ref());
                 let job = self.jobs.spawn(
                     Some(doc),
                     snapshot.revision,
@@ -744,15 +761,17 @@ impl EditorState {
         Some(CommandResult::Done)
     }
 
-    /// 表現不能の置換の一覧を作る間 (`BuildingReplacement`) と退避先に書く間 (`WritingRecovery`) の `app.quit` を無視して
-    /// `info.save.in_progress` を示し、`true` を返す (03 §9.7 の全状態の遷移表の「無視」。どの文書の待ちでも同じ)。
-    /// 待っていなければ `false` (呼び側が終了へ進む)。
+    /// 名前を付けて保存の照合 (`CheckTarget`) と表現不能の置換の一覧を作る間 (`BuildingReplacement`) の終了の要求を無視して
+    /// `info.save.in_progress` を示し、`true` を返す (03 §9.7 の全状態の遷移表の「無視」。どの文書の待ちでも同じ。どちらも
+    /// `Esc` で止められる)。待っていなければ `false` (呼び側が終了へ進む)。
     ///
     /// spec: 03 §9.7
     pub(crate) fn ignore_quit_while_chain_waits(&mut self) -> bool {
+        if self.ignore_while_save_as_check() {
+            return true;
+        }
         let Some(doc) = self.io.pending.values().find_map(|p| match p {
             Pending::ReplaceUnmappable { ask, .. } => Some(ask.doc),
-            Pending::WriteRecovery { doc, .. } => Some(*doc),
             _ => None,
         }) else {
             return false;
@@ -760,6 +779,43 @@ impl EditorState {
         let shown = self.save_abort_path(doc).unwrap_or_default();
         self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
         true
+    }
+
+    /// 文書 `doc` を退避先に書いている間 (`WritingRecovery`) の `app.save_and_quit` を無視して `info.save.in_progress` を示し、
+    /// `true` を返す (03 §9.7 の「待つ状態の文書の、後続のある保存」)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn ignore_while_writing_recovery(&mut self, doc: DocumentId) -> bool {
+        let writing = self
+            .io
+            .pending
+            .values()
+            .any(|p| matches!(p, Pending::WriteRecovery { doc: d, .. } if *d == doc));
+        if writing {
+            let shown = self.save_abort_path(doc).unwrap_or_default();
+            self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
+        }
+        writing
+    }
+
+    /// 未編集の上書き保存の照合 (`CheckingUnchanged`) を、知らせずに捨てる (何も書いていない。後から届く結果で保存を始め
+    /// ない)。`doc` を指定すればその文書のものだけ。終了の要求と、待つ間の編集の後の保存で使う (03 §9.7 の全状態の遷移表)。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn drop_unchanged_checks(&mut self, doc: Option<DocumentId>) {
+        let checks: Vec<eve_view::JobId> = self
+            .io
+            .pending
+            .iter()
+            .filter(|(_, p)| {
+                matches!(p, Pending::CheckUnchanged { doc: d } if doc.is_none_or(|x| x == *d))
+            })
+            .map(|(job, _)| *job)
+            .collect();
+        for job in checks {
+            self.jobs.cancel(job);
+            self.io.pending.remove(&job);
+        }
     }
 
     /// 同じ文書の保存要求 `req` が保存の連鎖の途中に届いた (03 §9.7 の全状態の遷移表の `file.save` の列)。単独の保存
@@ -896,14 +952,8 @@ impl EditorState {
         };
         self.jobs.cancel(job);
         self.ui.save_cancelled_by_user.insert(job);
-        if self.ui.continuations.remove(&job) == Some(Continuation::Quit) {
-            let pending = &self.io.pending;
-            self.ui.continuations.retain(|j, c| {
-                *c != Continuation::Quit || !matches!(pending.get(j), Some(Pending::Save { .. }))
-            });
-            self.ui.quit_chain = None;
-            self.ui.quit_wait = None;
-        }
+        let cont = self.ui.continuations.remove(&job);
+        self.abandon(cont.as_ref());
         self.mark_dirty_render();
         true
     }
@@ -956,7 +1006,6 @@ impl EditorState {
         };
         self.jobs.cancel(job);
         self.io.pending.remove(&job);
-        self.ui.continuations.remove(&job);
         let shown = self
             .docs
             .documents
@@ -987,8 +1036,8 @@ impl EditorState {
             return false;
         };
         self.jobs.cancel(job);
-        self.ui.continuations.remove(&job);
         if let Some(Pending::ReplaceUnmappable { ask, .. }) = self.io.pending.remove(&job) {
+            self.abandon(ask.cont.as_ref());
             self.unmappable_cancelled(&ask);
         }
         self.mark_dirty_render();
