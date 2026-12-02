@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Changed
+
+- **Faster editing with many cursors**: typing while the same document is also shown in another pane, indenting many selected lines, toggling line comments and similar edits no longer slow down as sharply as the number of cursors grows (the gain is largest near 10,000 cursors). The result of each edit is unchanged. (#653)
+
 ### Fixed
 
 - **Quitting while writing to the recovery folder**: Quit requests were ignored while "Save to the recovery folder" was writing, so an unresponsive recovery location made it impossible to quit. Quitting now waits for the write, as it does for a save, and asks "wait / stop saving and quit" after 5 seconds or on a second quit request. When you stop and quit, unsaved content is first backed up to the fallback location in the temporary folder, avoiding the unresponsive one (if that cannot be used or does not respond either, the editor has to be ended from outside; see the known limitations in the bundled `README.en.md`). When the write finishes, an open document goes on to the unsaved-changes question. If the write fails, or the document was already closed, quitting stops and the result is shown. `Esc` while waiting cancels only the quit. Discarding and closing a document during the write no longer drops its content before the write finishes. Reloading or reopening the document is refused during the write. (#683)

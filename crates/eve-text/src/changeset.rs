@@ -647,7 +647,7 @@ impl ChangeSet {
     }
 
     /// 位置の昇順の並び `ps` (位置と寄せる向き) を、演算を 1 回だけたどって写す (各位置の結果は `map_pos` と同じ)。費用は
-    /// 演算の数 + 位置の数 (位置ごとに `map_pos` を呼ぶと、その積になる)。同じ位置の向きの順は問わない。
+    /// 最後の位置までの演算の数 + 位置の数 (位置ごとに `map_pos` を呼ぶと、その積になる)。同じ位置の向きの順は問わない。
     ///
     /// # Panics
     ///
@@ -663,6 +663,10 @@ impl ChangeSet {
         let mut steps = 0u64;
         let mut it = self.ops.iter().peekable();
         while let Some(op) = it.next() {
+            // 全部を写し終えたら、残りの演算はたどらない (写すものが無い打鍵・先頭の近くだけの位置)
+            if i == ps.len() {
+                break;
+            }
             steps += 1;
             match op {
                 Op::Retain(k) => {
@@ -704,6 +708,25 @@ impl ChangeSet {
         out.resize(ps.len(), ByteOff(new));
         steps += ps.len() as u64;
         MAP_SORTED_STEPS.with(|c| c.set(c.get() + steps));
+        out
+    }
+
+    /// 順を問わない位置の並び `ps` (位置と寄せる向き) を写す (各位置の結果は `map_pos` と同じで、`ps` の順に返す)。昇順なら
+    /// そのまま、昇順でなければ添字を並べ替えて [`map_sorted`](Self::map_sorted) に通す。費用は、昇順なら演算の数 + 位置の数、
+    /// 昇順でなければ演算の数 + 位置の数 × log。
+    ///
+    /// spec: 03 §6.4
+    pub fn map_all(&self, ps: &[(ByteOff, Bias)]) -> Vec<ByteOff> {
+        if ps.is_sorted_by_key(|(p, _)| *p) {
+            return self.map_sorted(ps);
+        }
+        let mut order: Vec<usize> = (0..ps.len()).collect();
+        order.sort_by_key(|&i| ps[i].0);
+        let sorted: Vec<(ByteOff, Bias)> = order.iter().map(|&i| ps[i]).collect();
+        let mut out = vec![ByteOff(0); ps.len()];
+        for (i, q) in order.into_iter().zip(self.map_sorted(&sorted)) {
+            out[i] = q;
+        }
         out
     }
 
