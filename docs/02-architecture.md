@@ -1199,7 +1199,7 @@ InputEvent::Text ─▶ チョード保留中、または captures_text を宣�
 
 frontend はセル座標を **Frame のヒットマップ** (各 Pane の矩形・行→文書位置の対応) を使って `(ViewId, 表示行, 表示列)` などのヒット対象に変換して渡す。座標→文書位置の確定 (折り返し・タブ・全角を考慮) は core が行う。TUI のマウス (FR-307) は v0.2 (v0.1 はマウスを取得せず、端末の選択とスクロールをそのまま使えるようにする、OQ-63)。**v0.2 で決めた型は 03 §5.8.1**: `MouseEvent { kind, mods, at: MouseAt { view, row, col } }` (編集面の左上を原点とするセル。ボタン押下中は面の外も渡す)。`HitMap` は v0.2 では型もフィールドも置かず (`PaneFrame.hit` は §8.2 で注記した将来の追加)、TUI は `PaneFrame.rect` と `gutter_width` で (セル → `MouseAt`) を作る。複数ペイン (v0.5) でも `HitMap` は作らず、TUI が各ペインの `rect` で押した位置のペインを決める (03 §5.8.1)。
 
-**編集面の外のマウス (v0.5 の M30)**: TUI は、自分が置いたクローム・パネル・オーバーレイを先に判定し、そのうち core が意味を持つもの (ペインの見出し・タブライン (FR-510) のタブ) だけを `ChromeMouse` で渡す。ステータスバー・ヒントバーの項目、区切り、パネルは v0.5 では渡さない (渡すときは、その版で `ChromeTarget` に変種を足す)。**パネルは v0.6 の M41 で渡す** (`ChromeTarget::PanelRow` / `Panel`。行は番号でなく ID で指す。§8.2.1 の PNL-7 / PNL-12)。どのクリックで何をするか (フォーカスを移す・文書を表示する) は core が決める (03 §9.9 の PANE-7)。
+**編集面の外のマウス (v0.5 の M30)**: TUI は、自分が置いたクローム・オーバーレイと、Frame のとおりに置いたパネルを先に判定し、そのうち core が意味を持つもの (ペインの見出し・タブライン (FR-510) のタブ) だけを `ChromeMouse` で渡す。ステータスバー・ヒントバーの項目、区切り、パネルは v0.5 では渡さない (渡すときは、その版で `ChromeTarget` に変種を足す)。**パネルは v0.6 の M41 で渡す** (`ChromeTarget::PanelRow` / `Panel`。行は番号でなく ID で指す。境の上の操作は渡さない。§8.2.1 の PNL-7 / PNL-12)。どのクリックで何をするか (フォーカスを移す・文書を表示する) は core が決める (03 §9.9 の PANE-7)。
 
 ```rust
 // eve-view (v0.5 の M30 で足す。追加だけ、C2)
@@ -1210,7 +1210,7 @@ enum ChromeTarget {
     PaneBar { view: ViewId },        // ペインの見出し (PaneFrame.bar)。ペインは表示中の View で指す (03 §9.9 の PANE-7 (g))。FR-509 の PR で足す
     Tab { doc: DocumentId },         // タブラインのタブ (TabItem.doc)。FR-510 の PR (M32 の段 1) で足した
     PanelRow { panel: PanelId, row: PanelRowId },  // v0.6 の M41 で足す: パネルの行の上 (§8.2.1)
-    Panel { panel: PanelId },        // v0.6 の M41 で足す: パネルの見出し・行の無い所・境の上 (§8.2.1)
+    Panel { panel: PanelId },        // v0.6 の M41 で足す: パネルの見出し・行の無い所 (境の上は含まない。§8.2.1)
 }
 ```
 
@@ -1252,7 +1252,7 @@ struct Frame {
                                             // (編集面が画面の最上行から始まるため)。v0.5 でタブラインを編集面の上に出すときは、PaneFrame.rect・bar・Divider・
                                             // primary_cursor のどれも編集面の座標のままで、frontend が編集面を置いた位置 (タブラインの下) を足して出力する。
                                             // 入力欄 (オーバーレイ・検索バー) にフォーカスがあるときは None で、frontend が欄の配置と InputFieldModel から求める。
-                                            // v0.6 のパネルにフォーカスがあるときも None (§8.2.1 の PNL-10)。パネルを左に置く間は、frontend がその列も足す (PNL-11)
+                                            // v0.6 のパネルにフォーカスがあるときも None。パネルを左に置く間は、frontend がその列も足す (§8.2.1 の PNL-11)
     title: String,                          // 端末タイトル。内容規約は 04 §3.1。タイトルの経路はこれだけ (Effect にしない、§6.3)
     texts: ChromeTexts,                     // frontend が自分の判断で出す場面の、core が解決済みの文言
     hint_bar: bool,                         // ヒントバーを出すか (ui.hint_bar / ui.toggle_hint_bar)
@@ -1262,7 +1262,7 @@ struct Frame {
 }
 struct ChromeTexts { too_small: CellText /*ui.too_small。端末が frontend の描ける最小より小さいときに frontend が出す。{cols}x{rows} は Capabilities.min_surface*/ }
 // ── クローム・オーバーレイの文字列 (幅は core が計算済み。frontend は幅関数を持たない) ──
-struct CellText { spans: Vec<Span>, width: u16 /*Σ spans.width*/, cut: CutPolicy /*Never | End | Middle: 切り詰めてよい位置。v0.6 の M42 で Wrap (切らずに折り返す。Confirm.details だけ) を足す、§8.2.1*/ }
+struct CellText { spans: Vec<Span>, width: u16 /*Σ spans.width*/, cut: CutPolicy /*Never | End | Middle: 切り詰めてよい位置*/ }
                                             // cut が Never 以外なら 1 書記素 = 1 Span で渡す (frontend が書記素の途中で切らずに `…` を入れられる)
                                             // frontend 自身が足す装飾記号 (`…` `‹` `›` 等) の幅だけは frontend の定数表で持つ (曖昧幅の記号は FrontendConfig.ambiguous_width に従う。04)
 struct InputFieldModel { cells: Vec<Span> /*1 書記素 = 1 Span (無害化済み・幅付き)。カーソルを含む最大 1,024 書記素の窓*/,
@@ -1320,7 +1320,7 @@ enum OverlayModel {
     Prompt  { title: CellText, input: InputFieldModel, hint: Option<CellText>, error: Option<CellText> /*入力の検証エラー (例: 行番号の欄に数値でない文字列。範囲外の行番号はエラーにせず最終行に丸める、FR-306)*/ },
     Confirm { title: CellText, message: CellText, details: Option<Vec<CellText>> /*対象の一覧などの補足行 (解決済み)*/, choices: Vec<Choice>, default: ChoiceId, focused: ChoiceId /*Tab・矢印で移動。初期値は default*/,
               nav_hint: Option<CellText> /*ui.confirm.nav_hint (04 §8)*/,
-              details_first: usize /*v0.6 の M42 で足す: 描き始める details の添字。既定 0 (§8.2.1 の CFD-2)*/,
+              details_first: usize /*v0.6 の M42 で足す: 描き始める details の添字。既定 0 (§8.2.1 の CFD-6)*/,
               reason_untrusted: bool /*v1.L: 要求理由が非信頼であることの表示指示 (03 §14.6)。コードにはまだ無い*/ },   // 破壊的操作・AI 承認の既定は「拒否」側
     Help    { title: CellText, lines: Vec<HelpLine { kind: HelpLineKind /*Heading | Subheading | Body | Entry*/, key: Option<CellText>, text: CellText }>, scroll: usize, footer: CellText },               // v0.2 (ヘルプ画面、FR-514)。v0.2 はタブなしの 1 本のスクロールで、help.keys / help.commands は該当の節へスクロールして開く。v0.1 は変種の予約のみ
     Diff    { .. },                                                         // v1.L (AI 差分承認・ディスク比較)
@@ -1347,10 +1347,13 @@ enum Color { Default, Rgb(u8,u8,u8), Indexed(u8) }
 
 #### 8.2.1 v0.6 で足す型 (M37 の eve-view の設計)
 
-v0.6 で `eve-view` に足すものを、ここで 1 本に並べて決める (08 §2.7 の M37。v0.6-plan §1.4 の R-5)。**型を足すのは使う版の実装の PR** (下の「実装の順」) で、それまではコードに置かない (`eve_view::unstable` も作らない)。どれも §8.4 の C2 の「追加だけ」で、`CONTRACT_VERSION` は 0 のまま。ここに無い型が要ると分かったら、その PR で先に本節を直す。
+v0.6 で `eve-view` に足すものを、ここで 1 本に並べて決める (08 §2.7 の M37。v0.6-plan §1.4 の R-5)。**型を足すのは使う版の実装の PR** (下の「実装の順」) で、それまではコードに置かない (`eve_view::unstable` も作らない)。v0.5 までの型から見ると、どれも §8.4 の C2 の「追加だけ」で、`CONTRACT_VERSION` は 0 のまま。**ここで足す型そのものは、v0.6.0 の RC の凍結までは C1 と同じ扱い** (消費者 (TUI と eve-testkit) を同じ PR で直せば、形を変えてよい。先に本節を直す) で、凍結から C2 の対象にする (§8.4)。ここに無い型が要ると分かったときも、その PR で先に本節を直す。
+
+今の `Query::Windows` の focus が検索バーを返さず (ペインを返す) `Frame.focus` と食い違う不具合は、型の追加ではないので本節の対象にせず、M41 の前に別の `fix` の PR で直す。
 
 ```rust
-// ── パネル (M41 の「パネルの土台」の PR)。Frame には panels: Vec<PanelModel> を足す (§8.2) ──
+// ── パネル (M41 の「パネルの土台」の PR)。frame.rs。Frame には panels: Vec<PanelModel> を足す (§8.2) ──
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct PanelModel {
     id: PanelId,
     side: PanelSide,
@@ -1359,74 +1362,100 @@ struct PanelModel {
     active: bool,              // Window のフォーカスがこのパネル。オーバーレイを開いている間も真のまま (PaneFrame.active と同じ考え。入力の行き先は Frame.focus)
     body: PanelBody,
 }
-#[non_exhaustive] enum PanelId { Files }           // Copy / Eq / Hash。キーマップの panel.files (07 §7.1) と when の panel.focus == "files" (07 §7.3) に当たる
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive] enum PanelId { Files }           // パネルの種類 = 1 つの実体。同じ種類を複数出す版では、番号を持つ変種を足す。Copy を保つ。
+                                                   // Files はキーマップの panel.files (07 §7.1) と when の panel.focus == "files" (07 §7.3) に当たる
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive] enum PanelSide { Left }          // Right / Bottom は最初の利用者の版で足す (Bottom の extent は行数)
-#[non_exhaustive] enum PanelBody {
-    Tree { rows: Vec<TreeRow> /*見える窓だけ*/, first: usize /*rows[0] の通し番号*/,
-           selected: Option<usize> /*選択の行の通し番号。窓の外のこともある*/, total: usize /*開いている行の総数*/ },
-}                                                  // List / Log / Chat は最初の利用者の版で変種を足す
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive] enum PanelBody { Tree(TreeModel) }   // List / Log / Chat は最初の利用者の版で変種を足す。どれも中身は 1 つの struct にする
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct TreeModel {
+    rows: Vec<TreeRow>,        // 見える窓だけ
+    first: usize,              // rows[0] の通し番号
+    selected: Option<usize>,   // 選択の行の通し番号。窓の外のこともある
+    total: usize,              // 開いている行の総数
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct TreeRow {
-    id: PanelRowId, depth: u16 /*最上位が 0*/, kind: TreeRowKind,
-    expanded: Option<bool>,    // Dir のとき Some (開いていれば true)。ほかは None
+    id: PanelRowId, depth: u16 /*最上位が 0*/,
+    kind: TreeRowKind,         // 種類の印にだけ使う
+    expanded: Option<bool>,    // Some なら開閉できる行 (開いていれば true)。開閉の印はこれだけで決める。v0.6 の core は Dir だけに入れる
     label: CellText,           // 名前だけ (パスではない)。cut = Middle、INV-F1
     excluded: bool,            // 除外に当たるが、表示を求められたので出している行
+    width_risky: bool,         // label に幅危険書記素を含む (分類は core。RenderRow.width_risky と同じ、04 §4.7 (b))
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive] enum TreeRowKind { Dir, File, Symlink, Notice /*「調べています」「読めません」「ほか N 件」など、開けない行*/ }
-struct PanelRowId(u64);        // ids.rs。core が採番し、使い回さない。開いている間、同じ項目は読み直しても同じ ID
+id_type!(PanelRowId);          // ids.rs。ほかの ID と同じ形 (pub u64。eve-core が採番する)。寿命は PNL-7
 
-// 既存の #[non_exhaustive] の enum へ足す変種 (M41)
+impl Frame {                   // パネルの取り分の計算は、この 3 つだけに置く (PNL-1)
+    fn size_with_panels(&self) -> CellSize;      // パネルを引く前の大きさ = size に各 extent を足したもの
+    fn surface_origin(&self) -> CellPos;         // 「パネルを引く前の矩形」の左上から見た、編集面の左上
+    fn panel_rects(&self) -> Vec<CellRect>;      // panels と同じ順の矩形 (境を含む)。原点は「パネルを引く前の矩形」の左上
+}
+
+// 既存の #[non_exhaustive] の enum へ足す変種 (M41。FocusTarget と ChromeTarget は Copy のまま)
 FocusTarget::Panel(PanelId)
 HintContext::Panel
 ChromeTarget::PanelRow { panel: PanelId, row: PanelRowId }   // パネルの行の上
-ChromeTarget::Panel { panel: PanelId }                       // 見出し・行の無い所・境の上
+ChromeTarget::Panel { panel: PanelId }                       // 見出し・行の無い所 (境の上は含まない)
 
 // ── 外部コマンドの確認 (M42) ──
-CutPolicy::Wrap                            // 切らずに、欄の幅で折り返す (1 書記素 = 1 Span)。Confirm.details の行にだけ使う
 OverlayModel::Confirm { details_first: usize /*既定 0: 描き始める details の添字*/, .. }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ConfirmRoom { details: CellSize /*詳細の欄の下限の幅と行数*/, choices_fit: bool /*選択肢が 1 行に全部入ると約束できる*/ }
+fn confirm_room(surface: CellSize, choices: &[Choice]) -> ConfirmRoom;   // 純関数 (CFD-1)
 
 // ── モードの表示 (M43) ──
 StatusKind::Mode
 ```
 
-**パネル** (言葉: `W` = `Resize` の列数 (パネルを引く前)、`T` = ペインの木の最小の列数 (03 §9.9 の PANE-4。葉が 1 つなら 20))
+**パネル** (言葉: `W` = `Resize` の列数 (パネルを引く前)、`T` = ペインの木の最小の列数 (03 §9.9 の PANE-4。葉が 1 つなら 20)。利用者に見える名前は「ファイルツリー」にそろえる)
 
 | ID | 規則 |
 |---|---|
-| PNL-1 | **配置は core が列を引く**: frontend が送る `Resize` の列数はパネルを含み、core がパネルの `extent` を引いた残りを編集面 (`Frame.size`) にする (タブライン・検索バーの行と同じ形、03 §9.9 の PANE-12 (b))。出し入れ・幅の変化・フォーカスの移動で `Resize` を送り直さない。frontend は `extent` を変えない。`panels` の並びは **外側から置く順** で、残りの矩形の `side` の端から `extent` を順に取り、全部を取った残りが編集面になる |
-| PNL-2 | **幅** (core の純関数。状態を持たない): 中身の幅 = `min(30, floor(W × 40 / 100), W − 1 − T)`。これが 15 以上なら `extent` = 中身 + 1 (境)、15 未満なら **隠す** (`panels` に入れない)。縮めてから隠し、ペインの縮退表示 (PANE-4 (b)) より先に隠す。したがってパネルを出している間の編集面は 20 列以上で、葉が 1 つのとき出せるのは `W ≥ 38` (40% の条件) から。値 (30・15・40%) は 04 §3.4 のもので定数 (中身の幅。境を含まない)。幅の設定とドラッグは v0.6 では持たない |
-| PNL-3 | **隠れたとき**: 開いているという状態は core が保ち、`W` か木が変わって入るようになれば自動で出す。隠れるときにフォーカスがパネルにあれば編集面へ移し、また出てもフォーカスは編集面のまま。隠れたときに 1 回メッセージで知らせる。開く操作をしたときに入らなければ、開かずに知らせる (後で急に出ない)。文言のキーは M41 で足す。行数ではパネルを隠さない (検索バーの出し入れで列が変わり、折り返しが動くのを避ける)。画面が `Capabilities.min_surface` を割るときの表示は今と同じ |
-| PNL-4 | **分割との関係**: 分割の可否 (PANE-4 (a)) の列は、パネルを引く前の `W` で判定する (編集が先)。分割した後に PNL-2 で計算し直すので、パネルは縮むか隠れる。ペインの縮退表示の判定は、パネルを引いた後の編集面で行う (PNL-2 により、パネルが出ている間は列の不足で縮退しない) |
-| PNL-5 | **高さと見出し**: パネルは編集面と同じ行 (タブラインの下、検索バー・クロームの上) で、高さは `Frame.size.rows`。タブライン・検索バー・クロームは全幅のまま。最上行が見出しで、残りが `rows` の窓 (`rows.len() ≤ size.rows − 1`)。オーバーレイと which-key は、今と同じく画面の全体に対して置き、パネルの上に重ねてよい |
-| PNL-6 | **スクロールと選択**: `first` と `selected` は core が持つ。キーで選択を動かしたら、選択が窓に入るように `first` を最小限動かす。ホイールは `first` だけを動かし、選択は変えない (選択が窓の外に出てよい)。端を越えない。0 件・読込中・読めないは `Notice` の行で表し、空を表すフィールドは作らない。窓の行数か総数が変わったら `first` を範囲に丸める |
-| PNL-7 | **行は ID で指す**: マウスの入力は行番号ではなく `PanelRowId` で行を指す。Frame を作った後に一覧のジョブの結果で行がずれても、押した行と違うファイルを開かない。core は、今の一覧に無い ID と、出していないパネルへの入力を捨てる。項目が消えて同じ名前で作り直されたときは別の ID でよい |
-| PNL-8 | **フォーカス**: `Frame.focus` は、オーバーレイ > 検索バー > パネル > ペインの順に決める。パネルのフォーカスは Window に 1 つの状態として core が持ち (フォーカスのペインはその下に残る)、オーバーレイを閉じるとパネルへ戻る。検索バーを開く・ペインへ移る操作・本文やペインの見出しやタブのクリックは、パネルのフォーカスを外す (パネルから文書を開いたときにどちらに残すかは M41)。`focus` がパネルの間、`PaneFrame.focused` は全部偽。`PaneFrame.active` は意味を変えず、フォーカスのペイン (= ファイルを開く先) で真のまま。focus を決める関数は 1 つにし、`Frame` と `Query::Windows` の両方が使う |
-| PNL-9 | **文字の行き先**: パネルにフォーカスがある間、`Text` (IME の確定を含む)・`Paste`・`ClipboardContent` を本文に入れない。キーマップが使わなければ捨てる (M38 の文字の行き先の関数に「パネル」の行き先を足す)。オーバーレイの入力欄が開いていれば、今と同じくそちらへ入る。本文を編集するキーの割当を、パネルにフォーカスがあるときに本文へ通さない (キーの層は 07 §7.1 の `panel.files`。M41) |
-| PNL-10 | **カーソル**: `primary_cursor` は編集面にフォーカスがあるときだけ `Some` で、パネルのときは `None`。ハードウェアカーソルは frontend が、選択の行が窓にあればその名前の先頭のセル、無ければ見出しの先頭に置く (形は Bar。読み上げと IME の候補窓のため) |
-| PNL-11 | **座標**: `PaneFrame.rect`・`PaneBarModel.rect`・`Divider.rect`・`primary_cursor` の原点は、今までどおり編集面の左上 (パネルが出ても値の意味は変わらない)。frontend が、左に置いたパネルの `extent` の和 (以下 `surface_left`) を列に足して出力し、マウスでは引く。タブラインの行 (eve-tui の `surface_top`) と同じ扱い |
-| PNL-12 | **マウス** (TUI の判定の順は 04 §6.8): パネルの上の左 `Down` とホイールの上下だけを `ChromeMouse` で渡す (行の上は `PanelRow`、ほかは `Panel`。`row` / `col` はパネルの矩形の左上が原点)。`Drag`・`Up`・中と右のボタン・横のホイールは渡さない。境のドラッグは持たない。本文で押したドラッグは、パネルの上に出ても押したペインのまま渡す。何をするか (フォーカス・選択・開閉・開く) は core が決める (M41)。オーバーレイか検索バーが開いている間は捨てる (PANE-6 (c)) |
+| PNL-1 | **配置は core が列を引く**: frontend が送る `Resize` の列数はパネルを含み、core がパネルの `extent` を引いた残りを編集面 (`Frame.size`) にする (タブライン・検索バーの行と同じ形、03 §9.9 の PANE-12 (b))。出し入れ・幅の変化・フォーカスの移動で `Resize` を送り直さない。frontend は `extent` を変えない。`panels` の並びは **外側から置く順** で、残りの矩形の `side` の端から `extent` を順に取り、全部を取った残りが編集面になる。この計算は `Frame::panel_rects` / `surface_origin` / `size_with_panels` だけに書き、eve-tui と eve-testkit はこれを使う (自分で足し引きしない) |
+| PNL-2 | **幅** (core の純関数。状態を持たない。引き算は飽和、掛け算は `u32`): 中身の幅 = `min(30, W × 40 / 100, W − 1 − T)` (割り算は切り捨て)。これが 15 以上なら `extent` = 中身 + 1 (境)、15 未満なら **隠す** (`panels` に入れない)。縮めてから隠し、ペインの縮退表示 (PANE-4 (b)) より先に隠す。したがってパネルを出している間の編集面は 20 列以上で、葉が 1 つのとき出せるのは `W ≥ 38` (40% の条件) から。値 (30・15・40%) は 04 §3.4 のもので定数 (中身の幅。境を含まない)。幅の設定とドラッグは v0.6 では持たない |
+| PNL-3 | **隠れたとき**: 開いているという状態は core が保ち、`W` か木が変わって入るようになれば自動で出す。隠れるときにフォーカスがパネルにあれば編集面へ移し、また出てもフォーカスは編集面のまま。隠れたときに 1 回メッセージで知らせ、隠れている間はステータスバーに `StatusKind::Degraded` の項目 (優先度 2。狭い画面で先に落ちてよい) を出し続ける。隠れている間の **開閉の操作** (`workspace.toggle_tree`) は「閉じる」で、閉じたと知らせる。**フォーカスの操作** (`workspace.focus_tree`) は、フォーカスを移さず「入らない」と知らせる。閉じているときに開く操作をして入らなければ、開かずに知らせる (後で急に出ない)。セッションの復元 (FR-121) は開いた状態を持ち、入らなければ隠れた状態から始めて、入るようになれば出す。1 回の変化で縮退表示にも入ったときは、パネルの知らせを先に積み、`info.pane.collapsed` をメッセージ行に残す (ペインが隠れる方が影響が大きい。パネルは `Degraded` の項目で分かる)。文言のキーは M41 で足す。行数ではパネルを隠さない (検索バーの出し入れで列が変わり、折り返しが動くのを避ける)。画面が `Capabilities.min_surface` を割るときの表示は今と同じ |
+| PNL-4 | **分割との関係**: 分割の可否 (PANE-4 (a)) は、列は `W`、行は `size.rows` で判定する (編集が先)。分割した後に PNL-2 で計算し直すので、パネルは縮むか隠れる。ペインの縮退表示の判定は、パネルを引いた後の編集面で行う (PNL-2 により、パネルが出ている間は列の不足で縮退しない) |
+| PNL-5 | **高さと見出し**: パネルは編集面と同じ行 (タブラインの下、検索バー・クロームの上) で、高さは `Frame.size.rows`。タブライン・検索バー・クロームは全幅のまま。最上行が見出しで、残りが `rows` の窓 (`rows.len() ≤ size.rows − 1`)。窓が 0 行のときは、行のキー (上下・`Enter` など) とホイールは何もしない。オーバーレイと which-key は、今と同じく画面の全体に対して置き、パネルの上に重ねてよい |
+| PNL-6 | **スクロールと選択**: core は選択を **`PanelRowId` で** 持ち、`selected` (通し番号) は Frame を作るときに求める。キーで選択を動かしたら、選択が窓に入るように `first` を最小限動かす。ホイールは `first` だけを動かし、選択は変えない (選択が窓の外に出てよい)。端を越えない。**選択が窓の外のときの `Enter`** は、1 回目は窓に戻すだけで、開閉も「開く」もしない。**選択の項目が消えたとき** は `selected` を `None` にし、黙って隣の行へ移さない。次の `Enter` と上下のキーは、消えた位置に近い行を選び直すだけ。0 件・読込中・読めないは `Notice` の行で表し、空を表すフィールドは作らない。窓の行数か総数が変わったら `first` を範囲に丸める |
+| PNL-7 | **行は ID で指す**: マウスの入力は行番号ではなく `PanelRowId` で行を指す。Frame を作った後に一覧のジョブの結果で行がずれても、押した行と違うファイルを開かない。core は、今の一覧に無い ID と、出していないパネルへの入力を捨てる。**ID の寿命**: 全パネルを通して一意で、使い回さない。親のディレクトリが開いている間は、読み直しても同じ項目 (同じ親の同じ名前) は同じ ID。親を閉じて開き直したら別の ID でよい。`Notice` の行は、種類と親が同じなら同じ ID |
+| PNL-8 | **フォーカス**: `Frame.focus` は、オーバーレイ > 検索バー > パネル > ペインの順に決める。パネルのフォーカスは Window に 1 つの状態として core が持ち (フォーカスのペインはその下に残る)、オーバーレイを閉じるとパネルへ戻る。検索バーを開く・ペインへ移る操作・本文やペインの見出しやタブのクリックは、パネルのフォーカスを外す (パネルから文書を開いたときにどちらに残すかは M41)。**検索バーを開いたままパネルへフォーカスを移すとき** (パレット経由など) は、PANE-6 (a) と同じく検索バーと進行中の検索を閉じ、Undo の結合を封印する。`focus` がパネルの間、`PaneFrame.focused` は全部偽。`PaneFrame.active` は意味を変えず、フォーカスのペイン (= ファイルを開く先) で真のまま。パネル・検索バー・オーバーレイの間に「フォーカスのペイン」を知る手段は `PaneFrame.active` で、`WindowInfo` に足すのは要る版で決める。focus を決める関数は 1 つにし、`Frame` と `Query::Windows` の両方が使う |
+| PNL-9 | **文字の行き先**: パネルにフォーカスがある間、`Text` (IME の確定を含む)・`Paste`・`ClipboardContent` を本文に入れない。キーマップ (`panel.files` の層。07 §7.1、M41) が照合するのは **単一書記素の `Text` だけ** で、複数書記素の `Text`・`Paste`・`ClipboardContent` は先頭も照合せずに全部捨てる (確認ダイアログと同じ)。捨てたら、パネルにフォーカスがある間に 1 回だけ知らせる (フォーカスを移し直したらまた 1 回。文言は M41。`ClipboardContent` は、貼り付けを捨てたと分かる文にする)。オーバーレイの入力欄が開いていれば、今と同じくそちらへ入る。本文を編集するキーの割当を、パネルにフォーカスがあるときに本文へ通さない。M38 の文字の行き先の関数に「パネル」の行き先を足す |
+| PNL-10 | **`Esc`**: 04 §7.5 の順で、「警告・エラーのメッセージを消す」の次、「読込の中止」の前に「パネルにフォーカスがある → 編集面へ戻る (パネルは閉じない)」を置く |
+| PNL-11 | **カーソルと座標**: `primary_cursor` は編集面にフォーカスがあるときだけ `Some` で、パネルのときは `None`。ハードウェアカーソルは frontend が、選択の行が窓にあればその名前の先頭のセル、無ければ見出しの先頭に置く (形は Bar。読み上げと IME の候補窓のため)。`PaneFrame.rect`・`PaneBarModel.rect`・`Divider.rect`・`primary_cursor` の原点は、今までどおり編集面の左上 (パネルが出ても値の意味は変わらない)。frontend が `surface_origin()` を足して出力し、マウスでは引く (タブラインの行 = eve-tui の `surface_top` は、これとは別に足す) |
+| PNL-12 | **マウス** (TUI の判定の順は 04 §6.8): パネルの上の左 `Down` とホイールの上下だけを `ChromeMouse` で渡す (行の上は `PanelRow`、見出しと行の無い所は `Panel`。`row` / `col` はパネルの矩形の左上が原点)。`Drag`・`Up`・中と右のボタン・横のホイールは渡さない。**境の上の操作は何も渡さない** (境のドラッグを入れる版で変種を足す)。本文で押したドラッグは、パネルの上に出ても押したペインのまま渡す。何をするか (フォーカス・選択・開閉・開く) は core が決める (M41)。オーバーレイか検索バーが開いている間は捨てる (PANE-6 (c)) |
+| PNL-13 | **行の字下げ** (TUI と ASCII の Frame で同じ式): 中身の幅 `N = extent − 1`、固定の欄は 4 セル (選択の印・除外の印・開閉と種類の印・空白)。字下げ = `min(2 × depth, N − 4 − 8)` (飽和)、名前の幅 = `N − 4 − 字下げ` (`N ≥ 15` なので 8 セル以上)。並びは [選択の印][除外の印][字下げ][開閉と種類の印][空白][名前]。開閉と種類の印は、`expanded` が `Some` なら開閉の印、`None` なら `Symlink` の印か空白 |
 
 **パネルの不変条件** (試験で確かめる。ヘッドレスでも TUI でも同じ)
 
-- `size.cols + Σ(Left の extent) = W` (`panels` が空でも成り立つ)。`panels` が空でなければ `size.cols ≥ T`。
-- `focus == Panel(id)` なら `panels` に `id` があり、その `active` が真。`active` が真のパネルは高々 1 つ。同じ `PanelId` は 1 つまで。
-- `rows` の ID は重複しない。`first + rows.len() ≤ total`、`selected < total`。`Dir` のときだけ `expanded` が `Some`。`title` と `label` は INV-F1 を満たす。
+- `size_with_panels().cols = W` (`panels` が空でも成り立つ)。`panels` が空でなければ `size.cols ≥ T`。`panel_rects()` は互いに重ならず、編集面の矩形と合わせて「パネルを引く前の矩形」をちょうど覆う。
+- `focus == Panel(id)` なら `panels` に `id` があり、その `active` が真。`active` が真のパネルは高々 1 つ。同じ `PanelId` は 1 つまで。**`search` が `Some` なら `active` が真のパネルは無い**。
+- `rows` の ID は重複しない。`first + rows.len() ≤ total`、`selected < total`。`title` と `label` は INV-F1 を満たす。
 - `panels` が空の Frame は v0.5 と同じ意味で、ASCII の Frame も TUI の出力も 1 バイトも変わらない。
 
 **ヘッドレスの ASCII の Frame** (eve-testkit。`panels` が空でないときだけ)
 
-- ペインが 1 つでも格子の形で出し、左に `extent` 列 (最後の 1 列は境の `|`) を置く。タブラインは最上行に `size.cols + Σ extent` の幅で並べる。
+- ペインが 1 つでも格子の形で出し、`panel_rects()` の場所にパネルを置く (最後の 1 列は境の `|`)。タブラインは最上行に `size_with_panels().cols` の幅で並べる。末尾の `cursor:` / `secondary:` の行は、編集面の座標のまま (パネルの列を足さない)。
 - 見出しはペインの見出しと同じ並びで、`active` なら `> 名前 ===`、ほかは ` 名前 ---`。ペインが 2 つ以上でパネルが `active` の間、フォーカスのペインの見出しは `> a.rs -----` (印だけ残して帯にしない。04 §3.4 (h))。
-- 行は、1 列目が選択の `*` (ほかは空白)、2 列目が除外の `-` (ほかは空白)、字下げ 2 × `depth`、種類の印 (`v` 開いた Dir / `>` 閉じた Dir / `@` Symlink / 空白)、空白 1 つ、名前。字下げは、名前に 8 セルを残す所で止める。余りは空白で埋め、名前は `CellText.cut` で縮める。
+- 行は PNL-13 の並びで、選択の印 `*`、除外の印 `-`、開閉と種類の印 `v` (開いている) / `>` (閉じている) / `@` (`Symlink`) / 空白。余りは空白で埋め、名前は `CellText.cut` で縮める。
 
 **実装で落としやすい所** (コードは v0.5.1 の時点で確かめた。M41 の「パネルの土台」の PR で全部を直す)
 
 | 所 | 直すこと |
 |---|---|
-| eve-tui の `frontend.rs` の `Frame.size` との比較と、`chrome/layout.rs` の `frame_size()`・`for_frame` | 列も「引く前」に直して比べる (忘れると、`Resize` を送り続ける) |
-| eve-tui の `mouse.rs` のタブの並べ方と、eve-testkit の `ascii.rs` の `tab_line_text` | 幅は `frame.size.cols` でなく、パネルを足した画面の幅 |
-| eve-tui の `buffer.rs` (ペイン・見出し・区切り・主と副のカーソル) とマウスの幾何の写し | 行に `surface_top` を足している所すべてで、列に `surface_left` を足す (マウスでは引く) |
-| eve-core の `apply_viewport` と、`Frame.focus` / `Query::Windows` の focus | 列の引き算 (PNL-2) と、focus の関数の一本化。今の `Query::Windows` は検索バーのフォーカスを返さず (ペインを返す)、`Frame.focus` と食い違うので、この PR で揃える |
+| eve-tui の `frontend.rs` の `Frame.size` との比較と、`chrome/layout.rs` の `frame_size()`・`for_frame` | 列は `size_with_panels()` で比べる (忘れると、`Resize` を送り続ける) |
+| eve-tui の `mouse.rs` のタブの並べ方と、eve-testkit の `ascii.rs` の `tab_line_text` | 幅は `frame.size.cols` でなく `size_with_panels().cols` |
+| eve-tui の `buffer.rs` (ペイン・見出し・区切り・主と副のカーソル・`risky_rows`) とマウスの幾何の写し | 行に `surface_top` を足している所すべてで、`surface_origin()` も足す (マウスでは引く)。`TreeRow.width_risky` の行も、その画面の行を `risky_rows` に入れる (分類は計算し直さない) |
+| 試験の補助 (eve-tui の `tests/` の `buffer.rs`・`chrome.rs`・`sanitize_output.rs`・`snapshots.rs`・`vscreen.rs`) | `f.size.cols` を端末の幅に使っている。`size_with_panels()` に替える |
+| eve-core の `apply_viewport` | 列の引き算 (PNL-2)。木を替える操作でも計算し直す (下の行) |
+| eve-core の `split_pane` (`editor/pane_cmds.rs`) | 判定に `surface_size()` をそのまま使っている。列は `W`、行は `size.rows` で見る。木を替えたら、**`focus_pane` と `after_relayout` の前に** PNL-2 を計算し直す (そうしないと、縮退表示になったと誤って判定し、`info.pane.collapsed` が出る)。ペインを閉じる操作も同じ |
+| eve-core の `focus_pane`・`click_tab`・`cycle_focus` | 既にフォーカスのペイン・アクティブなタブ・ペインが 1 つのときは、早く戻るか断る。その前にパネルのフォーカスを外す |
+| eve-core の `on_chrome_mouse` (`view/mouse.rs`) | 左の押下以外を先に捨てているので、パネルのホイールが届かない。対象を見てから捨てる |
 | eve-core の入力の入口 (`editor/mod.rs`) と `contexts_for`、`focus` を並べた試験と fuzz の表 | パネルの行き先を足す |
+| eve-view の `PaneFrame.active` / `focused` と `Frame.focus`・`primary_cursor` の rustdoc | 「オーバーレイ・検索バーを開いている間」にパネルを足す。`active` の見出しの強調は、パネルが `active` の間は印だけ |
 
 **モードの表示とカーソル** (M43)
 
@@ -1434,45 +1463,57 @@ StatusKind::Mode
 - **`HintContext` は足さない**: モードで替わるのは項目の中身で、core が `Normal` の項目を替える。`:` の欄は `OverlayModel::Prompt` で足りる。
 - **ブロックカーソルは今の型で足りる**: `CursorPlacement.shape` に `Block` と `Underline` があり、eve-tui は DECSCUSR に変換し、終了時に戻している。今は core が常に `Bar` を入れているだけなので、M43 で core が形を選ぶ。`shape` が `Block` のとき、`primary_cursor` は見せる文字の先頭のセルを指す。ビジュアルのように選択の `head` と見せる位置が 1 つずれる場合は、core が `PaneFrame.cursors` の主のセルと `primary_cursor` を **同じだけ** ずらす (frontend は 2 つが一致するセルを主とみなす)。副カーソルは形を持たず、反転 + 下線のまま (04 §9)。形を変えられない端末でも、モードは `StatusKind::Mode` の文字で分かる。
 
-**外部コマンドの確認** (M42。表示する中身の細目と文言は M42 の仕様の PR)
+**外部コマンドの確認** (M42)
 
 - **3 つ目の選択肢は、今の型で足りる**: `Confirm.choices` は任意の数で、3 つ以上の選択肢の確認が既にある (保存の競合など)。
-- **複数行のコマンドは、行としては並べられるが、全文を見せられない**: `details` は 1 行 = 1 つの `CellText` で渡せるが、TUI は幅を超えた行を右端の `…` で、入らない行を最後の行の `…` で切り、スクロールが無い (04 §8.3)。実行する引数の後ろの方が画面の外に隠れるので、承認の材料として足りない (04 §8.3 の v1.L 要件 (d) も「切り詰めず」と書く)。そこで次の 2 つ (`CutPolicy::Wrap` と `details_first`) を足す。
+- **複数行のコマンドは、行としては並べられるが、全文を見せられない**: `details` は 1 行 = 1 つの `CellText` で渡せるが、TUI は幅を超えた行を `…` で切り、行数が足りないときは描ける最後の行を縮めて `…` を付け、残りを描かない。スクロールは無い (04 §8.3)。実行する引数の後ろの方が画面の外に隠れるので、承認の材料として足りない。そこで、**core が、frontend が必ず描ける下限の幅で行を分けておき** (切れない)、`details_first` で送る。描き方の規則は増やさない。
 
 | ID | 規則 |
 |---|---|
-| CFD-1 | **`CutPolicy::Wrap`**: frontend は、切らずに欄の内側の幅で折り返す (Span の間でだけ折る。語の境は見ない)。折り返した 2 行目からは字下げするなど、別の `details` の行と見分けられる形にする (引数の中身と折り返しの位置を合わせて、別の行に見せられないように)。`details` の行にだけ使い、ほかの欄には core が入れない |
-| CFD-2 | **`details_first`**: 描き始める `details` の添字 (既定 0 で、今と同じ見た目)。core が持ち、0 〜 `details.len() − 1` に丸める。0 より大きいとき、frontend は詳細の欄の最初の行を `…` にし、下に続きがあれば最後の行を `…` にする (値のとおりに描き、詰め直さない)。送るキーは PageUp / PageDown (割当は M42 で 07 §11.6 に足す。矢印と `Tab` は選択肢の移動のまま)。詳細が無ければ何もしない。確認が別の確認に置き換わったら 0 に戻す |
-| CFD-3 | **core が作る行**: 解決した実行ファイルの絶対パス・引数 (1 つずつ)・作業フォルダを、それぞれ独立した行にする (空白でつないだ 1 行にしない)。1 行は 64 セルまでで、長いものは続きの行と分かる形で分ける。改行・制御文字・双方向制御は可視の記号になる (INV-F1) ので、引数の中身で偽の行や警告を作れない。警告は色に頼らず文字で、詳細の先頭に置く |
+| CFD-1 | **下限の大きさは eve-view の純関数 1 つで決める**: `confirm_room(surface, choices)`。`surface` は `Resize` の大きさ (オーバーレイを置く場所。検索バー・タブライン・パネルを引かない)。`details` = `(cols − 8, rows − 6)` (飽和。今の eve-tui の式から: 枠は画面の幅 − 4 までで、枠と余白が 4。枠 2・本文 1・空行 1・ボタン 1・案内 1)。`choices_fit` = `Σ(label.width + 1) + 3 × (選択肢の数 − 1) ≤ cols − 8` (1 は選択の印、3 は間)。**約束**: frontend は、確認の詳細に `details` 以上の行と、(行の幅と `details.cols` の小さい方) 以上の幅を使い、`choices_fit` なら選択肢を全部描く。eve-tui の試験で、すべての大きさ (1×1〜200×60) についてこの約束を縛る (`chrome/confirm.rs`・`box_width`・`button_spans` を変えて破れば落ちる)。この式を変えるときは両方を同じ PR で直す |
+| CFD-2 | **行を分けるのは core**: 外部コマンドの確認では、core が元の項目 (見出しと中身) を持ち、`details.cols` の幅で行を作る (書記素の間でだけ分ける。全角をまたがせない)。`Resize` か幅の設定の変化で、`details.cols` か文字の幅が変わったら作り直す。ほかの確認の `details` は今のまま (分けず、送りもしない) |
+| CFD-3 | **core が作る行** (少なくとも次を、それぞれ独立した項目で出す。空白でつないだ 1 行にしない): 警告 (文字で、先頭に置く)、起動する実行ファイルの絶対パス、その実体 (リンク・別名の先。違うとき)、引数 (1 つずつ)、作業フォルダ、渡す範囲の大きさ、「このツールはプロジェクト内のコードを実行する可能性があります」(`spikes/S-28/REPORT.md` の「確認ダイアログに出すもの」)。**各行の先頭に core の見出しを付ける**: 項目の最初の行は「引数 3/12」のように種類と番号、続きの行は「続き」。**引数は始まりと終わりに印を付ける** (最初の行の見出しの後と、最後の行の末尾)。したがって引数の中身で偽の項目・警告・続きを作れない。**見えない文字**: `cell_text` は制御文字・双方向制御・不正バイトを可視の記号にする (INV-F1) が、**タブは空白 1 つ、全角空白などの空白は空白のまま** になる。そこで引数とパスは、`cell_text` に渡す前に、タブ・前後の空白・連続する空白・半角でない空白を見える形に置き換え、空の引数も印の組で見えるようにする。行の総数の上限は M42 で決め、超えたら確認を出さずに断る (省いて見せない) |
 | CFD-4 | **選択肢**: 既定とフォーカスの初期値は「キャンセル」。実行する選択肢 (今回だけ・覚える) はどちらも `destructive = true`。`reason_untrusted` は使わない (v1.L のまま) |
-| CFD-5 | **小さい画面**: 詳細の 1 行 (64 セル) を折り返した全部と前後の `…` が入らない大きさの間は、実行する選択肢を受けず、広げるよう知らせる (core が `Resize` の大きさを定数の下限と比べて決める。値は M42)。キャンセルはいつでも受ける |
-| CFD-6 | **待ち (04 §8.3.1) との関係**: 実行ファイルの解決は I/O でジョブになるので、この確認はいつもジョブの結果で開き、CFW-1 で待ちが自動で当たる。型は要らない。既定がキャンセル (CFW-4 の安全側) なので、打っている途中の `Enter` は実行にならず、キャンセルになる。PageUp / PageDown は CFW-5 と同じくいつでも受け、打鍵には数えるが、CFW-4 (b) の「選択肢を移していた」には数えない。v1.L の権限の確認の「表示直後 300 ms の入力は無視する」(04 §8.3 の (b)) は別の規則で、ここでは緩めない |
+| CFD-5 | **実行する選択肢を受ける条件** (全部を満たすまで、`Enter` もアクセラレータも受けず、足りない理由 (広げる・最後まで送る) を知らせる。キャンセルはいつでも受ける): (1) `choices_fit` が真 (選択肢が隠れたまま、アクセラレータだけで実行できないように)。(2) `details.rows ≥ 3` (送って読める最小。CFD-6)。(3) **すべての行を見せ終えた** (CFD-6。詳細が `details.rows` に入りきるなら、開いた時に満たす)。**見込みの値**: 選択肢が「今回だけ実行」(12 セル)・「覚えて実行」(10)・「[Esc] キャンセル」(16) なら 38 + 3 + 6 = 47 セルで、画面の幅 55 列以上が要る。行は `surface.rows ≥ 9` = 端末 12 行以上 (クローム 3 行)。したがって **40 列の端末では実行できない** (40×12 では詳細が 32 列 × 3 行で、読んでキャンセルはできる)。80×24 は 72 列 × 15 行。1 文字キーの表記 (`[X] `) を付けると 1 つにつき 4 セル増える。文言の長さは M42 でこの値を見て決める |
+| CFD-6 | **送り** (`details_first` = `f`、行の総数 `n`、下限の行数 `r = details.rows`)。**描き方**: `f = 0` は今の見た目のまま (入りきらなければ、描ける最後の行を縮めて `…` を付ける)。`f > 0` は、詳細の欄の 1 行目を `…` だけの行にし、2 行目から `details[f]` 以降を描く。下に続きがあれば、最後の行は `f = 0` と同じに縮めて `…` を付ける。**見えたと数える行** (下限の行数で数える): `…` を付けた行と `…` だけの行は数えない。`n ≤ r` なら全部。`f = 0` で入りきらなければ `0..r−1`。`f > 0` なら `f..f+r−2`、末尾まで入る (`f + r − 1 ≥ n`) なら `f..n`。**1 回の量** = `max(1, r − 2)` 行、`f` の上限 = `n − (r − 1)` (`n ≤ r` か `r < 2` なら 0)。**不変条件**: `r ≥ 3` なら、0 から末尾まで送ると、どの行も 1 度は全部が見える。実際の行数が下限より多い frontend でも成り立つ。core は「先頭から途切れずに見せ終えた行数」を持ち、`n` に達したら CFD-5 の (3) を満たす。**キー**: PageUp / PageDown (割当は M42 で 07 §11.6 に足す。矢印と `Tab` は選択肢の移動のまま)。**行を作り直したとき** (`Resize`): 見せ終えていれば、そのままにし、`f` は同じ項目の最初の行に合わせる (中身は同じ)。見せ終えていなければ、`f` と数えた行を 0 に戻す。**確認が置き換わったとき・中身が変わったとき** (CFD-7 のやり直しを含む) は、どちらでも 0 に戻す |
+| CFD-7 | **起動の直前の照合**: 確認の答えを受けたら、起動の直前に実行ファイルを解決し直し (ジョブ)、確認に出したもの (絶対パス・実体・識別・大きさ・更新時刻) と違えば **起動せず**、変わった点を詳細の先頭に出して確認をやり直す。**「覚える」も同じ照合に掛ける**: 記録は確認に出したものと結び付け、次に使うときに違えば覚えていない扱いにして確認を出す (記録の形式は M42。`spikes/S-28/REPORT.md` の `ResolvedExe` と「差し替えに気付いたとき」) |
+| CFD-8 | **待ち (04 §8.3.1) との関係**: 実行ファイルの解決は I/O でジョブになるので、この確認はいつもジョブの結果で開き、CFW-1 で待ちが自動で当たる。型は要らない。既定がキャンセル (CFW-4 の安全側) なので、打っている途中の `Enter` は実行にならず、キャンセルになる。PageUp / PageDown は CFW-5 と同じくいつでも受け、打鍵には数えるが、CFW-4 (b) の「選択肢を移していた」には数えない。v1.L の権限の確認の「表示直後 300 ms の入力は無視する」(04 §8.3 の (b)) は別の規則で、ここでは緩めない |
 
 **C2 の確認と、直す所** (v0.5.1 のコードで確かめた)
 
 | 追加 | C2 の形 | 直す所 |
 |---|---|---|
 | `Frame.panels` | `Vec` のフィールド (空が既定)。`Frame` に `#[non_exhaustive]` は付いていない (§8.4。C3 で付ける) | `Frame` を組む 2 か所 (eve-core の `layout/frame.rs` と eve-testkit の `ascii.rs`) に `panels: Vec::new()` |
-| `PanelModel`・`PanelBody`・`TreeRow` などの新しい型 | 追加だけ。enum は `#[non_exhaustive]`、struct は付けない | なし |
-| `FocusTarget::Panel`・`HintContext::Panel`・`ChromeTarget::PanelRow` / `Panel`・`StatusKind::Mode`・`CutPolicy::Wrap` | `#[non_exhaustive]` の enum への変種 | eve-view の外の `match` は既定の腕を持つ。eve-view の中の `match` だけ見直す |
-| `Confirm.details_first` | 既定が 0 のフィールド。変種そのものには `#[non_exhaustive]` が無い | `Confirm` を組む所 (製品のコードは eve-core の `ui_model/chrome.rs` の 1 か所)、試験の中の組み立て、`..` の無い分解 |
+| `PanelModel`・`PanelBody`・`TreeModel`・`TreeRow` などの新しい型と、`Frame` の関数 3 つ・`confirm_room` | 追加だけ。enum は `#[non_exhaustive]`、struct は付けない | なし |
+| `FocusTarget::Panel`・`HintContext::Panel`・`ChromeTarget::PanelRow` / `Panel`・`StatusKind::Mode` | `#[non_exhaustive]` の enum への変種 | eve-view の外の `match` は既定の腕を持つ。eve-view の中の `match` だけ見直す |
+| `Confirm.details_first` | 既定が 0 のフィールド (変種の中)。変種そのものには `#[non_exhaustive]` が無い | `Confirm` を組む所 (製品のコードは eve-core の `ui_model/chrome.rs` の 1 か所)、試験の中の組み立て、`..` の無い分解 |
+| `Query::Windows` の focus | **型の追加ではない** (答えの値の修正) | 別の `fix` の PR (M41 の前)。この表の PR では変えない |
 
-`cargo semver-checks` は、`#[non_exhaustive]` の無い struct と変種への公開フィールドの追加を破壊的変更と報告する見込み (`0.y` の y を上げる版では許す、12 §4.2)。実際の報告は、M37 の CI への導入で確かめる (未確認)。`CHANGELOG.md` の `eve-view:` の行と `contract-change` のラベルは、**型を足す実装の PR** で付ける。
+実装の PR は、`CHANGELOG.md` に `eve-view:` の行と、外部の消費者の移行手順 (`Frame` を組む所に `panels: Vec::new()`、`Confirm` を組む所に `details_first: 0`、分解する所に `..`) を書き、`contract-change` のラベルを付ける。`cargo semver-checks` のゲートで何と比べるかは `chore/ci-public-api` の PR が決めるので、それに従う。
 
-**実装の順**: `Span.text` は替えない (10 の OQ-222) → パネル (M41。`panels` と関連の型・変種を「パネルの土台」の PR で全部足し、TUI とヘッドレスの描画を同じ PR に含める) → 外部コマンドの確認 (M42) → モードの表示 (M43)。構文のロールは eve-view を変えない (色は core が `Span.style` に解決する)。
+**実装の順**: `Span.text` は替えない (10 の OQ-222) → `Query::Windows` の focus の修正 (別の `fix`) → パネル (M41。`panels` と関連の型・変種・関数を「パネルの土台」の PR で全部足し、TUI とヘッドレスの描画を同じ PR に含める。**最小のファイルツリーのパネル (`Notice` の 1 行でよい) と開閉・フォーカスの経路もこの PR に含め**、下の受入を `Editor` を通して試せるようにする) → 外部コマンドの確認 (M42) → モードの表示 (M43)。構文のロールは eve-view を変えない (色は core が `Span.style` に解決する)。
+
+**後の仕様の PR に残すもの**
+
+| PR | 決めること |
+|---|---|
+| M41 | 長い名前の全体を見せる場所。`▶` の使い分け (パネルの見出し・選択の行・ペインの見出し・タブ) と、ASCII の縮退で選択の印と閉じた印がどちらも `>` になる重なり。パネルが隠れてフォーカスが移った直後の打鍵が本文に入ることの扱い。パネルから文書を開いた後のフォーカス。見出しに外部由来の名前 (ルートの名前) を入れるか (入れるなら幅危険書記素の扱いも)。文言のキー |
+| M42 | PageUp / PageDown の代わりのキーと `nav_hint` の文。**実行する選択肢に 1 文字キーを付けない案 (推奨)**。見た目の似た文字 (ホモグリフ) の警告。右から左の文字を含む引数の見え方の既知の制約。印・見出しの文字と、可視の記号と同じ文字列 (`<U+…>` など) が中身にあるときの区別。行の総数の上限 |
+| M43 | パネルにフォーカスがある間のモードの表示と、編集面に戻ったときのモード。文言のキー |
 
 **受入の観点** (実装の PR が試験で確かめる)
 
 | 対象 | 観点 |
 |---|---|
 | 変わらないこと | `panels` が空・`details_first = 0`・`keys.preset` が既定のとき、既存の ASCII の Frame と L4 のゴールデンが 1 つも変わらない |
-| 狭い端末 (M41) | 端末の大きさ (20×5〜200×60) とペインの木の組の性質試験で、上の不変条件が成り立つ。境目は、葉が 1 つのときの `W` = 37 / 38 と、中身がちょうど 15・30 になる幅。隠れる・戻る・分割で縮む・隠れたときのフォーカスの移りとメッセージの回数 |
+| 狭い端末 (M41) | 端末の大きさ (20×5〜200×60。`W` = 0・1・65,535 も) とペインの木の組の性質試験で、上の不変条件が成り立つ。境目は、葉が 1 つのときの `W` = 37 / 38 と、中身がちょうど 15・30 になる幅。隠れる・戻る・分割で縮む・隠れたときのフォーカスの移りとメッセージの回数。**パネルを出したまま分割して、縮退していないのに `info.pane.collapsed` が出ない**。隠れている間の `Degraded` の項目と、開閉・フォーカスの操作 |
 | `Resize` (M41) | パネル・タブライン・検索バーの出し入れを重ねても、TUI が `Resize` を送らない (`HeadlessFrontend` でも TUI でも `Frame.size` が同じ) |
-| 位置 (M41) | タブラインと同時・検索バーと同時・ペイン 2 つ以上で、ハードウェアカーソル・副カーソル・見出し・区切り・本文のクリックとドラッグが `surface_left` の分だけずれる。全角の文字がパネルの境にまたがらない |
-| フォーカス (M41) | パネル → オーバーレイ → 閉じるとパネルへ戻る。パネル → 検索バー → 閉じると編集面。パネルの間の `Text` (全角を含む)・`Paste`・遅れて届いた `ClipboardContent` で、文書の `Revision` が変わらない。`Query::Windows` の focus が `Frame.focus` と同じ |
-| マウス (M41) | 行・見出し・空き・境の左 `Down` の対象、ホイール、渡さない操作。Frame の後に一覧が替わったときの古い `PanelRowId` と、閉じたパネルへの入力を捨てる。ドラッグの途中でパネルが出入りしたとき、今の幾何で続く (PANE-12 (j) の (7) と同じ) |
-| 見た目 (M41) | 無色の段と ASCII の縮退を重ねても、選択・フォーカス・除外・開閉が文字で分かる。長い名前・深い階層・全角の名前・制御文字と双方向制御を含む名前 |
-| 確認 (M42) | 数百セルの引数・改行や双方向制御を含む引数・空の引数・100 個の引数を、80 列と 40 列で端まで送って全部読める。送った後のリサイズと、確認の置き換わり。待ちの 300 ms の間と後の `Enter`・アクセラレータ。小さい画面で実行できない |
+| 位置 (M41) | タブラインと同時・検索バーと同時・ペイン 2 つ以上で、ハードウェアカーソル・副カーソル・見出し・区切り・本文のクリックとドラッグが `surface_origin()` の分だけずれる。全角の文字がパネルの境にまたがらない。幅危険書記素の名前の行が、変化したときに行全体で出し直される |
+| フォーカス (M41) | パネル → オーバーレイ → 閉じるとパネルへ戻る。パネル → 検索バー → 閉じると編集面。検索バー → パレットからファイルツリーへ → 検索バーが閉じている。ペインが 1 つのときも、本文のクリック・`Esc` で編集面へ戻る。`Esc` の順 (警告 → パネル → 読込の中止)。パネルの間の `Text` (全角・複数書記素)・`Paste`・遅れて届いた `ClipboardContent` で、文書の `Revision` が変わらず、知らせが 1 回出る。`Query::Windows` の focus が `Frame.focus` と同じ |
+| 選択 (M41) | 選択の項目が消えた後の `Enter`・窓の外の選択での `Enter` が、別のファイルを開かない。窓が 0 行のときのキー |
+| マウス (M41) | 行・見出し・空きの左 `Down` の対象、境の上では何も渡さない、ホイールが core に届く、渡さない操作。Frame の後に一覧が替わったときの古い `PanelRowId` と、閉じたパネルへの入力を捨てる。ドラッグの途中でパネルが出入りしたとき、今の幾何で続く (PANE-12 (j) の (7) と同じ) |
+| 見た目 (M41) | 無色の段と ASCII の縮退を重ねても、選択・フォーカス・除外・開閉が文字で分かる。長い名前・深い階層 (`depth` = 65,535 も)・全角の名前・制御文字と双方向制御を含む名前 |
+| 確認 (M42) | `confirm_room` の約束 (eve-tui の試験)。CFD-6 の不変条件の性質試験 (`n` と `r ≥ 3` の組)。数百セルの引数・改行や双方向制御を含む引数・空の引数・前後と連続の空白・タブ・全角空白・「続き」や「引数 1/1」で始まる引数・100 個の引数。見せ終える前・選択肢が入らない幅・3 行に足りない大きさでは、`Enter` でもアクセラレータでも実行できない。送った後のリサイズと、確認の置き換わり。待ちの 300 ms の間と後。確認の後の実行ファイルの差し替え (今回だけ・覚えるの両方) |
 | モード (M43) | 幅を 20 列まで縮めてもモードの項目が残る。カーソルの形が終了とパニックで戻る。`Block` のとき全角の文字の先頭のセルを指す。複数カーソルの主と副の区別 |
 
 **退けた案と理由**
@@ -1480,12 +1521,13 @@ StatusKind::Mode
 | 案 | 理由 |
 |---|---|
 | core は希望の側と大きさだけを渡し、frontend がパネルを配置する (v0.5 までの §8.1) | 出し入れのたびに `Resize` の往復と 1 反復の遅れが要り、ヘッドレスと TUI で列が変わり得る。ペインの最小 (core が持つ) と隠す判断を frontend が二重に持つ。タブラインは core が引く形で動いている |
+| ペインが 2 つ以上のときに、パネルの中身を 15〜20 列に抑える | 式が複雑になる。「縮めてから隠す」で足りる |
 | マウスで行番号を渡す | 一覧のジョブの結果で行がずれると、押した行と違うファイルを開く |
-| `PanelModel` に平たい `rows` / `footer` / `badge` を置く | 検索結果やチャットが別の形の行を要るときに、意味の変更になる (C2 で許されない)。`footer` などは、要るときに `Option` で足せる |
+| `PanelModel` に平たい `rows` / `footer` / `badge` を置く | 検索結果やチャットが別の形の行を要るときに、意味の変更になる (C2 で許されない)。`footer` などは、要るときに足せる |
+| frontend に折り返させる (`CutPolicy::Wrap`) | 折り返した後の行数を core が知らず、「全部を見せ終えたか」を判定できない。折り返しの位置を使って別の行に見せる余地も残る。下限の幅で core が分ければ、描き方の規則が増えない |
 | 確認に `[V] 全部を見る` を足し、別のオーバーレイで見せる | 見る画面と選ぶ画面が分かれ、見ずに選ぶ道が残る。確認の置き換わりと待ちの規則も増える |
-| core が frontend の枠の幅を推して折り返しておく | 配置は frontend が決める (ADR-0008)。枠の形が違う frontend で切れる |
+| core が、frontend の実際の枠の幅を知って行を分ける | 配置は frontend が決める (§8.1 / §8.3)。下限だけを約束すれば、枠の形は自由のまま |
 | 詳細のスクロールの位置を frontend だけが持つ | キーを解く core に位置が無く、ヘッドレスで試せない |
-| 折り返した後の行の単位で送る | core は折り返した後の行数を知らない。`details` の行の単位なら core だけで決まる (1 行を 64 セルに抑えるのはこのため) |
 | `SpanText` (小さな文字列の型) に替える | S-27 の (10) で、確保に帰せる増分が基準の内側だった (10 の OQ-222) |
 
 ### 8.3 レイアウト責任
@@ -1512,11 +1554,12 @@ TUI と、ヘッドレスの消費者 (シナリオ・駆動 API・ヘッドレ�
 |---|---|---|---|---|
 | **C0 流動** | v0.1 の M1 (ヘッドレス core) 完了まで | 何でも (ただし §8.2 の骨格は維持) | core 内で完結 | — |
 | **C1 二重消費** | v0.1 の M2 (TUI 表示)。消費者は TUI とヘッドレスの Frame 消費者 (シナリオの ASCII Frame・ヘッドレス参照レンダラ。契約テストの Frame JSON は後の版、駆動 API は v0.2 以降) | 追加・変更可。ただし **すべての消費者を同一 PR で更新** | PR の説明に変更内容を書く (契約変更要求の Issue の起票は C3 までに作る、上の「C3 までの運用」) | 変更ごとに `CHANGELOG.md` に `eve-view:` の 1 行 (`CONTRACT_VERSION` は C3 まで 0) |
-| **C2 ソフト凍結** | v0.1 の M2 の完了時 (M3 の端末に依存する部分を始める時点。08 §2.2、OQ-123) | **追加のみ** (`#[non_exhaustive]` 型への変種・`Option` / `Default` 付きフィールドの追加)。削除・意味の変更は不可 | 破壊的変更は PR で core と各消費者の担当が合意する (RFC の手続きは後の版) | 全シナリオの ASCII Frame のスナップショット。後の版で Frame JSON ゴールデンを全シナリオで固定 (契約テスト) |
+| **C2 ソフト凍結** | v0.1 の M2 の完了時 (M3 の端末に依存する部分を始める時点。08 §2.2、OQ-123) | **追加のみ** (`#[non_exhaustive]` 型への変種・`Option` か既定値の決まったフィールド (変種の中を含む) の追加)。削除・意味の変更は不可 | 破壊的変更は PR で core と各消費者の担当が合意する (RFC の手続きは後の版) | 全シナリオの ASCII Frame のスナップショット。後の版で Frame JSON ゴールデンを全シナリオで固定 (契約テスト) |
 | **C3 契約版 1** | **TUI 完成時のレビュー** (OQ-151。v0.1 のリリースゲートにしない、ADR-0039。v0.1〜v1.0 は C2 を維持し、`CONTRACT_VERSION` は 0 のまま) | C2 と同じ。`CONTRACT_VERSION = 1` を固定し、以降の追加はマイナー扱い | 破壊的変更は契約版 2 として並行期間を置く (直近 2 版を eve-host / 駆動 API が受理。外部の消費者があるときは公開側のリリース 2 回分以上、12 §4.2) | — |
 
 - **C2 を M2 の完了時にする理由**: M2 で TUI が v0.1 のすべての UI 部品 (パレット・プロンプト・確認・検索バー・メッセージ行。バッファ一覧とヘルプは v0.2) を一度描くので意味的モデルの不足は M2 で出尽くす。その後の M3 以降は文字コード・保存・検索で Frame は変わらない。
-- **予約型を C2 の対象から外す** (提案、OQ-178): v0.1 で生成も発火もしない予約の型と変種 (`Proposal` / `ProposalItem` / `Hunk` / `HunkState` / `HunkFlags` (§10.2.1)、`EditSummary` / `EditDelta` (§10.1)、`EditorEvent` と `Query` の予約の変種 (§10.1)、`OverlayModel::Diff`) は、最初の利用者 (v1.L の AI・LSP、v0.2 以降の駆動 API) の前に形を検証できないのに、M2 の完了時の C2 で「追加のみ」に凍結されると、形の誤りを直すのに破壊的変更の手続きが要る。そこで、予約の型は `eve_view::unstable` モジュール (`#[doc(hidden)]`) に置き、C2 / C3 の凍結の対象外とする (`CONTRACT_VERSION` も上げずに変えてよい)。既存の型の予約の変種 (`EditorEvent::SelectionChanged` 等・`OverlayKind::Diff`) は変種名だけを残し、中身の型は `unstable` の型を指す。最初の利用者の版でその型を `unstable` から通常の位置に移し、そこから凍結の対象にする。代替は「型を置かず名前だけを予約する」(本文の型の定義を文書だけに残し、コードには最初の利用者の版で入れる。10 の OQ-178)。**パネルのモデル** は `unstable` に置かれないまま v0.5 まで来たので、v0.6 の M41 で通常の位置に新しく作る (形は M37 で決めた §8.2.1。足した時から C2 の対象)。
+- **予約型を C2 の対象から外す** (提案、OQ-178): v0.1 で生成も発火もしない予約の型と変種 (`Proposal` / `ProposalItem` / `Hunk` / `HunkState` / `HunkFlags` (§10.2.1)、`EditSummary` / `EditDelta` (§10.1)、`EditorEvent` と `Query` の予約の変種 (§10.1)、`OverlayModel::Diff`) は、最初の利用者 (v1.L の AI・LSP、v0.2 以降の駆動 API) の前に形を検証できないのに、M2 の完了時の C2 で「追加のみ」に凍結されると、形の誤りを直すのに破壊的変更の手続きが要る。そこで、予約の型は `eve_view::unstable` モジュール (`#[doc(hidden)]`) に置き、C2 / C3 の凍結の対象外とする (`CONTRACT_VERSION` も上げずに変えてよい)。既存の型の予約の変種 (`EditorEvent::SelectionChanged` 等・`OverlayKind::Diff`) は変種名だけを残し、中身の型は `unstable` の型を指す。最初の利用者の版でその型を `unstable` から通常の位置に移し、そこから凍結の対象にする。代替は「型を置かず名前だけを予約する」(本文の型の定義を文書だけに残し、コードには最初の利用者の版で入れる。10 の OQ-178)。**パネルのモデル** は `unstable` に置かれないまま v0.5 まで来たので、v0.6 の M41 で通常の位置に新しく作る (形は M37 で決めた §8.2.1。下の「v0.6 で足す型の凍結」)。
+- **v0.6 で足す型の凍結** (v0.6 の M37): §8.2.1 の型・変種・関数は、足してから **v0.6.0 の RC の凍結まで** は C1 と同じ扱いにする (消費者 (TUI と eve-testkit) を同じ PR で直し、`CHANGELOG.md` の `eve-view:` の行を書けば、形を変えてよい。先に §8.2.1 を直す)。凍結から C2 の対象にする。v0.5 までの型は、その間も C2 のまま。理由: 最初の利用者 (M41〜M43) の実装が終わる前に凍結すると、形の誤りを直すのに破壊的変更の手続きが要る (予約型を C2 から外したのと同じ考え)。
 - **外部の消費者の追従** (ADR-0038): 契約変更要求は **公開リポジトリの消費者 (TUI とヘッドレス参照レンダラ) を同一 PR で更新** し、外部の消費者は並行期間内に追従する。1 つの消費者の都合だけで破壊的変更を入れない。
 - **C1 で潰しておく破壊的変更の候補**: `PaneFrame.hit` の粒度、`CursorPlacement` の形状・IME 候補窓位置、`OverlayModel::List` のスクロール位置、`StatusModel` 項目の優先度 (省略順)、アクセシビリティ用に編集面の論理行テキストを Span から再構成できるか。
 - **CI の検査** (後の版。v0.1 は `HeadlessFrontend` の ASCII Frame のテストを置く): frontend-parity ジョブと Frame JSON ゴールデン (`CONTRACT_VERSION` の更新を伴わない変化は失敗)。parity は全ヘッドレス統合シナリオを TUI (仮想端末 `VirtualScreen`) と `eve-testkit` のヘッドレス参照レンダラの 2 つで実行し、編集面のセル占有 (`CellOccupancy`) を比較する (クロームは差があってよい)。TUI が Frame を忠実に描いていること (幅・継続セル・スタイルの段) と、Frame がレンダラ非依存に解釈できることを確かめる。詳細は 09。

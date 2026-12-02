@@ -692,6 +692,7 @@ v0.1 で設定ファイル (`config.toml`、ユーザー層) から読む **公�
 |---|---|
 | 編集面 | `editor` → `global` |
 | 検索バー | `search` → `prompt` → `global` |
+| ファイルツリーのパネル (**v0.6 の M41 で足す予告**。`FocusTarget::Panel(PanelId::Files)`、02 §8.2.1) | `panel.files` → `global` (順と割当は M41 の仕様の PR で確定する。文字の照合は単一書記素の `Text` だけ、PNL-9) |
 | 入力プロンプト (開く・行へ移動・名前を付けて保存・引数の入力) | `prompt` → `global` |
 | コマンドパレット | `palette` → `list` → `prompt` → `global` |
 | バッファ一覧 (v0.2) | `list` → `prompt` → `global` |
