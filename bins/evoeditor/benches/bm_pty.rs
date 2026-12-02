@@ -40,7 +40,10 @@
 //! - **BM-204w** (v0.5 の M33 の段 8): BM-204 と同じ測り方 (最初の Frame の 10 秒後から 60 秒間の CPU 使用率) を、別々の
 //!   ディレクトリの 10 個のファイルを開いて監視している状態で (`--only 204w`。01 FR-117 AC-10、NFR-204 AC-1)。
 //! - **BM-117w** (参考、v0.5 の M33 の段 8): 10 個のファイルを開き、表示していない文書のファイルを外部で書いてから、その文書の
-//!   外部変更の知らせ (印と同じ照合の結果のメッセージ行) が画面に出るまで (`--only 117w`。端末込み、30 回)。
+//!   外部変更の知らせ (印と同じ照合の結果のメッセージ行) が画面に出るまで (`--only 117w`。端末込み、30 回)。`--workspace-tree`
+//!   を付けると、同じことを横断検索を走らせている間にも測る (**BM-117w-search**。知らせの出た Frame にまだ検索中の表示がある回
+//!   だけ数える)。BM-204w の行には参考の起床の回数も付く (Windows は `Thread` の文脈切替の差、Linux は `strace -c` があるときだけ。
+//!   無ければ「未測定」)。
 //!
 //! どのビルドでも測る、端末込みの参考値 (`ConPTY` を挟むので実際の Windows Terminal より遅めに出る。判定には使わない):
 //! - **BM-101c / 102c**: spawn → 最初の画面 (ステータスバーの `無題-1` / ファイルの先頭) が端末に届くまで。
@@ -1232,9 +1235,145 @@ fn watch_files(dir: &Path, tag: &str, n: usize) -> Vec<PathBuf> {
         .collect()
 }
 
+/// BM-204w の参考の記録: 計測の間の、対象のプロセスの起床の回数 (1 秒あたり)。
+enum Wakeups {
+    /// 1 秒あたりの回数。
+    PerSec(f64),
+    /// 測れなかった (理由)。失敗にしない。
+    Unmeasured(String),
+}
+
+impl Wakeups {
+    /// JSON の行へ足す項目 (`,"k":v` の形)。
+    fn json(&self) -> String {
+        match self {
+            Wakeups::PerSec(v) => format!(",\"wakeups_per_s\":{v:.2}"),
+            Wakeups::Unmeasured(why) => {
+                format!(",\"wakeups\":\"未測定\",\"wakeups_why\":{why:?}")
+            }
+        }
+    }
+
+    /// 文の行へ足す説明。
+    fn text(&self) -> String {
+        match self {
+            Wakeups::PerSec(v) => format!("、起床 (参考) {v:.2} 回/秒"),
+            Wakeups::Unmeasured(why) => format!("、起床 (参考) 未測定 ({why})"),
+        }
+    }
+}
+
+/// Windows: 対象のプロセスのスレッドの文脈切替の累積 (`Win32_PerfRawData_PerfProc_Thread` の `ContextSwitchesPersec` の生の値の
+/// 合計。S-24 の測り方)。PowerShell で読む (既存の `proc_stat` と同じ手段。新しい依存は足さない)。
+#[cfg(windows)]
+fn context_switches(pid: u32) -> Result<u64, String> {
+    let script = format!(
+        "$s = (Get-CimInstance Win32_PerfRawData_PerfProc_Thread -Filter 'IDProcess={pid}' | Measure-Object ContextSwitchesPersec -Sum).Sum; if ($null -eq $s) {{ 'none' }} else {{ [uint64]$s }}"
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &script])
+        .output()
+        .map_err(|e| format!("powershell を起こせない: {e}"))?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.trim()
+        .parse()
+        .map_err(|_| format!("文脈切替の数を読めない: {:?}", text.trim()))
+}
+
+/// 起床の回数の計測 (CPU 時間の読みの間に挟む)。Windows は文脈切替の累積の差。
+#[cfg(windows)]
+struct WakeProbe(Result<(u64, Instant), String>);
+
+#[cfg(windows)]
+impl WakeProbe {
+    fn start(pid: u32, _secs: u64) -> WakeProbe {
+        WakeProbe(context_switches(pid).map(|c| (c, Instant::now())))
+    }
+
+    fn finish(self, pid: u32) -> Wakeups {
+        match self.0 {
+            Err(why) => Wakeups::Unmeasured(why),
+            Ok((c0, t0)) => match context_switches(pid) {
+                Ok(c1) if c1 >= c0 => {
+                    Wakeups::PerSec((c1 - c0) as f64 / t0.elapsed().as_secs_f64())
+                }
+                Ok(_) => Wakeups::Unmeasured("スレッドの終了で累積が減った".to_owned()),
+                Err(why) => Wakeups::Unmeasured(why),
+            },
+        }
+    }
+}
+
+/// Linux など: `strace -c -f -p <pid>` を計測の間だけ付けて、起床に当たる呼び出し (futex・epoll・poll・select・nanosleep) の
+/// 回数を数える。`strace` が無い・付けられないときは「未測定」。
+#[cfg(not(windows))]
+struct WakeProbe(Result<(std::process::Child, u64), String>);
+
+#[cfg(not(windows))]
+impl WakeProbe {
+    fn start(pid: u32, secs: u64) -> WakeProbe {
+        let spawned = std::process::Command::new("strace")
+            .args(["-c", "-f", "-p", &pid.to_string()])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .map(|c| (c, secs))
+            .map_err(|e| format!("strace を起こせない: {e}"));
+        WakeProbe(spawned)
+    }
+
+    fn finish(self, _pid: u32) -> Wakeups {
+        use std::io::Read;
+        const WAKE: [&str; 10] = [
+            "futex",
+            "epoll_wait",
+            "epoll_pwait",
+            "epoll_pwait2",
+            "poll",
+            "ppoll",
+            "select",
+            "pselect6",
+            "nanosleep",
+            "clock_nanosleep",
+        ];
+        let (mut child, secs) = match self.0 {
+            Ok(v) => v,
+            Err(why) => return Wakeups::Unmeasured(why),
+        };
+        // SIGINT で strace に集計を出させる (`kill` コマンド経由。unsafe を使わない)
+        let _ = std::process::Command::new("kill")
+            .args(["-INT", &child.id().to_string()])
+            .status();
+        let mut text = String::new();
+        if let Some(mut e) = child.stderr.take() {
+            let _ = e.read_to_string(&mut text);
+        }
+        let _ = child.wait();
+        if !text.contains("syscall") {
+            return Wakeups::Unmeasured(format!(
+                "strace の集計が無い: {}",
+                text.lines().next().unwrap_or("")
+            ));
+        }
+        // 列: % time, seconds, usecs/call, calls, [errors,] syscall
+        let calls: u64 = text
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                let name = f.last()?;
+                if !WAKE.contains(name) {
+                    return None;
+                }
+                f.get(3)?.parse::<u64>().ok()
+            })
+            .sum();
+        Wakeups::PerSec(calls as f64 / secs as f64)
+    }
+}
+
 /// BM-204w: 別々のディレクトリの 10 個のファイルを開いて (監視は 10 個の親ディレクトリ、05 §12.2)、最初の Frame の 10 秒後から
-/// `cpu_secs` 秒間の CPU 使用率 (%)。
-fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> f64 {
+/// `cpu_secs` 秒間の CPU 使用率 (%) と、同じ間の起床の回数 (参考)。
+fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> (f64, Wakeups) {
     let files = watch_files(dir, "w204", 10);
     let args: Vec<&str> = files.iter().map(|f| f.to_str().expect("パス")).collect();
     let (t, _) = Term::start(&args, "", None);
@@ -1242,9 +1381,11 @@ fn idle_watch_cpu(dir: &Path, cpu_secs: u64) -> f64 {
     thread::sleep(Duration::from_secs(10));
     let pid = t.child.process_id().expect("pid");
     let (_, cpu0) = proc_stat(pid);
+    let probe = WakeProbe::start(pid, cpu_secs);
     thread::sleep(Duration::from_secs(cpu_secs));
+    let wakeups = probe.finish(pid);
     let (_, cpu1) = proc_stat(pid);
-    (cpu1 - cpu0) / cpu_secs as f64 * 100.0
+    ((cpu1 - cpu0) / cpu_secs as f64 * 100.0, wakeups)
 }
 
 /// BM-117w (参考): 10 個のファイルを開き (表示は最初の 1 つ)、表示していない文書のファイルを外部で書いてから、その文書の
@@ -1282,6 +1423,88 @@ fn watch_notice_latency(dir: &Path, n: usize) -> Vec<Duration> {
         out.push(start.elapsed());
     }
     out
+}
+
+/// BM-117w-search (参考): BM-117w と同じ測り方を、10 万ファイルの木 `tree` で横断検索を走らせている間にする。回ごとに、
+/// 一致しない語で横断検索を始め (検索中の表示が出るまで待つ)、外部で書き、知らせが画面に出た同じ Frame にまだ検索中の表示が
+/// あることを確かめる。検索が先に終わっていた回は数えない (数えなかった回数も返す。多すぎれば失敗)。
+fn watch_notice_latency_search(dir: &Path, tree: &Path, n: usize) -> (Vec<Duration>, usize) {
+    let files = watch_files(dir, "w117s", 10);
+    let tree_s = tree.to_str().expect("木のパス");
+    let mut args: Vec<&str> = vec!["--workspace", tree_s];
+    args.extend(files.iter().map(|f| f.to_str().expect("パス")));
+    let screen = |t: &Term| t.parser.lock().unwrap().screen().contents();
+    let mut out = Vec::with_capacity(n);
+    let mut skipped = 0usize;
+    // 印の付いた文書は 2 度目の変更で知らせない (WATCH-7) ので、表示していない 9 個を 1 度ずつ書いたら起動し直す
+    let per = files.len() - 1;
+    let mut term: Option<Term> = None;
+    let mut used = per;
+    while out.len() < n {
+        assert!(
+            skipped <= n * 2,
+            "検索が先に終わる回が多すぎる ({skipped} 回)。木が小さい"
+        );
+        if used == per {
+            drop(term.take());
+            let (t, _) = Term::start(&args, "", None);
+            t.wait("最初の画面", || t.ready.load(Ordering::Acquire));
+            // 監視の登録 (io の作業) が済むまで待つ
+            thread::sleep(Duration::from_secs(2));
+            term = Some(t);
+            used = 0;
+        }
+        let t = term.as_mut().expect("端末");
+        // 横断検索を開き、一致しない語を入れる (全件の走査が走り続ける)
+        t.send(b"\x0b");
+        thread::sleep(Duration::from_millis(150));
+        t.send(b"f");
+        t.wait("横断検索のオーバーレイ", || {
+            screen(t).contains("ワークスペースを検索 [Aa")
+        });
+        t.send(b"zqxj");
+        let started = Instant::now();
+        let mut running = false;
+        while started.elapsed() < Duration::from_secs(10) {
+            if screen(t).contains("検索中") {
+                running = true;
+                break;
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        if running {
+            let k = 1 + used;
+            used += 1;
+            let want = format!("w117s{k}.txt が外部で変更されました");
+            let start = Instant::now();
+            std::fs::write(&files[k], format!("w117s {k} run {}\n", out.len())).expect("書く");
+            let snap = loop {
+                let s = screen(t);
+                if s.contains(&want) {
+                    break s;
+                }
+                assert!(
+                    start.elapsed() < WAIT,
+                    "待っても外部変更の知らせにならない。画面:\n{s}"
+                );
+                thread::sleep(Duration::from_millis(1));
+            };
+            let d = start.elapsed();
+            // 知らせの出た Frame にまだ検索中の表示がある = 検索を走らせている間に届いた知らせ
+            if snap.contains("検索中") {
+                out.push(d);
+            } else {
+                skipped += 1;
+            }
+        } else {
+            // 書く前に検索が終わっていた (書かないので文書の印は使わない)
+            skipped += 1;
+        }
+        // 検索を取り消して閉じる (次の回は開き直す)
+        t.send(b"\x1b");
+        thread::sleep(Duration::from_millis(300));
+    }
+    (out, skipped)
 }
 
 /// (Private Bytes, 累積の CPU 時間 (秒))。
@@ -2502,14 +2725,16 @@ fn main() {
         // FR-117 AC-10 / NFR-204 AC-1 (v0.5 の M33 の段 8): 別々のディレクトリの 10 個のファイルを開き、監視している状態の
         // アイドルの CPU 使用率 (BM-204 と同じ測り方)
         let cpu_secs = if quick { 10 } else { 60 };
-        let cpu = idle_watch_cpu(&dir, cpu_secs);
+        let (cpu, wakeups) = idle_watch_cpu(&dir, cpu_secs);
         if json {
             println!(
-                "{{\"id\":\"BM-204w\",\"n\":1,\"value\":{cpu:.4},\"unit\":\"%\",\"seconds\":{cpu_secs},\"quick\":{quick}}}"
+                "{{\"id\":\"BM-204w\",\"n\":1,\"value\":{cpu:.4},\"unit\":\"%\",\"seconds\":{cpu_secs},\"quick\":{quick}{}}}",
+                wakeups.json()
             );
         } else {
             println!(
-                "BM-204w 監視ありのアイドル時の CPU 使用率 (10 個のディレクトリ、{cpu_secs} 秒間): {cpu:.4} %"
+                "BM-204w 監視ありのアイドル時の CPU 使用率 (10 個のディレクトリ、{cpu_secs} 秒間): {cpu:.4} %{}",
+                wakeups.text()
             );
         }
     }
@@ -2524,6 +2749,24 @@ fn main() {
             json,
             true,
         );
+        // 横断検索を走らせている間の場面 (10 万ファイルの木が要る。BM-405 と同じ `--workspace-tree`)
+        match workspace_tree.as_deref() {
+            None => println!(
+                "(BM-117w-search は `--workspace-tree <cargo xtask gen-corpus --workspace large の木>` を付けたときだけ測ります)"
+            ),
+            Some(tree) => {
+                let (v, skipped) = watch_notice_latency_search(&dir, tree, n);
+                report_with(
+                    "BM-117w-search",
+                    "同じ測り方を、横断検索を走らせている間 (知らせの出た Frame に検索中の表示がある回だけ。端末込み、参考)",
+                    v,
+                    json,
+                    true,
+                    &format!(",\"skipped\":{skipped}"),
+                    &format!("  (検索が先に終わって数えなかった回 {skipped})"),
+                );
+            }
+        }
     }
 
     let _ = std::fs::remove_dir_all(&dir);
