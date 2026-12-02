@@ -34,8 +34,7 @@ fn open_as(h: &mut Harness, path: &str, enc: Option<Encoding>) {
     );
     h.run_jobs();
     if h.overlay() == "dialog" {
-        let w = h.editor.state().first_window().unwrap();
-        h.editor.handle_input(w, InputEvent::Text("r".into()));
+        h.answer_key("r");
         h.run_jobs();
     }
 }
@@ -429,6 +428,7 @@ fn iso_2022_jp_で_ascii_状態で始まらない行と終わらない行は確�
             save_as(&mut s, "/w/d.txt");
         }
         assert!(confirm_title(&s).is_some());
+        s.settle_confirm();
         s.keys("enter");
         s.run_jobs();
         let path = if in_place { "/w/c.txt" } else { "/w/d.txt" };

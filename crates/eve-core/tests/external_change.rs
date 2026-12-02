@@ -74,7 +74,7 @@ fn 編集中なら尋ね_無視した変更はフォーカス復帰で再び尋�
     h.fs.add_file("/w/a.txt", b"again!\n");
     focus(&mut h);
     assert_eq!(h.overlay(), "dialog");
-    h.keys("l");
+    h.answer_key("l");
     h.run_jobs();
     assert_eq!(h.doc_text(), "again!\n");
     assert!(!h.is_dirty());
@@ -87,7 +87,7 @@ fn 削除されたら尋ね_新規として保持すると次の保存で確認�
     h.fs.remove(&"/w/a.txt".into());
     focus(&mut h);
     assert_eq!(h.overlay(), "dialog");
-    h.keys("k");
+    h.answer_key("k");
     assert_eq!(h.overlay(), "");
     assert_eq!(
         h.doc_text(),
@@ -124,7 +124,7 @@ fn 削除されて閉じるを選ぶと_未編集なら閉じ_編集中なら未
     let mut h = opened();
     h.fs.remove(&"/w/a.txt".into());
     focus(&mut h);
-    h.keys("c");
+    h.answer_key("c");
     assert_eq!(h.overlay(), "");
     assert_ne!(h.doc_path().as_deref(), Some("/w/a.txt"));
 
@@ -132,7 +132,7 @@ fn 削除されて閉じるを選ぶと_未編集なら閉じ_編集中なら未
     h.text("x");
     h.fs.remove(&"/w/a.txt".into());
     focus(&mut h);
-    h.keys("c");
+    h.answer_key("c");
     assert_eq!(h.overlay(), "dialog", "未保存の確認 (FR-107)");
     assert_eq!(
         h.doc_path().as_deref(),
@@ -205,7 +205,7 @@ fn 無視した外部変更はステータスに出し_保存か再読込で消�
     h.keys("ctrl+s");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog");
-    h.keys("o");
+    h.answer_key("o");
     h.run_jobs();
     assert!(!h.is_dirty());
     assert!(!has_external_status(&mut h));
@@ -236,6 +236,6 @@ fn 未編集で読み直したときと_削除を新規として保持したと�
     h.fs.remove(&"/w/a.txt".into());
     focus(&mut h);
     assert_eq!(h.overlay(), "dialog");
-    h.keys("k");
+    h.answer_key("k");
     assert!(!has_external_status(&mut h));
 }

@@ -301,6 +301,12 @@ pub(crate) struct UiState {
     pub(crate) palette_recent: Vec<String>,
     /// 出ているオーバーレイ (確認・入力プロンプト)。モーダル。
     pub(crate) overlay: Option<crate::ui_model::overlay::Overlay>,
+    /// 非同期に開いた確認の、1 文字のキーを受けない待ち (04 §8.3.1)。利用者の操作の中で開いた確認と、確認以外のオーバーレイでは
+    /// `None`。`set_overlay` だけが作る。
+    pub(crate) key_wait: Option<crate::ui_model::overlay::KeyWait>,
+    /// 利用者の操作 (キー・文字・貼り付け・マウス・コマンド) の処理の中か。この間に開いた確認には待ちを当てない (04 §8.3.1 の
+    /// CFW-1)。既定は偽 (入口が立てない限り、開いた確認は待つ側になる)。
+    pub(crate) in_user_action: bool,
     /// 保存ジョブの完了後に続ける操作。
     pub(crate) continuations: BTreeMap<JobId, crate::ui_model::overlay::Continuation>,
     /// `Esc` で後続を取り消した保存ジョブ (03 §9.7 の `cancel_origin = User`)。取消しは送り済みで、結果を待つ。
@@ -424,6 +430,8 @@ impl EditorState {
             },
             ui: UiState {
                 overlay: None,
+                key_wait: None,
+                in_user_action: false,
                 continuations: BTreeMap::new(),
                 save_cancelled_by_user: BTreeSet::new(),
                 quit_chain: None,

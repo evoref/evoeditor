@@ -49,7 +49,7 @@ fn 巨大なファイルは読む前に見込みを示して_読み取り専用�
     // 読み取り専用で開く
     h.open("/w/big.txt");
     h.run_jobs();
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.doc_path().as_deref(), Some("/w/big.txt"));
     assert_eq!(h.doc_text(), "abc\n");
@@ -142,7 +142,7 @@ fn 読込の確保に失敗したら落ちずに中止して知らせる() {
     h.fs.set_fake_len("/w/big.txt", Some(1 << 60));
     h.open("/w/big.txt");
     h.run_jobs();
-    h.keys("r"); // 巨大ファイルの確認: 読み取り専用で開く
+    h.answer_key("r"); // 巨大ファイルの確認: 読み取り専用で開く
     h.run_jobs();
     assert!(
         h.messages().contains(&"msg.open.out_of_memory".to_owned()),
@@ -165,7 +165,7 @@ fn 再読込の確保に失敗したら旧本文のまま知らせる() {
     h.fs.set_fake_len("/w/a.txt", Some(1 << 60));
     h.cmd("file.reload");
     h.run_jobs();
-    h.keys("r"); // 巨大ファイルの確認
+    h.answer_key("r"); // 巨大ファイルの確認
     h.run_jobs();
     assert!(
         h.messages().contains(&"msg.open.out_of_memory".to_owned()),
@@ -217,7 +217,7 @@ fn 不正バイトの比率の確認で読み取り専用で開いた文書の�
         .with_file("/w/a.txt", SJIS_AIU);
     open_forced(&mut h, "/w/a.txt", Encoding::Utf8, false);
     assert_eq!(h.overlay(), "dialog", "不正バイトの比率の確認");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(h.overlay(), "");
     // `UserRequested` は `--readonly` だけの理由なので付かない
@@ -253,7 +253,7 @@ fn readonly_で開いた文書は比率の確認を経ても_user_requested_を�
         .with_file("/w/a.txt", SJIS_AIU);
     open_forced(&mut h, "/w/a.txt", Encoding::Utf8, true);
     assert_eq!(h.overlay(), "dialog", "--readonly でも確認は通常どおり出す");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(
         reasons(&h),
@@ -280,7 +280,7 @@ fn バイナリの確認で読み取り専用で開いた文書の理由は_bina
     h.open("/w/bin.dat");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "バイナリの確認");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(reasons(&h), [ReadOnlyReason::Binary]);
 }
@@ -294,7 +294,7 @@ fn utf32_の_bom_の確認で読み取り専用で開いた文書に_user_reques
     h.open("/w/a.txt");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "UTF-32 の BOM の確認");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     // 確認の理由は `Binary`。UTF-8 として読んだ BOM のバイト (FF FE) は不正バイトなので、読込の結果 (`Complete.detected`)
     // が `InvalidBytes` も付ける (03 §9.2 の「付く読み取り専用の理由の決め方」)
@@ -314,7 +314,7 @@ fn 巨大ファイルの確認で読み取り専用で開いた文書の理由�
     h.open("/w/big.txt");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "巨大ファイルの確認");
-    h.keys("r");
+    h.answer_key("r");
     h.run_jobs();
     assert_eq!(reasons(&h), [ReadOnlyReason::LargeFileViewer]);
 }

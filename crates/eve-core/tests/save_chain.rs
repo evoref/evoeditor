@@ -164,7 +164,7 @@ fn 取り消した保存のほかの失敗は単独の保存として選ばせ�
         "dialog",
         "保存の失敗の確認 (単独の保存の (e) の表)"
     );
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xabc", "再試行で保存できた");
     assert!(!quitted(&h), "後続は捨てたので終了しない");
@@ -254,7 +254,7 @@ fn 保存の確認のキャンセルはどれも中止を示し_パスを埋め�
     h.fs.fail_next(FsOp::WriteInPlace, FsErrorKind::BackupFailed);
     h.cmd("file.save");
     h.run_jobs();
-    h.text("o");
+    h.answer_key("o");
     assert_eq!(
         cancel_confirm_after_choice(&mut h),
         ABORTED,
@@ -449,7 +449,7 @@ fn 前の保存が失敗したら積んだ要求を捨て_確認の選択に任�
     h.text("y");
     h.cmd("file.save");
     h.run_jobs();
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xyabc");
     assert!(!h.is_dirty());
@@ -481,7 +481,7 @@ fn 後続のある保存_取り消した保存_退避先への保存の間の_fi
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.cmd("file.save");
     h.run_jobs();
-    h.keys("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "退避先への保存を待つ");
     h.clear_log();
     h.cmd("file.save");
@@ -603,7 +603,7 @@ fn 置換の一覧を作る間の保存要求は無視して知らせる() {
     h.cmd("file.save");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "表現不能の確認 (E3)");
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
     h.clear_log();
     h.cmd("file.save");
@@ -735,7 +735,7 @@ fn 保存を中止して終了の最中の_esc_は素通りする() {
     h.cmd("app.quit");
     h.advance_ms(5_000);
     assert_eq!(h.overlay(), "dialog", "保存中の終了の確認");
-    h.keys("q");
+    h.answer_key("q");
     h.keys("shift+left");
     h.keys("esc");
     assert!(
@@ -840,7 +840,7 @@ fn 置換の一覧を作る間の_app_quit_は無視して知らせる() {
     h.text("\u{1F600}");
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
     h.clear_log();
     h.cmd("app.quit");

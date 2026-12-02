@@ -21,7 +21,7 @@ const fn choice(id: &'static str, accel: char, destructive: bool) -> ChoiceDef {
     }
 }
 
-/// 提案ごとの確認ダイアログの名前 (`ui.confirm.<name>`) と選択肢 (先頭が既定)。
+/// 提案ごとの確認ダイアログの名前 (`ui.confirm.<name>`) と選択肢 (先頭が既定。先頭が破壊的なら「キャンセル」が既定)。
 fn dialog(kind: LeftoverKind) -> (&'static str, Vec<ChoiceDef>) {
     match kind {
         LeftoverKind::BakAndTmp => (
@@ -58,6 +58,12 @@ impl EditorState {
         }
         let l = self.io.leftovers.remove(0);
         let (name, choices) = dialog(l.kind);
+        // 破壊的な選択肢は既定にしない (04 §8.3): 退避名の削除だけの提案は「キャンセル」(選択肢の次) を既定にする
+        let default = if choices.first().is_some_and(|c| c.destructive) {
+            choices.len()
+        } else {
+            0
+        };
         let path = l.target.display();
         self.open_confirm(ConfirmState {
             name,
@@ -74,8 +80,8 @@ impl EditorState {
             ],
             choices,
             details: Vec::new(),
-            default: 0,
-            focused: 0,
+            default,
+            focused: default,
             message: None,
             action: ConfirmAction::Leftover(Box::new(l)),
         });

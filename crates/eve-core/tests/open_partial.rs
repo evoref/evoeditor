@@ -427,7 +427,7 @@ fn 確認からの再投入は先行表示の指定を引き継ぐ() {
     h.open("/w/a.txt");
     assert_eq!(run_count_partials(&mut h), 0);
     assert_eq!(h.overlay(), "dialog");
-    h.keys("r");
+    h.answer_key("r");
     assert_eq!(run_count_partials(&mut h), 1, "読み取り専用で開く");
 }
 

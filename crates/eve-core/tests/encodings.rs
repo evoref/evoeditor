@@ -46,7 +46,7 @@ fn open(h: &mut Harness, path: &str) {
 /// 不正バイトが多いファイルの確認(03 §8.3)が出ていれば「読み取り専用で開く」を選ぶ。
 fn accept_read_only(h: &mut Harness) {
     if h.overlay() == "dialog" {
-        h.text("r");
+        h.answer_key("r");
         h.run_jobs();
     }
 }
