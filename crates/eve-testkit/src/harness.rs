@@ -609,6 +609,13 @@ impl Harness {
         self.collect();
     }
 
+    /// ジョブを走らせずに、受け口に溜まっている結果 (取消しで積まれた `Cancelled`) だけを `Editor` に渡す (終わらないジョブが
+    /// ほかに残っている状態の試験用)。
+    pub fn deliver_ready(&mut self) {
+        let results = self.jobs.take_results();
+        self.deliver(results);
+    }
+
     /// 実行待ちのジョブをすべて取り消す (結果は次の `run_jobs` で `Editor` に届く)。
     pub fn cancel_jobs(&mut self) {
         self.jobs.cancel_all();

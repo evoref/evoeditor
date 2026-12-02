@@ -646,6 +646,11 @@ impl MemFs {
         self.st().fail_next.push((op, kind, Some(detail)));
     }
 
+    /// `fail_next` で仕掛けて、まだ起きていない失敗を取り消す。
+    pub fn clear_fail_next(&self) {
+        self.st().fail_next.clear();
+    }
+
     /// `op` を `k` 回 `Busy` で失敗させてから成功させる。
     pub fn busy_times(&self, op: FsOp, k: u32) {
         self.st().busy.insert(op, k);

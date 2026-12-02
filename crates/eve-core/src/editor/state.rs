@@ -310,6 +310,9 @@ pub(crate) struct UiState {
     pub(crate) quit_chain: Option<crate::ui_model::overlay::QuitChain>,
     /// 保存中に終了を求められている (03 §9.7 (f))。
     pub(crate) quit_wait: Option<crate::ui_model::quit_saving::QuitWait>,
+    /// 終了を進めるのを保留している (ほかの保存の連鎖の確認・入力などが片付いたら進める。03 §9.7 の「終了を進める前に
+    /// 待つもの」)。
+    pub(crate) quit_resume: bool,
     /// 「保存を中止して終了」の最中 (保存ジョブがすべて終わったら終了する)。
     pub(crate) quit_abort: Option<crate::ui_model::quit_saving::QuitAbort>,
     /// 今の終了の要求の終了コード (`app.quit` / `app.save_and_quit` は 0、`app.quit_with_error` は 4。07 §18.4)。
@@ -425,6 +428,7 @@ impl EditorState {
                 save_cancelled_by_user: BTreeSet::new(),
                 quit_chain: None,
                 quit_wait: None,
+                quit_resume: false,
                 quit_abort: None,
                 quit_code: 0,
                 config_diagnostics: Vec::new(),

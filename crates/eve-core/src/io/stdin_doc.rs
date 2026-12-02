@@ -225,7 +225,8 @@ impl EditorState {
         match (id, &cont) {
             ("open", _) => match self.stdin_job_of(doc) {
                 Some(job) => {
-                    self.ui.continuations.insert(job, cont);
+                    // 終了の連鎖が既に待っていれば、閉じるで置き換えない
+                    self.attach_continuation(job, cont);
                     self.jobs.cancel(job);
                     CommandResult::Done
                 }
@@ -273,9 +274,7 @@ impl EditorState {
             .get(&doc)
             .is_some_and(|d| d.stdin_read_any() && !d.is_dirty());
         if kept {
-            if cont == Continuation::Quit {
-                self.ui.quit_chain = None;
-            }
+            self.abandon(Some(&cont));
             return CommandResult::Done;
         }
         match cont {
@@ -368,6 +367,7 @@ impl EditorState {
             other => {
                 debug_assert!(false, "標準入力の読込の終端ではない結果: {other:?}");
                 self.stdin_load_failed(doc_id, "unexpected result");
+                self.abandon(cont.as_ref());
             }
         }
     }

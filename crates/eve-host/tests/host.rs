@@ -439,6 +439,87 @@ fn 保存を中止して終了すると_dirty_な文書を退避してから_res
     assert_eq!(e.probe.restore_count(), 1);
 }
 
+/// 状態ディレクトリが応答しない書き手の偽物: `write` は、呼ばれたら終わらない代わりに panic する。
+#[derive(Default)]
+struct StuckState {
+    avoided: Mutex<Vec<(RescueReason, usize)>>,
+}
+
+impl RescueWriter for StuckState {
+    fn write(
+        &self,
+        _docs: &[Arc<DocSnapshot>],
+        _reason: RescueReason,
+        _received: std::time::Instant,
+        _budget: Duration,
+    ) -> RescueOutcome {
+        panic!("応答しない状態ディレクトリに書こうとした (本番ならここで止まる)");
+    }
+
+    fn write_avoiding_state_dir(
+        &self,
+        docs: &[Arc<DocSnapshot>],
+        reason: RescueReason,
+        _received: std::time::Instant,
+        _budget: Duration,
+    ) -> RescueOutcome {
+        self.avoided.lock().unwrap().push((reason, docs.len()));
+        RescueOutcome {
+            total: docs.len(),
+            written: docs.len(),
+            stored: docs.len(),
+            complete: true,
+            fallback: true,
+            ..RescueOutcome::default()
+        }
+    }
+}
+
+// spec: 02 §11.2.1 の「応答しない退避先」、03 §9.7 の「退避先に書く間の終了」
+// verifies: FR-107
+#[test]
+fn 退避先への書込が終わらないまま中止して終了すると_代替の退避先に書いて終わる() {
+    let writer = Arc::new(StuckState::default());
+    let mut e = env_with(HostInit {
+        rescue_writer: Some(writer.clone()),
+        ..HostInit::default()
+    });
+    e.fs.set_file(&eve_core::FsPath::from("/w/a.txt"), b"hello");
+    e.start();
+    e.host.editor_mut().open_initial(Some("/w/a.txt"), false);
+    let run = |e: &mut Env| {
+        e.jobs.run_jobs();
+        for r in e.jobs.take_results() {
+            e.host.step(&mut e.fe, HostMsg::Job(Box::new(r)));
+        }
+    };
+    run(&mut e);
+    e.input(InputEvent::Text("x".into()));
+    let key = |c: char, m: Modifiers| InputEvent::Key(KeyEvent::press(KeyCode::Char(c), m));
+    // 保存が失敗し、「退避先に保存」を選ぶ。その書込は終わらない (ジョブを走らせない)
+    e.fs.fail_next(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::DiskFull,
+    );
+    e.input(key('s', Modifiers::CTRL));
+    run(&mut e);
+    e.input(key('r', Modifiers::NONE));
+    assert!(e.host.editor_mut().recovery_writing());
+    e.input(key('q', Modifiers::CTRL));
+    e.input(key('q', Modifiers::CTRL));
+    assert_eq!(
+        e.input(key('q', Modifiers::NONE)),
+        StepOutcome::Exit(ExitCode::OK)
+    );
+    assert_eq!(
+        *writer.avoided.lock().unwrap(),
+        vec![(RescueReason::QuitAbortedSave, 1)]
+    );
+    let o = e.host.emergency().outcome().expect("結果を bin が読む");
+    assert!(o.complete && o.fallback, "{o:?}");
+    assert_eq!(e.probe.restore_count(), 1);
+}
+
 // ---- `--readonly` で開いた標準入力の文書の退避 (03 §9.2.2 の「スワップと緊急退避」・§10.1 の「対象」、v0.5 の M29) ----
 
 /// 退避の書き手のスパイと、標準入力を渡した Env。
