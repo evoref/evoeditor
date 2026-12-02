@@ -541,6 +541,23 @@ impl EditorState {
         );
     }
 
+    /// 開くときの確認・文字コードの入力が別のオーバーレイに置き換わった: 開くのを中止する (`open_aborted` と同じ)。知らせは、
+    /// 表示中の警告・エラーを置き換えずに履歴にだけ積む。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn open_replaced(&mut self, ask: &OpenAsk) {
+        self.show_background_message(
+            MessageLevel::Info,
+            keys::INFO_OPEN_CANCELLED,
+            &[("path", &ask.path.display())],
+        );
+        if ask.kind == OpenKind::Open {
+            self.drop_failed_open(ask.doc, ask.replace);
+        } else {
+            self.reopen_restore(ask.doc);
+        }
+    }
+
     /// 確認の回答の後、同じ読込中の文書へ `opts` で先頭から読み直すジョブを投入する。
     pub(crate) fn respawn_open(&mut self, ask: OpenAsk, opts: OpenOptions) -> CommandResult {
         let known_ids = self.known_file_ids(Some(ask.doc));

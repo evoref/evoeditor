@@ -1185,6 +1185,7 @@ v0.1 は単一文書で、バッファ一覧を持たない (別のファイル�
 
 - 1 行に収まらない場合は末尾を `…` で切る (v0.2 からは `(続きは Ctrl+K M)` を付ける)。表示待ちのメッセージが複数あるときは **最新の 1 件** (`MessageModel.current`) を出し、残りの件数 (`MessageModel.unread`) を行末に `(+n)` で示す (例 `(+2)`。数字と記号だけなので言語に依存しない)。
 - `Esc` は、エラー・警告のメッセージが出ているとき、チョード・オーバーレイの次、パネル (v0.6) と読込の中止の前の優先順位でそのメッセージを消す (§7.5 の `Esc` の意味)。
+- 監視の知らせ・設定の診断の要約・答えずに置き換わった確認の知らせなど、利用者の操作の答えでない知らせは、表示中の警告・エラーを置き換えず、履歴にだけ積む。答えずに置き換わった確認の内容 (エラー。03 §9.7 の「置き換わった確認・入力で残すもの」) を履歴にだけ積んだときは、未読の件数 `(+n)` に数える (v0.6 の M36)。
 - 履歴 (`ui.message_history`, `Ctrl+K M`、**v0.2**): Log 形式のオーバーレイ。時刻・レベル・全文。コピー可能 (FR-505 Should)。履歴の上限は 1,000 件 (定数。長時間の稼働で増え続けない)。**(案、M9b)** 表示はヘルプ画面 (§8.6) と同じ全画面のスクロールで、古い順に並べて開いたときは末尾 (最新) が見える。各行は `mm:ss レベル` と全文 (対処の `hint` を続ける)。**時刻は起動からの経過時間**(core は壁時計を持たない。02 §4.4 の `Clock` は単調時計 1 本)。**コピー (Should) は M9b で実装した**: 履歴を開いている間の `Ctrl+C` (`ui.message_history_copy`、コンテキスト `help`) で、全件を画面と同じ「時刻 レベル 本文」の行にしてクリップボードへ写し (システムと内部レジスタ。選択のコピーと同じ経路)、`info.history.copied` を出す。1 行だけの選択は持たない。
 - メッセージ行のモデルは `Frame.messages` (02 §8.2。生成側の要件は 03 §14.6)。
 - 文言の「何が起きたか + どうすればよいか」(NFR-602) は core の `MessageKey` 側の責務。TUI は 2 部構成の **後半 (対処) を省略しない** よう、切り詰め時に前半の詳細 (パス等) から先に縮める (`hint` を別フィールドで受け取る、02 §11.1 の `Message { hint }`)。
@@ -1730,9 +1731,9 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `msg.save.attributes_not_copied` | 警告 (権限・属性の複製に失敗。保存自体は成功) | {path} の権限・属性の一部を引き継げませんでした: {reason} / 必要なら OS で設定し直してください |
 | `msg.save.acl_not_preserved` | 警告 (v0.1 は ACL・拡張属性を複製しない。付いていることを検出したとき) | {path} の ACL・拡張属性は引き継がれません / 必要なら保存後に設定し直してください |
 | `ui.confirm.save_failed.title` | 保存の失敗の後の選択。出す場面と選択肢の正本は 03 §9.7 (e) の表で、対象は Busy / PermissionDenied / DiskFull / ReadOnlyFs / InPlaceFailed / ReplacedMovedToBackup / ParentMissing / DanglingLink / VerifyFailed (v0.4) / その他 (InvalidPath・Other・ジョブのパニック等) の 10 種。本文に対応する `msg.save.*` (`busy` / `permission_denied` / `disk_full` / `read_only_fs` / `in_place_failed` (`backup: None` なら `in_place_failed_no_backup`) / `moved_to_backup` / `parent_missing` / `dangling_link` / `verify_failed` / `invalid_path` または `failed`) の text を入れて 1 つの確認として出す。**`[T] 再試行` は Busy のときだけ** 出す (何も書いていないので照合は通る)。PermissionDenied (上書き保存) では文書に `NoWritePermission` の理由が付き、読み取り専用になる (03 §9.6)。ReplacedMovedToBackup の後に「元の名前に戻す」選択肢は出さない (v0.1。利用者が {backup} の名前を手で戻す、05 §4.6)。`[R] 退避先に保存` の結果は `info.save.to_recovery` / `msg.save.recovery_failed`。`Esc` は中止 | 保存できません |
-| `ui.confirm.save_failed.message` | 同上 (本文。`{detail}` に対応する `msg.save.*` の text を入れる) | {detail} |
-| `ui.confirm.save_failed.retry` | 同上 (Busy のときだけ。既定。アクセラレータ `T`) | [T] 再試行 |
-| `ui.confirm.save_failed.alt` | 同上 (Busy 以外の既定。アクセラレータ `A`) | [A] 別名で保存 |
+| `ui.confirm.save_failed.message` | 同上 (本文。`{detail}` に対応する `msg.save.*` の text を入れる)。答えずに別の確認などに置き換わったら、同じ文をエラーのメッセージとして残す (v0.6 の M36、03 §9.7 の「置き換わった確認・入力で残すもの」) | {detail} |
+| `ui.confirm.save_failed.retry` | 同上 (Busy のときだけ。既定にしない。アクセラレータ `T`) | [T] 再試行 |
+| `ui.confirm.save_failed.alt` | 同上 (既定。Busy でも同じ、03 §9.7 (e)。アクセラレータ `A`) | [A] 別名で保存 |
 | `ui.confirm.save_failed.recovery` | 同上 (アクセラレータ `R`。結果は `info.save.to_recovery` / `msg.save.recovery_failed`) | [R] 退避先に保存 |
 | `info.save.to_recovery` | 上の確認で「退避先に保存」を選び、書けた (05 §7.5 の `recovery/rescue/`) | 退避先 {target} に保存しました。元のファイル {path} には保存していません |
 | `msg.save.recovery_failed` | 上の確認で「退避先に保存」を選んだが書けなかった (`state_dir` も代替の退避先 (05 §7.5) も使えない、容量不足等。03 §9.7 の `WritingRecovery`。文書は dirty のまま、後続は中止) | 退避先に保存できませんでした: {reason}。元のファイル {path} には保存していません / 別名で保存 ({key:file.save_as}) してください |
@@ -1827,7 +1828,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `msg.save_as.now_open_in_other` | 名前を付けて保存は成功したが、保存の完了の時点で、照合の後に開いた別の文書と同じファイルになっていた (03 §12.7.6 の 2。どちらの文書も閉じない。拒んだときの `msg.save_as.open_in_other` と読み違えないよう別のキーにする)。`{path}` は保存したパス、`{other}` は相手の文書の表示用のパス | {path} に保存しましたが、同じファイルを別の文書 {other} としても開いています / どちらかの文書を閉じてから編集を続けてください |
 | `msg.save_as.target_read_only` | 名前を付けて保存の保存先が読み取り専用属性のファイル (03 §9.7 (a) の 5。上書きの確認の前に拒否し、名前の入力プロンプトに戻る) | {path} は読み取り専用属性のファイルなので上書きできません / 別のファイル名を入力してください |
 | `msg.save_as.not_a_file` | 名前を付けて保存の保存先がフォルダ・デバイス等 (03 §9.7 (a) の 4。パスの不正は `msg.save.invalid_path`、metadata の失敗 ((a) の 7) は `msg.save.failed` / `msg.save.permission_denied` / `msg.save.busy`) | {path} はファイルではありません (フォルダ等) / 別のファイル名を入力してください |
-| `info.save.aborted` | 保存の連鎖の中止 (03 §9.7 の「中止」: 名前の入力・確認のキャンセル (未保存の確認 `AskUnsaved` のキャンセルは除く。保存を始めていないため、v0.5、Issue #647)、保存の待ちの取消し (`JobError::Cancelled`)。後続の終了・置き換え・開き直しも行わない) | 保存を中止しました ({path} は書き換えていません) |
+| `info.save.aborted` | 保存の連鎖の中止 (03 §9.7 の「中止」: 名前の入力・確認のキャンセル (未保存の確認 `AskUnsaved` のキャンセルは除く。保存を始めていないため、v0.5、Issue #647)、保存の待ちの取消し (`JobError::Cancelled`)。後続の終了・置き換え・開き直しも行わない)。確認・名前の入力が答えずに置き換わったときは、表示中の警告・エラーを置き換えない (v0.6 の M36、03 §9.7) | 保存を中止しました ({path} は書き換えていません) |
 | `ui.confirm.unsaved.title` | 未保存で終了する (FR-107。v0.2 からは文書を閉じるときも) | 未保存の変更 |
 | `ui.confirm.unsaved.message` | 同上。v0.2 で dirty な文書が 2 件以上のときは `ui.confirm.unsaved.chain` を使う | {path} には保存されていない変更があります |
 | `ui.confirm.unsaved.chain` | v0.2 の終了の連鎖 (03 §9.8) で、dirty な文書が 2 件以上のときの本文。何件目か (`{index}` / `{total}`) を前置する | ({index}/{total}) {path} には保存されていない変更があります |
@@ -1838,7 +1839,7 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `info.save_all.done_skipped` | 同上。名前の無い文書・読み取り専用の文書を飛ばしたとき | {saved} 件の文書を保存しました。名前の無い・読み取り専用の {skipped} 件は保存していません |
 | `info.save_all.none` | 全保存で、保存する文書が 1 件も無かったとき | 保存する文書はありません |
 | `ui.confirm.save_all_failed.title` | 全保存で保存できなかった文書の一覧 (閉じるだけの通知。`details` に 1 文書 1 行で `{path}: {reason}`) | 保存できなかった文書 |
-| `ui.confirm.save_all_failed.message` | 同上 | {count} 件の文書を保存できませんでした。個別に保存して確認してください |
+| `ui.confirm.save_all_failed.message` | 同上。答えずに置き換わったら、この文と一覧の 1 行ずつをエラーのメッセージとして残す (v0.6 の M36、03 §9.7) | {count} 件の文書を保存できませんでした。個別に保存して確認してください |
 | `ui.confirm.save_all_failed.abort` | 同上 (閉じる。`Esc` も同じ。アクセラレータ `C`) | [C] 閉じる |
 | `ui.confirm.save_all_failed.needs_confirm` | 全保存で、書く前の確認が要る文書の理由 (一覧の `{reason}` に入る) | 確認が必要です |
 | `ui.buffer_list.title` | バッファ一覧 (`buffer.list`、§8.5。v0.2) の見出し | バッファ |

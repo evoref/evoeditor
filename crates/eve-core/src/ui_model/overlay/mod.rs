@@ -9,6 +9,7 @@ mod input_field;
 mod key_wait;
 mod prompt;
 mod quit_chain;
+mod replaced;
 
 pub(crate) use app_cmds::register;
 #[cfg(feature = "test-hooks")]
@@ -42,6 +43,8 @@ pub(crate) enum Overlay {
 
 impl EditorState {
     /// オーバーレイを置き換える。種類が変わる (開く・閉じる・種類が替わる) ときは `OverlayChanged` を積む。
+    ///
+    /// spec: 03 §9.7
     pub(crate) fn set_overlay(&mut self, new: Option<Overlay>) {
         let kind = |o: &Option<Overlay>| {
             o.as_ref().map(|o| match o {
@@ -56,18 +59,17 @@ impl EditorState {
         let mut old = std::mem::replace(&mut self.ui.overlay, new);
         self.start_confirm_key_wait();
         self.overlay_closed(&mut old);
-        // 開くときの確認・文字コードの入力がほかのものに置き換わった: 答えを待つ読込中の文書が宙に浮くので、開くのを中止する
-        // (閉じただけ (`None`) のときは、閉じた側が続き・中止を決める。03 §9.7 の「置き換えると宙に浮く確認・入力」)
+        let carried_quit = old.as_ref().is_some_and(Overlay::carries_quit);
+        // ほかのものに置き換わった: 答えずに消える確認・入力の内容を残し、答えを待つ読込中の文書は開くのを中止する (閉じただけ
+        // (`None`) のときは、閉じた側が続き・中止を決める。03 §9.7 の「置き換えると宙に浮く確認・入力」)
         if self.ui.overlay.is_some()
-            && let Some(ask) = old.as_ref().and_then(Overlay::open_ask)
+            && let Some(old) = old
         {
-            self.open_aborted(&ask.clone());
+            self.overlay_replaced(old);
         }
         // 終了を運ぶ確認・入力が、終了を運ばないもの (パレット・ほかの保存の失敗の確認など) に置き換わった: 終了は止まる
         // (03 §9.7 の「終了が止まるとき」)。閉じただけ (`None`) のときは、閉じた側が続き・中止を決める
-        if old.as_ref().is_some_and(Overlay::carries_quit)
-            && self.ui.overlay.as_ref().is_some_and(|o| !o.carries_quit())
-        {
+        if carried_quit && self.ui.overlay.as_ref().is_some_and(|o| !o.carries_quit()) {
             self.stop_quit();
         }
         if before != after

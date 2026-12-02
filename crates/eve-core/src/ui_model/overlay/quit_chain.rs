@@ -230,7 +230,7 @@ impl ConfirmAction {
 
     /// 保存した結果で出す確認の文書。終了を引き継いだのがその保存の文書の確認かを見るのに使う。未保存の確認など、保存の
     /// 結果で出さないものは `None`。
-    fn failed_save_doc(&self) -> Option<DocumentId> {
+    pub(super) fn failed_save_doc(&self) -> Option<DocumentId> {
         match self {
             ConfirmAction::Fallback(ask) => Some(ask.doc),
             ConfirmAction::Lossy(ask) | ConfirmAction::ClearReadOnly(ask) => Some(ask.doc),
@@ -333,6 +333,16 @@ impl ConfirmState {
     /// キャンセルの番号 (選択肢の数)。
     pub(crate) fn cancel_index(&self) -> usize {
         self.choices.len()
+    }
+
+    /// 本文の文言のキー (引数は `args`)。終了の連鎖 (03 §9.8) は何件目かを前置した本文を使う。
+    pub(crate) fn message_key(&self) -> String {
+        let leaf = match self.message {
+            Some(leaf) => leaf,
+            None if self.args.iter().any(|(k, _)| k == "index") => "chain",
+            None => "message",
+        };
+        format!("ui.confirm.{}.{leaf}", self.name)
     }
 }
 
