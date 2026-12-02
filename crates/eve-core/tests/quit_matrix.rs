@@ -7,12 +7,15 @@
 //!   今の Revision のまま「破棄」と答えたものである。
 //! - (I2) 終了を運ぶ確認・入力の `Esc` の後は、終了が進んでいない (ほかの保存の完了でも終わらない)。
 //! - (I3) 終了できない状態に閉じ込められない: どの状態からでも、ジョブが終わらなくても、`app.quit`・`Esc`・5 秒の待ち・確認の答え
-//!   だけで終了に届く (保存ジョブは取消しに応じるとする)。
+//!   と「中止して終了」の後の 2 秒の待ちだけで終了に届く。`io` は本番と同じ 1 本の直列の待ち行列で、応答しなければ取り消した
+//!   保存の結果も届かない (Issue #710)。応答するときは、取消しの結果で直ちに終わる。
 //! - (I4) 終了の連鎖の状態があるなら、終了を運ぶものがある (止まった終了の破棄の印を残さない)。
 //! - (I5) 終了の前に答える確認・入力の間の終了の要求は、確認・入力を変えず、終了もしない。
 //! - (I6) 閉じた文書の内容 (退避用の公開物にだけある) を失わずに終わる: 終了のときに公開物が残っているなら退避を伴い、終了が
 //!   確定した後にどの結果が (失敗でも) 届いても、公開物は残り、もう一度終了しない。
+//! - (I7) 「破棄」と答えずに閉じた文書の内容は、保存先・退避先・公開物・開き直した文書のどれかにある (03 §9.7.1、Issue #708)。
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eve_core::{Args, DocumentId, FsErrorKind, JobOutput, JobResult, OpenOptions, StdinKind};
@@ -83,8 +86,19 @@ struct Machine {
     /// 今の終了の試みの中で「破棄」と答えた文書と、そのときの Revision。
     discarded: Vec<(DocumentId, Revision)>,
     trace: Vec<String>,
-    /// 標準入力の読込がある状態から始めた。
-    stdin: bool,
+    /// 変更ありの文書の、最後に見た本文 (閉じた後は、ディスクに写しができるまで覚える。(I7))。
+    texts: BTreeMap<DocumentId, String>,
+    /// 文字を打った (保存を始めた後の編集は、「破棄」と答えて閉じれば残らない)。
+    typed: bool,
+}
+
+/// 「中止して終了」の後の `io` のワーカー。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Io {
+    /// 先頭のジョブが応答しない (取消しの結果も届かない)。
+    Stalled,
+    /// 応答する (待っている保存は `Cancelled` で終わる)。
+    Responds,
 }
 
 /// 先頭の 2 つのジョブを走らせ、後のジョブの結果から渡す。
@@ -96,12 +110,14 @@ fn run_reversed(h: &mut Harness) {
 }
 
 impl Machine {
-    fn new(h: Harness, name: &str) -> Machine {
+    fn new(mut h: Harness, name: &str) -> Machine {
+        h.serial_io();
         let mut m = Machine {
             h,
             discarded: Vec::new(),
             trace: vec![name.to_owned()],
-            stdin: name.contains("標準入力"),
+            texts: BTreeMap::new(),
+            typed: false,
         };
         m.check();
         m
@@ -125,7 +141,16 @@ impl Machine {
         if s == "s" && st.confirm_name() == Some("unsaved") {
             self.asked_to_save();
         }
+        let doc = self.h.doc_id();
+        self.typed |= self.h.overlay().is_empty();
         self.h.text(s);
+        if s == "d"
+            && self.h.editor.state().document(doc).is_none()
+            && (self.typed || self.h.editor.emergency_snapshot(doc).is_none())
+        {
+            // 「破棄」と答えて閉じた。保存・退避の書込の途中なら、その内容は「破棄」の後も終わるまで残る (不変条件 4)
+            self.texts.remove(&doc);
+        }
     }
 
     /// 表示中の文書の保存を求める: 「破棄」の答えは無効になる (03 §9.8)。
@@ -161,6 +186,7 @@ impl Machine {
 
     /// (I6) 終了が確定した後に、残りのジョブの結果が失敗で届く。
     fn check_after_quit(&mut self) {
+        self.h.stall_io(false);
         let before = self.closed_snapshots();
         if self.quit() == Some(QuitRescue::None) {
             assert!(
@@ -273,7 +299,46 @@ impl Machine {
         self.check();
     }
 
+    /// (I7) 閉じた文書の内容の写し。
+    fn check_copies(&mut self) {
+        for id in (0..32).map(DocumentId) {
+            if let Some(d) = self.h.editor.state().document(id) {
+                if d.is_dirty() {
+                    self.texts.insert(id, d.to_string_lossy());
+                } else {
+                    self.texts.remove(&id);
+                }
+            }
+        }
+        let quit = self.quit();
+        let (h, trace) = (&self.h, &self.trace);
+        self.texts.retain(|id, text| {
+            // 表せない文字を置き換えて保存した内容は、比べられない
+            if h.editor.state().document(*id).is_some() || text.contains('\u{1F600}') {
+                return true;
+            }
+            let same = |b: &[u8]| b == text.as_bytes();
+            if h.fs
+                .paths()
+                .iter()
+                .any(|p| h.fs.read(p).is_some_and(|b| same(&b)))
+                || h.fs.recovery_written().iter().any(|b| same(b))
+            {
+                return false;
+            }
+            assert!(
+                quit != Some(QuitRescue::None)
+                    && h.editor
+                        .emergency_snapshot(*id)
+                        .is_some_and(|s| same(&s.to_vec())),
+                "(I7) 閉じた文書 {id:?} の内容 {text:?} の写しが無い: {trace:?}"
+            );
+            true
+        });
+    }
+
     fn check(&mut self) {
+        self.check_copies();
         match self.quit() {
             Some(QuitRescue::None) => {
                 // 文書の番号は連番 (この試験で開く文書は多くて 32 個)
@@ -303,8 +368,8 @@ impl Machine {
         }
     }
 
-    /// (I3) ジョブを走らせずに終了へ届く。保存ジョブの取消しの結果だけを受け取る。
-    fn assert_can_quit(mut self) {
+    /// (I3) ジョブを走らせずに終了へ届く。「中止して終了」の後の `io` は `io` のとおり。
+    fn assert_can_quit(mut self, io: Io) {
         let path = self.trace.clone();
         for _ in 0..24 {
             if self.quit().is_some() {
@@ -328,16 +393,18 @@ impl Machine {
                     }
                 }
                 ("dialog", Some("quit_saving")) => {
+                    self.trace.push(format!("abort ({io:?})"));
                     self.h.answer(1);
                     if self.quit().is_none() {
-                        // 取り消した保存の結果だけを渡す (`Save` は取消しでキューから消えている)
-                        self.h.deliver_ready();
-                    }
-                    if self.quit().is_none() && self.stdin {
-                        // 止めた標準入力の読込は、取消しに応じて終わる
+                        // 応答しない `io` では、止めた標準入力の読込だけが取消しに応じて終わる
+                        self.h.stall_io(io == Io::Stalled);
                         self.h.run_jobs_once();
+                        if io == Io::Stalled {
+                            self.h.advance_ms(2000);
+                        }
                     }
-                    self.trace.push("abort".to_owned());
+                    assert!(self.quit().is_some(), "(I3) {:?}", self.trace);
+                    self.check();
                 }
                 ("dialog", Some("unsaved" | "stdin_loading")) => self.step(Input::KeyD),
                 // 読込中の標準入力の文書の `Esc` は、照合の待ちより先に読むのをやめるかを尋ねる (04 §7.5)。別の文書を表示して
@@ -559,6 +626,36 @@ const STATES: &[(&str, Build)] = &[
         assert_eq!(h.editor.state().confirm_name(), Some("quit_saving"));
         h
     }),
+    ("スワップの書込と、その後ろの保存", || {
+        let mut h = two_edited();
+        h.advance_ms(0);
+        h.advance_ms(2000);
+        assert!(h.pending_jobs() >= 1, "スワップの書込");
+        h.cmd("file.save");
+        h
+    }),
+    (
+        "直接上書きの途中で失敗した、編集していない文書",
+        || {
+            let mut h = two_edited();
+            h.open(C);
+            h.run_jobs();
+            h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::BackupFailed);
+            h.cmd_with(
+                "file.set_encoding",
+                Args::new().with_str("encoding", "utf-16le"),
+            );
+            h.run_jobs();
+            h.fs.fail_next(
+                FsOp::WriteInPlace,
+                FsErrorKind::InPlaceFailed { backup: None },
+            );
+            h.answer(0);
+            h.run_jobs();
+            assert_eq!(h.editor.state().confirm_name(), Some("save_failed"));
+            h
+        },
+    ),
     ("AfterFailure (後続なし)", || {
         let mut h = two_edited();
         h.cmd("file.save");
@@ -711,19 +808,20 @@ const PARTS: usize = 4;
 /// `part` 番目の組の状態から、長さ 2 までの入力の列をすべて与える。
 fn sweep(part: usize) {
     for make in machines().into_iter().skip(part).step_by(PARTS) {
-        make().assert_can_quit();
+        make().assert_can_quit(Io::Stalled);
+        make().assert_can_quit(Io::Responds);
         for i in INPUTS {
             let mut m = make();
             m.step(i);
             if m.quit().is_some() {
                 continue;
             }
-            m.assert_can_quit();
+            m.assert_can_quit(Io::Responds);
             for j in INPUTS {
                 let mut m = make();
                 m.step(i);
                 m.step(j);
-                m.assert_can_quit();
+                m.assert_can_quit(Io::Stalled);
             }
         }
     }
@@ -767,6 +865,7 @@ proptest! {
     fn 長い入力の列でも_尋ねずに終了せず_終了できる(
         start in 0..(STATES.len() + CHAINS.len()),
         inputs in proptest::collection::vec(0..INPUTS.len(), 3..14),
+        stalled in proptest::bool::ANY,
     ) {
         let mut m = machines()[start]();
         for i in inputs {
@@ -775,6 +874,6 @@ proptest! {
             }
             m.step(INPUTS[i]);
         }
-        m.assert_can_quit();
+        m.assert_can_quit(if stalled { Io::Stalled } else { Io::Responds });
     }
 }

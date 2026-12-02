@@ -660,7 +660,7 @@ escape_merged = "Saved {path}. {count} places read as different characters when 
 in_place = "Saved {path} by overwriting in place"
 partial_saved = "Saved the partial content to {path} ({size})"
 in_progress = "Saving"
-to_recovery = "Saved to {target}. The original file {path} was not changed"
+to_recovery = "Saved to {target}. The original file {path} was not saved"
 unchanged = "No changes (the file was not rewritten)"
 
 [info.save.suffix]
@@ -1374,7 +1374,11 @@ text = "{path} is in a read-only location"
 
 [msg.save.recovery_failed]
 hint = "Save under another name ({key:file.save_as})"
-text = "Could not save to the recovery folder: {reason}. The original file {path} was not changed"
+text = "Could not save to the recovery folder: {reason}. The original file {path} was not saved"
+
+[msg.save.recovery_failed_reopened]
+hint = "The content exists only in this buffer. Save it under another name ({key:file.save_as})"
+text = "Could not save {path} or write it to the recovery folder ({reason}). Reopened the closed buffer {name}"
 
 [msg.save.tmp_not_removed]
 hint = "Delete {tmp} if you do not need it. Until then, the next save asks about a hard link"

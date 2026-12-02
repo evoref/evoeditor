@@ -1015,6 +1015,15 @@ fn 受け取った後の失敗は開いた量が_0_でも読取の失敗() {
     assert!(!h.messages().contains(&"msg.stdin.unreadable".to_owned()));
 }
 
+/// スワップを使わない設定 (「保存を中止して終了」はスワップの書込の終わりも 2 秒まで待つ (03 §9.7.1 の (c))。ここでは保存と
+/// 標準入力の待ちだけを見る)。
+fn without_swap() -> eve_config::Config {
+    eve_config::Config {
+        swap_enabled: false,
+        ..eve_config::Config::default()
+    }
+}
+
 /// a.txt の保存ジョブを投入した後に標準入力の文書を足し (表示しない)、`bytes` まで読んだ進捗を届けてから `app.quit` →
 /// 5 秒 → `ui.confirm.quit_saving` を出す。(Harness, 標準入力の文書, 保存のジョブ, 標準入力の読込のジョブ)。
 fn quit_saving_with_stdin(fake: &FakeStdin, bytes: u64) -> (Harness, DocumentId, JobId, JobId) {
@@ -1022,6 +1031,7 @@ fn quit_saving_with_stdin(fake: &FakeStdin, bytes: u64) -> (Harness, DocumentId,
         .defer_start()
         .stdin(Arc::new(fake.clone()))
         .file("/w/a.txt", b"abc")
+        .config(without_swap())
         .build();
     h.editor
         .open_initial_files(&[InitialFile::path("/w/a.txt")], false, None);
@@ -1190,6 +1200,7 @@ fn 保存を中止して終了は読み終えた_readonly_の標準入力の文�
         .defer_start()
         .stdin(Arc::new(fake.clone()))
         .file("/w/a.txt", b"abc")
+        .config(without_swap())
         .build();
     h.editor
         .open_initial_files(&[InitialFile::path("/w/a.txt")], false, None);
@@ -1237,6 +1248,7 @@ fn 終了の連鎖で破棄の印を付けた標準入力の文書は保存を�
         .defer_start()
         .stdin(Arc::new(fake.clone()))
         .file("/w/a.txt", b"abc")
+        .config(without_swap())
         .build();
     h.editor
         .open_initial_files(&[InitialFile::path("/w/a.txt")], false, None);

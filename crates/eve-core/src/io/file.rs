@@ -180,12 +180,15 @@ impl EditorState {
                 _ => {}
             }
         }
-        let retained = saving
-            .then(|| self.rescue_snapshot(doc, crate::io::snapshot::SnapshotScope::Rescue))
-            .flatten();
-        if self.docs.documents.remove(&doc).is_some() {
-            if let Some(snap) = retained {
-                self.io.closing_snapshots.insert(doc, snap);
+        if let Some(closed) = self.docs.documents.remove(&doc) {
+            // 変更なしの文書も控える (保存の失敗で元のファイルを信じられなくなることがある。03 §9.7.1)
+            if saving {
+                let unsaved = closed.is_dirty() || closed.stdin_unsaved();
+                let closing = crate::io::closing::ClosingDoc {
+                    doc: closed,
+                    unsaved,
+                };
+                self.io.closing.insert(doc, closing);
             }
             self.forget_save_transform(doc);
             // 保存中に積んだ保存要求も捨てる (閉じた文書は再実行しない、03 §9.3 手順 4)

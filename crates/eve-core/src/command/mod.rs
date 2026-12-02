@@ -323,6 +323,17 @@ impl CommandRegistry {
         if !inv.source.is_user() && spec.permission == Permission::None {
             return CommandResult::Rejected(RejectReason::PermissionDenied);
         }
+        // 保存の要求は、下で拒否されるものでも終了の連鎖の「破棄」の答えを取り消す (03 §9.8。読み取り専用の文書の `file.save`
+        // は `when` で止まり、保存の入口に届かない)
+        match inv.id.as_str() {
+            ids::FILE_SAVE | ids::FILE_SAVE_AS | ids::FILE_SET_ENCODING => {
+                if let Some(doc) = state.active_document() {
+                    state.forget_discard_mark(doc);
+                }
+            }
+            ids::FILE_SAVE_ALL => state.forget_discard_marks(),
+            _ => {}
+        }
         // 新しく開く読込の間 (先行表示の `Partial` と本文の無い `Loading`) の検索・置換・行へ移動・すべて選択・文書の
         // 末尾まで選択を伸ばす操作は拒否する (03 §9.2.1 の「できない操作」。キー・パレット・マクロ・駆動 API のどれでも)
         if state.reject_partial_unavailable(inv.id.as_str()) {

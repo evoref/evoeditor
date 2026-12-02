@@ -158,6 +158,7 @@ pub(crate) const MSG_SAVE_PERMISSION_DENIED: &str = "msg.save.permission_denied"
 pub(crate) const MSG_SAVE_PERMISSION_NARROWED: &str = "msg.save.permission_narrowed";
 pub(crate) const MSG_SAVE_READ_ONLY_FS: &str = "msg.save.read_only_fs";
 pub(crate) const MSG_SAVE_RECOVERY_FAILED: &str = "msg.save.recovery_failed";
+pub(crate) const MSG_SAVE_RECOVERY_FAILED_REOPENED: &str = "msg.save.recovery_failed_reopened";
 pub(crate) const MSG_SAVE_TMP_NOT_REMOVED: &str = "msg.save.tmp_not_removed";
 pub(crate) const MSG_SAVE_VERIFY_FAILED: &str = "msg.save.verify_failed";
 pub(crate) const MSG_SAVE_AS_NOT_A_FILE: &str = "msg.save_as.not_a_file";

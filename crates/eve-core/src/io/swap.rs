@@ -116,7 +116,7 @@ impl EditorState {
         if d.len_bytes() as u64 > cfg.swap_max_bytes {
             return None;
         }
-        if cfg.swap_exclude_secret_files && d.path.as_ref().is_some_and(crate::is_secret_path) {
+        if cfg.swap_exclude_secret_files && d.is_secret() {
             return None;
         }
         Some(d.revision())
@@ -133,7 +133,7 @@ impl EditorState {
         }
         match self.docs.documents.get(&id) {
             Some(d) => !d.is_dirty(),
-            None => !self.io.closing_snapshots.contains_key(&id),
+            None => !self.io.closing.get(&id).is_some_and(|c| c.unsaved),
         }
     }
 
@@ -155,6 +155,10 @@ impl EditorState {
 
     /// `Editor::tick` から呼ぶ。期限が来た文書のスワップを書くジョブを投入し、要らなくなったスワップを消すジョブを投入する。
     pub(crate) fn swap_tick(&mut self) {
+        // 「保存を中止して終了」の待ちを延ばさない (内容は緊急退避で書く。03 §9.7.1 の (c))
+        if self.ui.quit_abort.is_some() {
+            return;
+        }
         self.swap_notify_large();
         self.swap_offer();
         self.leftover_offer();
@@ -251,7 +255,7 @@ impl EditorState {
 
     /// 次に `tick` が要る時刻 (スワップを書く・消す時刻)。
     pub(crate) fn swap_deadline(&self) -> Option<Tick> {
-        if self.io.swap.stopped {
+        if self.io.swap.stopped || self.ui.quit_abort.is_some() {
             return None;
         }
         self.io

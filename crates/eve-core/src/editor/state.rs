@@ -187,9 +187,11 @@ pub(crate) struct Settings {
 
 /// io: 投入したジョブの表・全保存・開いた後の移動先・スワップ・起動時の痕跡・確認の済んだ印・表現不能の印・ログの場所・システムの文字コード・設定の出所・閉じた文書の退避 (`EditorState` の部分、docs/review/v0.3-findings.md の STR-B2)。
 pub(crate) struct IoState {
-    /// 閉じた文書のうち、保存ジョブが実行中のものの退避用の公開物 (03 §9.2 の閉じる手順 (a)、§9.8 の不変条件 4)。
-    /// 保存の結果が届くまで緊急退避の対象に残し、保存が成功したら外し、失敗したら退避先に書く。
-    pub(crate) closing_snapshots: BTreeMap<DocumentId, crate::io::snapshot::DocSnapshot>,
+    /// 閉じた文書のうち、保存・退避先への書込が終わっていないものの控え (03 §9.2 の閉じる手順 (a)、§9.7.1、§9.8 の
+    /// 不変条件 4)。保存が成功したら放し、失敗したら退避先に書き、それも失敗したら開き直す。
+    pub(crate) closing: BTreeMap<DocumentId, crate::io::closing::ClosingDoc>,
+    /// 置換中の計数と門 (「保存を中止して終了」の確定で見る。03 §9.7.1 の (c))。Host が渡すまでは、誰も上げない空の計数。
+    pub(crate) replacing: crate::ReplacingCount,
     /// 設定の読込元 (`None` は設定ディレクトリの既定の 2 ファイル)。
     pub(crate) config_sources: Option<crate::io::config_reload::ConfigSources>,
     /// 最後に読み直した設定で `theme.name` を書いた所 (テーマが無いときの診断の場所、07 §8.7)。
@@ -454,7 +456,8 @@ impl EditorState {
                 history: crate::ui_model::search_history::SearchHistory::default(),
             },
             io: IoState {
-                closing_snapshots: BTreeMap::new(),
+                closing: BTreeMap::new(),
+                replacing: crate::ReplacingCount::default(),
                 pending: BTreeMap::new(),
                 save_all: None,
                 open_jumps: BTreeMap::new(),
@@ -636,7 +639,7 @@ impl EditorState {
         self.settings.locale
     }
 
-    fn display_settings(&self) -> crate::document::DisplaySettings {
+    pub(crate) fn display_settings(&self) -> crate::document::DisplaySettings {
         crate::document::DisplaySettings {
             tab_width: self.settings.config.tab_width,
             ambiguous_wide: self.settings.config.ambiguous_width == 2,

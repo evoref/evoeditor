@@ -434,43 +434,9 @@ impl EditorState {
                 merged,
             },
         );
+        // 直接上書きの間は、変更なしの文書も緊急退避の対象になる (03 §9.7.1 の (a))
+        self.mark_snapshot_update(doc_id);
         CommandResult::Pending(job)
-    }
-
-    /// 閉じた文書の保存の結果が届いた: 公開物を外す。保存が成功していなければ、内容を失わないよう退避先に書く
-    /// (閉じた文書なので確認は出さない。書いた場所は `finish_write_recovery` のメッセージで示す)。
-    pub(crate) fn release_closing_snapshot(&mut self, doc: DocumentId, path: &FsPath, saved: bool) {
-        if self.docs.documents.contains_key(&doc) {
-            return;
-        }
-        if saved {
-            self.io.closing_snapshots.remove(&doc);
-            self.mark_snapshot_update(doc);
-            return;
-        }
-        // 「中止して終了」の最中は、残した公開物を緊急退避が書く (退避先への書込を別に始めない)
-        if self.ui.quit_abort.is_some() {
-            return;
-        }
-        // 失敗: 退避先への書込が終わるまで、公開物は緊急退避に残す
-        let Some(snapshot) = self.io.closing_snapshots.get(&doc).cloned() else {
-            return;
-        };
-        let job = self.jobs.spawn(
-            Some(doc),
-            snapshot.revision,
-            JobKind::WriteRecovery {
-                doc: std::sync::Arc::new(snapshot),
-            },
-        );
-        self.io.pending.insert(
-            job,
-            Pending::WriteRecovery {
-                doc,
-                path: path.clone(),
-                release: Some(doc),
-            },
-        );
     }
 
     /// 保存の失敗の確認に渡す材料 (文書が無い・読込中なら `None`)。

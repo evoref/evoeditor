@@ -55,6 +55,17 @@ fn two_edited() -> Harness {
     h
 }
 
+/// 表示中の b.txt を、`Shift_JIS` で表せない文字を含む保存にして、その確認を出す。
+fn unmappable_b(h: &mut Harness) {
+    h.text("\u{1F600}");
+    h.cmd_with(
+        "file.set_encoding",
+        Args::new().with_str("encoding", "shift_jis"),
+    );
+    h.run_jobs();
+    assert_eq!(h.overlay(), "dialog");
+}
+
 /// `Shift_JIS` で表せない文字の保存で「置換して保存」を選び、置換の一覧を作るジョブを待つ状態。
 fn replacing() -> Harness {
     let mut h = Harness::new().with_file(A, b"a\n");
@@ -117,10 +128,14 @@ fn 退避先に書く間の終了は_5_秒待って確認を出し_中止して�
     let m = confirm_message(&mut h);
     assert!(m.contains(A), "{m}");
     h.answer(1);
+    assert_eq!(rescue(&h), None, "書込の終わりを 2 秒まで待つ");
+    h.advance_ms(1999);
+    assert_eq!(rescue(&h), None);
+    h.advance_ms(1);
     assert_eq!(
         rescue(&h),
         Some(QuitRescue::DirtyDocuments),
-        "書込の終わりを待たず、緊急退避で終わる"
+        "書込が終わらなくても、緊急退避で終わる"
     );
     h.run_jobs();
     assert_eq!(h.fs.recovery_written().len(), 1, "退避の書込は取り消さない");
@@ -138,6 +153,7 @@ fn 閉じた文書の退避の間も_2_回目の_app_quit_で確認をすぐ出�
     let m = confirm_message(&mut h);
     assert!(m.contains(A), "閉じた文書の元のファイルを示す: {m}");
     h.answer(1);
+    h.advance_ms(2000);
     assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
     assert_eq!(h.quit_code(), Some(4));
     assert!(
@@ -165,7 +181,7 @@ fn aborting_with_failed_recovery() -> (Harness, DocumentId, Vec<JobOutput>, Vec<
     h.cmd("app.quit");
     assert_eq!(confirm(&h), Some("quit_saving"));
     h.answer(1);
-    assert_eq!(rescue(&h), None, "先に投入した保存の終わりを待つ");
+    assert_eq!(rescue(&h), None, "保存と退避の終わりを待つ");
     (h, a, saved, failed)
 }
 
@@ -180,12 +196,14 @@ fn 中止して終了を選んだ後に閉じた文書の退避が失敗して�
     h.deliver(saved);
     assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
     assert!(h.editor.emergency_snapshot(a).is_some());
-    // 保存の結果で終了が確定した後に、失敗が (同じ `step` で) 届く
+    // 待ちを打ち切って終了が確定した後に、失敗が (同じ `step` で) 届く
     let (mut h, a, saved, failed) = aborting_with_failed_recovery();
     h.deliver(saved);
+    assert_eq!(rescue(&h), None, "退避の書込は 2 秒まで待つ");
+    h.advance_ms(2000);
     assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
     assert!(
-        h.editor.recovery_writing(),
+        h.editor.state_dir_busy(),
         "Host は代替の退避先に先に書く (02 §11.2.1)"
     );
     h.deliver(failed);
@@ -211,12 +229,13 @@ fn 中止して終了に答えた直後に退避の失敗が届いても_緊急�
     h.cmd("app.quit");
     h.cmd("app.quit");
     h.answer(1);
-    assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
+    assert_eq!(rescue(&h), None);
     h.deliver(failed);
+    assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
     assert!(h.editor.emergency_snapshot(doc).is_some());
 }
 
-// spec: 03 §9.7 の「退避先に書く間の終了」(退避の書込より後に投入した保存は待たない)
+// spec: 03 §9.7.1 の (c) (退避の書込が応答しなければ、後ろに並ぶ保存の取消しの結果も届かない)
 // verifies: FR-107
 #[test]
 fn 応答しない退避の書込の後に始めた保存があっても_中止して終了できる() {
@@ -226,13 +245,16 @@ fn 応答しない退避の書込の後に始めた保存があっても_中止�
     h.run_jobs();
     h.text("r");
     // 退避の書込は終わらない。b.txt の保存はその後ろに並ぶ
-    let _stuck = h.run_one_job_held();
+    h.stall_io(true);
     h.open(B);
     h.cmd("file.save");
     h.cmd("app.quit");
     h.cmd("app.quit");
     assert_eq!(confirm(&h), Some("quit_saving"));
     h.answer(1);
+    h.run_jobs();
+    assert_eq!(rescue(&h), None, "取消しの結果は届かない");
+    h.advance_ms(2000);
     assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
 }
 
@@ -257,6 +279,7 @@ fn 退避先に書く間に破棄して閉じても_書き終えるまで緊急�
     h.cmd("app.quit");
     h.cmd("app.quit");
     h.answer(1);
+    h.advance_ms(2000);
     assert_eq!(rescue(&h), Some(QuitRescue::DirtyDocuments));
     assert!(h.editor.emergency_snapshot(doc).is_some());
     // 書き終えたら手放す
@@ -493,6 +516,7 @@ fn 待つ状態の_app_save_and_quit_は無視し_終了コードも変えない
     h.cmd("app.save_and_quit");
     h.advance_ms(5000);
     h.answer(1);
+    h.advance_ms(2000);
     assert_eq!(h.quit_code(), Some(4));
 }
 
@@ -897,9 +921,9 @@ fn 終了が進むとき_ほかの確認や入力を未保存の確認で置き�
 // verifies: FR-107
 #[test]
 fn 進めるのを保留した終了は_ほかの確認や入力を_esc_で閉じたらやめる() {
-    // 名前の入力・パレットに替えた後・確認のキャンセルを `Enter` で選ぶ・照合・置換の一覧の `Esc`
+    // 名前の入力・パレットに替えた後・確認のキャンセルを `Enter` で選ぶ・照合・置換の一覧を作る間と一覧の `Esc`
     type Wait = fn(&mut Harness);
-    let waits: [(&str, Wait); 4] = [
+    let waits: [(&str, Wait); 7] = [
         ("名前の入力", |h| {
             h.cmd("file.save_as");
         }),
@@ -910,8 +934,23 @@ fn 進めるのを保留した終了は_ほかの確認や入力を_esc_で閉�
         ("閉じる確認", |h| {
             h.cmd("buffer.close");
         }),
+        ("閉じる確認のキャンセルを Enter", |h| {
+            h.cmd("buffer.close");
+            h.keys("tab tab");
+        }),
         ("照合", |h| {
             h.cmd_with("file.save_as", Args::new().with_str("path", "/w/n.txt"));
+        }),
+        ("置換の一覧を作る間", |h| {
+            unmappable_b(h);
+            h.text("r");
+            assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
+        }),
+        ("置換の一覧", |h| {
+            unmappable_b(h);
+            h.text("r");
+            h.run_jobs();
+            assert_eq!(confirm(h), Some("save.unmappable_replace"));
         }),
     ];
     for (name, wait) in waits {
@@ -931,7 +970,11 @@ fn 進めるのを保留した終了は_ほかの確認や入力を_esc_で閉�
         assert!(h.editor.state().quit_carried(), "{name}: 保留している");
         assert_eq!(rescue(&h), None, "{name}");
         h.clear_log();
-        h.keys("esc");
+        h.keys(if name.ends_with("Enter") {
+            "enter"
+        } else {
+            "esc"
+        });
         assert!(
             h.messages().iter().any(|m| m == "info.quit.stopped"),
             "{name}: {:?}",

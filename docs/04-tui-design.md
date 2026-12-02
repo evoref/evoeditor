@@ -1676,8 +1676,9 @@ v0.1 の画面に出る主な文言 (`ja`)。**文言の正本は同梱の言語
 | `ui.confirm.save_failed.retry` | 同上 (Busy のときだけ。既定。アクセラレータ `T`) | [T] 再試行 |
 | `ui.confirm.save_failed.alt` | 同上 (Busy 以外の既定。アクセラレータ `A`) | [A] 別名で保存 |
 | `ui.confirm.save_failed.recovery` | 同上 (アクセラレータ `R`。結果は `info.save.to_recovery` / `msg.save.recovery_failed`) | [R] 退避先に保存 |
-| `info.save.to_recovery` | 上の確認で「退避先に保存」を選び、書けた (05 §7.5 の `recovery/rescue/`) | 退避先 {target} に保存しました。元のファイル {path} は変更していません |
-| `msg.save.recovery_failed` | 上の確認で「退避先に保存」を選んだが書けなかった (`state_dir` も代替の退避先 (05 §7.5) も使えない、容量不足等。03 §9.7 の `WritingRecovery`。文書は dirty のまま、後続は中止) | 退避先に保存できませんでした: {reason}。元のファイル {path} は変更していません / 別名で保存 ({key:file.save_as}) してください |
+| `info.save.to_recovery` | 上の確認で「退避先に保存」を選び、書けた (05 §7.5 の `recovery/rescue/`) | 退避先 {target} に保存しました。元のファイル {path} には保存していません |
+| `msg.save.recovery_failed` | 上の確認で「退避先に保存」を選んだが書けなかった (`state_dir` も代替の退避先 (05 §7.5) も使えない、容量不足等。03 §9.7 の `WritingRecovery`。文書は dirty のまま、後続は中止) | 退避先に保存できませんでした: {reason}。元のファイル {path} には保存していません / 別名で保存 ({key:file.save_as}) してください |
+| `msg.save.recovery_failed_reopened` (v0.6) | 閉じた文書の保存が失敗し、自動の退避も失敗した (03 §9.7.1、Issue #708)。文書を変更ありで一覧に戻す (表示は切り替えない)。`{name}` は戻した文書の名前 (同じファイルを既に開き直していれば無題)、終了を求められていれば終了をやめる | {path} を保存できず、退避先にも書けませんでした ({reason})。閉じた文書 {name} を開き直しました / 内容はこの文書にだけ残っています。別名で保存 ({key:file.save_as}) してください |
 | `ui.confirm.save_failed_closed` | 閉じた文書 (v0.1 は置き換えで閉じた旧文書) の保存ジョブが失敗した。閉じた文書なので別名で保存・再試行は出さず、保持している `DocSnapshot` から「退避先に保存」か「破棄」の 2 択にする (03 §9.2 の「閉じる手順」(a)。本文には失敗の種類に対応する `msg.save.*` の text を入れる。`Esc` の扱いは 03 の手順に従う。提案、OQ-199。03 の同項と同じ扱い) | 保存できませんでした: (`msg.save.*` の text) — {path} は既に閉じています。`[R] 退避先に保存` ★ / `[D] 破棄` |
 | `msg.save.changed_after_save` | 警告 (`SaveWarning`: 置換の後の T が自分の書いたものと確認できず、保存の直後に他のプログラムが変更した可能性がある。05 §4.1 手順 7。保存自体は成功のまま。次の保存は外部変更として確認される) | {path} を保存しましたが、保存の直後に他のプログラムが変更した可能性があります / 次に保存するときに内容を確認します。必要なら再読込 ({key:file.reload}) で確かめてください |
 | `msg.save.fsync_failed` | 警告 (`SaveWarning::FsyncFailed`: fsync に失敗した。ネットワーク FS・リムーバブル。保存自体は成功のまま。05 §4.1 手順 3) | {path} を保存しましたが、ディスクへの書き込みの完了を確かめられませんでした / ネットワーク上やリムーバブルのドライブでは、電源断や取り外しで内容を失うことがあります。取り外す前に安全な取り外しを行ってください |

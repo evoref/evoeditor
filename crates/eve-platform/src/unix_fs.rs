@@ -657,9 +657,13 @@ impl FileSystem for UnixFs {
 
         hooks::hit("kill_before_rename");
 
-        // 5. 置換 (終了の経路はここが済むまで待つ)
-        let _replacing = self.replacing.guard(&target_path.display());
-        let mut leftover_tmp = false;
+        // 5. 置換 (終了の経路はここが済むまで待つ)。門が閉じていれば (終了が確定した) 元のファイルに触れずに止める。状態
+        // ディレクトリに触れる後片付けの前にガードを落とす (05 §4.1 の「置換中の計数」)
+        let Some(replacing) = self.replacing.guard(&target_path.display()) else {
+            abort(None, &mut flag);
+            return Err(FsError::new(FsErrorKind::SourceFailed));
+        };
+        let mut leftover_tmp = None;
         let method = if existing.is_some() {
             if let Err(e) = hooked("replace", || fs::rename(&tmp, &target)) {
                 // T が無傷か (手順 0b の値と同じか) を取り直して確かめる。無傷でなければ AtomicUnsupported にしない
@@ -667,6 +671,7 @@ impl FileSystem for UnixFs {
                     (&existing, self.metadata(&target_path).ok()),
                     (Some(a), Some(b)) if same_file_state(a, &b)
                 );
+                drop(replacing);
                 abort(None, &mut flag);
                 return Err(rename_error(e, path, intact));
             }
@@ -677,13 +682,13 @@ impl FileSystem for UnixFs {
                 // link で T は完成している: 成功として返す。一時ファイル (T のハードリンク) は消さずに名前をログに残し、
                 // 保存中フラグを残して起動時の走査に片付けを任せる (05 §4.1「新規ファイル」。docs/review/v0.3-findings.md の SAF-40)
                 Ok(Some(e)) => {
-                    flag.log_leftover_tmp(&tmp, &e);
                     warnings.push(SaveWarning::TempNotRemoved {
                         path: FsPath::new(tmp.clone()),
                     });
-                    leftover_tmp = true;
+                    leftover_tmp = Some(e);
                 }
                 Err(e) => {
+                    drop(replacing);
                     abort(None, &mut flag);
                     if e.kind() == io::ErrorKind::AlreadyExists {
                         let cur = self
@@ -710,6 +715,7 @@ impl FileSystem for UnixFs {
         if opts.fsync != FsyncLevel::None && !fsync_dir(&parent) {
             warnings.push(SaveWarning::FsyncFailed);
         }
+        drop(replacing);
 
         hooks::point("after_replace");
         // 7. 事後: 置換後の T が自分の書いたものかを確かめて new_stamp にする (rename・renameat2・link の退路のどれも同じ規則)。
@@ -720,8 +726,9 @@ impl FileSystem for UnixFs {
         let new_stamp = save_check::after_replace(&written, after.as_ref(), across_replace)
             .into_stamp(&mut warnings);
         // 8. 成功: フラグ (と同じキーに残る他の記録) を消す。一時ファイルが残ったときは自分のフラグを残す (SAF-40)
-        if !leftover_tmp {
-            flag.finish_success();
+        match leftover_tmp {
+            Some(e) => flag.log_leftover_tmp(&tmp, &e),
+            None => flag.finish_success(),
         }
         Ok(SaveReport {
             method,
