@@ -822,7 +822,7 @@ fn 本番の書き込みのつながりが乾式走査と違えば止める() {
                 false,
             ),
             buf: Vec::new(),
-            cancel: &cancel,
+            cancel: Some(&cancel),
             hasher: None,
             written: 0,
             expected_merges: expected,

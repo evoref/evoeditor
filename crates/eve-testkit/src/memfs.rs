@@ -125,6 +125,8 @@ struct State {
     fail_next: Vec<(FsOp, FsErrorKind, Option<FsErrorDetail>)>,
     /// 次の保存の成功 (`write_atomic` / `write_in_place`) に付ける警告。
     warn_next: Vec<eve_core::SaveWarning>,
+    /// 次の `write_in_place` の、最初のチャンクを受け取った後に取消しを立てる。
+    cancel_in_place: bool,
     busy: BTreeMap<FsOp, u32>,
     fail_step: Vec<(WriteStep, FsErrorKind)>,
     disk_full_after: Option<u64>,
@@ -195,6 +197,7 @@ impl MemFs {
                 read_delay: None,
                 fail_next: Vec::new(),
                 warn_next: Vec::new(),
+                cancel_in_place: false,
                 busy: BTreeMap::new(),
                 fail_step: Vec::new(),
                 disk_full_after: None,
@@ -619,6 +622,12 @@ impl MemFs {
     /// 次の保存の成功に `warnings` を付ける (保存は成功のまま。`SaveReport.warnings` の扱いを試す)。
     pub fn warn_next(&self, warnings: Vec<eve_core::SaveWarning>) {
         self.st().warn_next = warnings;
+    }
+
+    /// 次の `write_in_place` の、最初のチャンクを受け取った後に、渡された `CancelToken` を立てる (元のファイルに書き始めた後に
+    /// 届いた取消しの再現。05 §4.4 手順 6)。
+    pub fn cancel_next_write_in_place(&self) {
+        self.st().cancel_in_place = true;
     }
 
     /// 内容を変えずに更新時刻だけを `secs` 秒進める (同期ソフト・ウイルス対策による mtime だけの更新を再現する)。
@@ -1345,6 +1354,7 @@ impl FileSystem for MemFs {
     }
 
     /// 直接上書き: 既存のファイルの内容をその場で置き換える (`file_id` と `nlink` は保つ)。バックアップは持たない。
+    /// 取消しは書き始める前だけ見る。書き始めた後に供給が失敗したら、実物と同じく書きかけにして `InPlaceFailed` を返す。
     /// 供給された内容の長さが `len` と違えば、何も書かずに `InPlaceFailed` を返す。
     /// (`fail_next(WriteInPlace, BackupFailed)` で事前バックアップの失敗を注入できる。`InPlaceFailed` を注入すると、元の内容の
     /// 前半だけが残る)。
@@ -1354,9 +1364,12 @@ impl FileSystem for MemFs {
         data: &mut dyn ReadChunks,
         len: u64,
         opts: &SaveOptions,
-        _cancel: &eve_core::CancelToken,
+        cancel: &eve_core::CancelToken,
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
+        if cancel.is_cancelled() {
+            return Err(FsError::new(FsErrorKind::SourceFailed));
+        }
         if let Err(e) = injected(&mut s, FsOp::WriteInPlace) {
             // 上書きの途中の失敗: 元のファイルは途中まで書き換わっている (前半だけが残った形にする)
             if matches!(e.kind, FsErrorKind::InPlaceFailed { .. }) {
@@ -1385,7 +1398,18 @@ impl FileSystem for MemFs {
             match data.next_chunk() {
                 Ok(Some(chunk)) => buf.extend_from_slice(chunk),
                 Ok(None) => break,
-                Err(_) => return Err(FsError::new(FsErrorKind::SourceFailed)),
+                Err(_) => {
+                    let mtime = self.now_time(&mut s);
+                    if let Some(entry) = s.files.get_mut(path) {
+                        let n = buf.len().min(entry.data.len());
+                        entry.data.splice(..n, buf);
+                        entry.mtime = mtime;
+                    }
+                    return Err(FsError::new(FsErrorKind::InPlaceFailed { backup: None }));
+                }
+            }
+            if std::mem::take(&mut s.cancel_in_place) {
+                cancel.cancel();
             }
         }
         // 実物 (eve-platform) は、乾式走査で求めた長さ `len` のとおりに書けなかったら失敗にする (途中まで書き換わっている)。

@@ -378,14 +378,22 @@ pub(crate) fn write_in_place(
         }
     }
     hooks::hit("kill_after_inplace_alloc");
+    hooks::point("in_place_before_write");
 
     // 6. 上書き (ここから取消しは見ない)。書込の全体 (手順 7 の fsync まで) が元のファイルを壊し得る区間
-    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)
-    let Some(replacing) = replacing.guard(&target_path.display()) else {
+    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)。
+    // 取消しを見るのはここが最後 (手順 3 の待ち・手順 5 の間に届いたもの。バックアップを作らない `SkipConfirmed` は、手順 4 で
+    // 見ない)。この直後に届いたものは見ずに書き終える (元のファイルは新しい内容の全部になる)
+    let guard = if cancel.is_cancelled() {
+        None
+    } else {
+        replacing.guard(&target_path.display())
+    };
+    let Some(replacing) = guard else {
+        remove_flag(&mut flag);
         if let Some(b) = backup_final.as_ref() {
             delete(b);
         }
-        remove_flag(&mut flag);
         return Err(source_failed());
     };
     let in_place_failed = |e: io::Error| {
@@ -535,4 +543,101 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
     }
     out.sort_by(|a, b| a.path.as_path().cmp(b.path.as_path()));
     out
+}
+
+/// 書き始める直前の取消し (05 §4.4 の「取消し」)。事前バックアップ・領域の事前確保の後に届いた取消しは、呼び出し点
+/// `in_place_before_write` (`hooks::on_point`) で立てる。
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    type NativeFs = crate::fs::WinFs;
+    #[cfg(unix)]
+    type NativeFs = crate::unix_fs::UnixFs;
+
+    struct Bytes<'a>(Option<&'a [u8]>);
+
+    impl ReadChunks for Bytes<'_> {
+        fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+            Ok(self.0.take())
+        }
+    }
+
+    /// `dir` の下のファイル (ディレクトリは数えない)。
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(files(&p));
+            } else {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    // 手順 4・5 の間に届いた取消しは、書き始める直前に見る。`SkipConfirmed` は手順 4 を通らないので、ここだけが見る
+    // (Issue #729)
+    // spec: 05 §4.4 の「取消し」・手順 6・手順 9
+    // verifies: FR-105
+    #[test]
+    fn 事前確保の間の取消しは書き始める直前に見て_元は無傷で何も残らない() {
+        for backup in [InPlaceBackup::Required, InPlaceBackup::SkipConfirmed] {
+            // 長くなる (事前確保をする) 保存と、短くなる保存
+            for new in [b"new content".as_slice(), b"n"] {
+                let case = format!("{backup:?} {} バイト", new.len());
+                let root = std::env::temp_dir().join(format!(
+                    "eve-inplace-cancel-{backup:?}-{}-{}",
+                    new.len(),
+                    std::process::id()
+                ));
+                let _ = fs::remove_dir_all(&root);
+                let state = root.join("state");
+                fs::create_dir_all(&state).expect("作業ディレクトリ");
+                let t = root.join("a.txt");
+                fs::write(&t, b"old").expect("元のファイル");
+                let fsys = NativeFs::new(&state);
+                let path = FsPath::new(&t);
+                let stamp = FileStamp::from_meta(&fsys.metadata(&path).expect("照合"), None);
+                let mut opts = SaveOptions::user_file(Expect::Stamp(stamp));
+                opts.in_place_backup = backup;
+
+                let cancel = CancelToken::new();
+                let seen = std::rc::Rc::new(std::cell::Cell::new(None));
+                hooks::on_point("in_place_before_write", {
+                    let (cancel, seen, state) = (cancel.clone(), seen.clone(), state.clone());
+                    move || {
+                        seen.set(Some(files(&state).len()));
+                        cancel.cancel();
+                    }
+                });
+                let r = fsys.write_in_place(
+                    &path,
+                    &mut Bytes(Some(new)),
+                    new.len() as u64,
+                    &opts,
+                    &cancel,
+                );
+
+                // フラグと、`Required` ならバックアップがある状態で取り消した (空振りの試験にしない)
+                let want = match backup {
+                    InPlaceBackup::Required => 2,
+                    InPlaceBackup::SkipConfirmed => 1,
+                };
+                assert_eq!(seen.get(), Some(want), "{case}: 取消しの時のファイル");
+                let err = r.expect_err("書き始めない");
+                assert_eq!(err.kind, FsErrorKind::SourceFailed, "{case}: {err:?}");
+                assert_eq!(fs::read(&t).expect("元のファイル"), b"old", "{case}");
+                assert_eq!(
+                    files(&state),
+                    Vec::<PathBuf>::new(),
+                    "{case}: フラグとバックアップ"
+                );
+                assert!(fsys.replacing.is_zero(), "{case}: 置換中の計数");
+                let _ = fs::remove_dir_all(&root);
+            }
+        }
+    }
 }
