@@ -34,13 +34,15 @@ pub(crate) struct QuitWait {
     pub asked: bool,
 }
 
-/// 「保存を中止して終了」を選んだ後の状態。保存ジョブがすべて終わったら終了する。
+/// 「保存を中止して終了」を選んだ後の状態。保存ジョブがすべて終わったら終了する。終了が確定しても消さない。
 #[derive(Debug, Default)]
 pub(crate) struct QuitAbort {
     /// 終了時の stderr に出す行 (失敗した保存のもの)。
     pub stderr: Vec<StderrLine>,
     /// 止めた標準入力の読込 (終端の `StdinDone` を待ってから、読み終えた文書を退避して終了する。03 §9.7 (f) 3)。
     pub stdin: Vec<JobId>,
+    /// 終了が確定した (`Effect::Quit` を積んだ)。Host が終了するまでに届く結果で公開物を外さないよう、印は残す。
+    pub decided: bool,
 }
 
 impl EditorState {
@@ -103,21 +105,22 @@ impl EditorState {
                 });
                 // 退避先への書込だけを待つ: ステータスに保存中の表示が出ないので、待っていることを 1 回示す
                 if user && self.saving_jobs().is_empty() {
-                    let path = self.quit_waiting_path(&jobs);
-                    self.show_message(
-                        MessageLevel::Info,
-                        keys::INFO_SAVE_IN_PROGRESS,
-                        &[("path", &path)],
-                    );
+                    self.show_message(MessageLevel::Info, keys::INFO_QUIT_WAITING_RECOVERY, &[]);
                 }
             }
         }
         Some(CommandResult::Pending(first))
     }
 
-    /// 次に確認を出す時刻。
+    /// 次に確認を出す時刻。オーバーレイの間は出さないので `None` (閉じたら見直す。過ぎた時刻を返し続けて、Host の待ちを
+    /// 空回りさせない。NFR-204)。
+    ///
+    /// spec: 03 §9.7
     pub(crate) fn quit_wait_deadline(&self) -> Option<Tick> {
-        self.ui.quit_wait.filter(|w| !w.asked).map(|w| w.deadline)
+        self.ui
+            .quit_wait
+            .filter(|w| !w.asked && self.ui.overlay.is_none())
+            .map(|w| w.deadline)
     }
 
     /// `Editor::tick` から: 待ちが終わっていれば片付け、5 秒を超えていれば確認を出す。
@@ -146,12 +149,13 @@ impl EditorState {
             });
         if waiting {
             self.stop_quit();
+            self.show_message(MessageLevel::Info, keys::INFO_QUIT_STOPPED, &[]);
         }
         waiting
     }
 
     /// 待っているジョブの結果が届いた: 待つものが無くなったら、`ui.confirm.quit_saving` を閉じてから結果を扱う (03 §9.7 (f)
-    /// の「確認の表示中に保存ジョブの結果が届いた」)。残っていれば確認も残す。
+    /// の「確認の表示中に保存ジョブの結果が届いた」)。残っていれば確認も残し、本文の文書を残りのものにする。
     ///
     /// spec: 03 §9.7
     pub(crate) fn close_quit_saving_if_done(&mut self) {
@@ -159,10 +163,29 @@ impl EditorState {
             &self.ui.overlay,
             Some(Overlay::Confirm(c)) if matches!(c.action, ConfirmAction::QuitSaving)
         );
-        if showing && self.quit_waiting_jobs().is_empty() {
-            self.take_overlay();
-            self.mark_dirty_render();
+        if !showing {
+            return;
         }
+        let jobs = self.quit_waiting_jobs();
+        if jobs.is_empty() {
+            self.take_overlay();
+        } else {
+            let args = self.quit_saving_args(&jobs);
+            if let Some(Overlay::Confirm(c)) = &mut self.ui.overlay {
+                c.args = args;
+            }
+        }
+        self.mark_dirty_render();
+    }
+
+    /// 退避先への書込が終わっていないか。Host が緊急退避の書き先を決めるのに使う (02 §11.2.1 の「応答しない退避先」)。
+    ///
+    /// spec: 02 §11.2.1, 03 §9.7
+    pub(crate) fn recovery_writing(&self) -> bool {
+        self.io
+            .pending
+            .values()
+            .any(|p| matches!(p, Pending::WriteRecovery { .. }))
     }
 
     /// 待っているジョブ `jobs` を示す `{path}`: パスのある最初の文書 (無ければ無題の文書の名前)。閉じた文書は、退避の書込なら
@@ -195,25 +218,13 @@ impl EditorState {
             return;
         }
         let jobs = self.quit_waiting_jobs();
-        let path = self.quit_waiting_path(&jobs);
-        // 保存中の文書が 2 件以上なら、先頭の 1 件に「ほか N 件」を足す (03 §9.8)
-        let docs: std::collections::BTreeSet<_> = jobs.iter().map(|(_, d)| *d).collect();
-        let path = if docs.len() > 1 {
-            let others = self.catalog().render(
-                keys::UI_CONFIRM_QUIT_SAVING_OTHERS,
-                &[("count", &(docs.len() - 1).to_string())],
-                &|_| None,
-            );
-            format!("{path} {others}")
-        } else {
-            path
-        };
+        let args = self.quit_saving_args(&jobs);
         if let Some(w) = self.ui.quit_wait.as_mut() {
             w.asked = true;
         }
         self.open_confirm(ConfirmState {
             name: "quit_saving",
-            args: vec![("path".to_owned(), path)],
+            args,
             choices: vec![
                 ChoiceDef {
                     id: "wait",
@@ -232,6 +243,24 @@ impl EditorState {
             message: None,
             action: ConfirmAction::QuitSaving,
         });
+    }
+
+    /// `ui.confirm.quit_saving` の文言の引数 (待っているジョブ `jobs` の文書)。
+    fn quit_saving_args(&self, jobs: &[(JobId, DocumentId)]) -> Vec<(String, String)> {
+        let path = self.quit_waiting_path(jobs);
+        // 保存中の文書が 2 件以上なら、先頭の 1 件に「ほか N 件」を足す (03 §9.8)
+        let docs: std::collections::BTreeSet<_> = jobs.iter().map(|(_, d)| *d).collect();
+        let path = if docs.len() > 1 {
+            let others = self.catalog().render(
+                keys::UI_CONFIRM_QUIT_SAVING_OTHERS,
+                &[("count", &(docs.len() - 1).to_string())],
+                &|_| None,
+            );
+            format!("{path} {others}")
+        } else {
+            path
+        };
+        vec![("path".to_owned(), path)]
     }
 
     /// 確認への答え。「待つ」は何もしない (`Esc` も同じ)。「中止して終了」は取消しを送り、全部の保存が終わるのを待つ。
@@ -333,19 +362,30 @@ impl EditorState {
     /// 保存ジョブと、止めた標準入力の読込がすべて終わっていれば、緊急退避の対象 (dirty な文書と、まだ名前を付けて保存して
     /// いない標準入力の文書) の退避を伴う終了を要求する。
     pub(crate) fn quit_abort_check(&mut self) {
-        let Some(abort) = self.ui.quit_abort.as_ref() else {
+        let Some(abort) = self.ui.quit_abort.as_ref().filter(|a| !a.decided) else {
             return;
         };
         let stdin_waiting = abort.stdin.iter().any(|j| self.io.pending.contains_key(j));
-        if stdin_waiting || !self.saving_jobs().is_empty() {
+        // 終わっていない退避の書込より後に投入した保存は待たない: `io` は投入の順に 1 件ずつ走らせるので、まだ始まって
+        // おらず、取消しを見て何も書かずに終わる。待つと、応答しない退避先のせいで終了できない
+        let recovery = self
+            .io
+            .pending
+            .iter()
+            .find(|(_, p)| matches!(p, Pending::WriteRecovery { .. }))
+            .map(|(j, _)| *j);
+        let save_waiting = self
+            .saving_jobs()
+            .iter()
+            .any(|(j, _)| recovery.is_none_or(|r| *j < r));
+        if stdin_waiting || save_waiting {
             return;
         }
-        let stderr = self
-            .ui
-            .quit_abort
-            .take()
-            .map(|a| a.stderr)
-            .unwrap_or_default();
+        let Some(abort) = self.ui.quit_abort.as_mut() else {
+            return;
+        };
+        abort.decided = true;
+        let stderr = std::mem::take(&mut abort.stderr);
         // 退避の対象は緊急退避と同じ (`--readonly` で開いた標準入力の文書も、dirty でなくても退避する。03 §9.7 (f)・
         // §10.1 の「対象」)。Host は公開物のスロットから退避する
         self.push_effect(Effect::Quit {

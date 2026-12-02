@@ -131,8 +131,8 @@ impl EditorState {
         CommandResult::Done
     }
 
-    /// 文書を閉じる。保存ジョブが実行中なら、その保存の結果が届くまで内容を緊急退避の対象に残す
-    /// (結果が失敗なら退避先に書く。03 §9.2 の閉じる手順 (a))。
+    /// 文書を閉じる。保存ジョブ・退避先への書込が実行中なら、その結果が届くまで内容を緊急退避の対象に残す
+    /// (保存の結果が失敗なら退避先に書く。03 §9.2 の閉じる手順 (a))。
     ///
     /// 表示しているペインは、先に次の文書へ替える (03 §9.9 の PANE-9。ペインに優先して出す文書があるときは、呼び側が
     /// `close_shown_document` で替える)。ペインが消えた View を指したままにならない。
@@ -165,11 +165,21 @@ impl EditorState {
         self.forget_document_in_panes(doc);
         // 全ペインのジャンプ履歴からも消す (閉じた文書を開き直さない、03 §5.9 の JMP-5)
         self.forget_jumps_of(doc);
-        let saving = self
-            .io
-            .pending
-            .values()
-            .any(|p| matches!(p, Pending::Save { doc: d, .. } if *d == doc));
+        // 「退避先に保存」の書込中 (`WritingRecovery`) に閉じるときも、書き終えるまで残す (書けないまま「中止して終了」を選ぶと、
+        // 内容の写しはこの公開物だけになる。03 §9.2 の閉じる手順 (a))
+        let mut saving = false;
+        for p in self.io.pending.values_mut() {
+            match p {
+                Pending::Save { doc: d, .. } if *d == doc => saving = true,
+                Pending::WriteRecovery {
+                    doc: d, release, ..
+                } if *d == doc => {
+                    saving = true;
+                    *release = Some(doc);
+                }
+                _ => {}
+            }
+        }
         let retained = saving
             .then(|| self.rescue_snapshot(doc, crate::io::snapshot::SnapshotScope::Rescue))
             .flatten();
@@ -288,6 +298,8 @@ impl EditorState {
     ///
     /// spec: 03 §9.3, 03 §9.7
     pub(crate) fn request_save_for(&mut self, doc_id: DocumentId) -> CommandResult {
+        // 保存の要求は、拒否されるものでも「破棄」の答えを取り消す (03 §9.8)
+        self.forget_discard_mark(doc_id);
         // 名前の入力 (無題の文書)・未編集の照合 (手順 0) より先に拒否する (03 §9.7 の「連鎖の開始時の拒否」)
         if self.reject_stateful_invalid(doc_id, None) {
             return CommandResult::Rejected(RejectReason::NotAvailable);
@@ -375,6 +387,7 @@ impl EditorState {
             encoding: enc,
             bom: has_bom,
         };
+        self.forget_discard_mark(doc_id);
         // 書式が決まった直後、名前の入力 (無題・読み取り専用の文書) より先に拒否する (03 §9.7 の「連鎖の開始時の拒否」)
         if self.reject_stateful_invalid(doc_id, Some(fmt)) {
             return CommandResult::Rejected(RejectReason::NotAvailable);

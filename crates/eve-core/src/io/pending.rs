@@ -425,17 +425,18 @@ impl EditorState {
             Pending::WriteRecovery { doc, path, release } => {
                 let written = matches!(r, JobResult::RecoveryWritten { .. });
                 self.finish_write_recovery(doc, &path, r);
-                // 「中止して終了」の最中に書けなかった閉じた文書は、緊急退避で書くので公開物を残す (03 §9.7 の「退避先に
-                // 書く間の終了」)
+                // 「中止して終了」を選んだ後 (終了が確定した後も) は、閉じた文書の公開物を外さない。書けていても緊急退避が
+                // もう一度書き、その場所を終了時に知らせる (03 §9.7 の「退避先に書く間の終了」)
                 if let Some(doc) = release
-                    && (written || self.ui.quit_abort.is_none())
+                    && self.ui.quit_abort.is_none()
                 {
                     self.io.closing_snapshots.remove(&doc);
                     self.mark_snapshot_update(doc);
                 }
-                // 書く間に終了を求められていた: 書けたら終了を続け、書けなかったら終了をやめる (失敗を読まないまま終わらせない)
+                // 書く間に終了を求められていた: 開いている文書を書けたら終了を続ける (dirty なので、確認で止まる)。書けなかった
+                // ときと、閉じた文書を書いたときは、結果を読まないまま終わらせないよう終了をやめる
                 match cont {
-                    Some(Continuation::Quit) if written => {
+                    Some(Continuation::Quit) if written && release.is_none() => {
                         self.advance_quit_chain();
                     }
                     cont => self.abandon(cont.as_ref()),
@@ -543,9 +544,9 @@ impl EditorState {
                 if in_batch != Some(true) {
                     self.finish_save(&job_ctx, &path, cont, r);
                 }
-                // 終了の前の保存が成功せず、終了を引き継ぐ確認も出なかった (取り消された・閉じた文書・全保存の 1 件など):
-                // 終了は止まる (03 §9.7 の「終了が止まるとき」)
-                if quitting && !saved && !self.overlay_carries_quit() {
+                // 終了の前の保存が成功せず、この文書の確認が終了を引き継ぎもしなかった (取り消された・閉じた文書・全保存の 1 件
+                // など): 終了は止まる (03 §9.7 の「終了が止まるとき」)。ほかの文書の、終了を運ぶ確認が出ていても止まる
+                if quitting && !saved && self.quit_asking_doc() != Some(doc) {
                     self.stop_quit();
                 }
                 // 名前を付けて保存の識別の覚えは、そのパスへの保存が終われば (成功は `after_save_as` が使い終えた後、

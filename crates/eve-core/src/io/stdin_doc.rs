@@ -225,7 +225,8 @@ impl EditorState {
         match (id, &cont) {
             ("open", _) => match self.stdin_job_of(doc) {
                 Some(job) => {
-                    self.ui.continuations.insert(job, cont);
+                    // 終了の連鎖が既に待っていれば、閉じるで置き換えない
+                    self.attach_continuation(job, cont);
                     self.jobs.cancel(job);
                     CommandResult::Done
                 }

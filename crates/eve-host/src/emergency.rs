@@ -95,6 +95,20 @@ impl EmergencyCtl {
         self.run_since(reason, Instant::now(), budget)
     }
 
+    /// `run` の、状態ディレクトリが応答しないかもしれないときの形: 代替の退避先に先に書く (02 §11.2.1 の「応答しない退避先」)。
+    ///
+    /// spec: 02 §11.2.1
+    pub fn run_avoiding_state_dir(
+        &self,
+        reason: RescueReason,
+        budget: Duration,
+    ) -> Option<Arc<RescueOutcome>> {
+        let received = Instant::now();
+        self.run_with(received, budget, |w, docs| {
+            w.write_avoiding_state_dir(docs, reason, received, budget)
+        })
+    }
+
     /// `run` の、予算を `received` (終了の要求を受けた時刻) から数える形 (02 §11.2.1 の「終了の順序と時間予算」、05 §11.2 の
     /// 時系列表の「受信から t = 3.5 s」)。書き手の打ち切りも、負けた経路の待ちも、期限 `received + budget` に揃える。
     pub fn run_since(
@@ -103,6 +117,18 @@ impl EmergencyCtl {
         received: Instant,
         budget: Duration,
     ) -> Option<Arc<RescueOutcome>> {
+        self.run_with(received, budget, |w, docs| {
+            w.write(docs, reason, received, budget)
+        })
+    }
+
+    /// 退避の実行の共通の部分。勝った経路だけが `write` を呼ぶ。
+    fn run_with(
+        &self,
+        received: Instant,
+        budget: Duration,
+        write: impl FnOnce(&dyn RescueWriter, &[Arc<DocSnapshot>]) -> RescueOutcome,
+    ) -> Option<Arc<RescueOutcome>> {
         let won = self
             .state
             .compare_exchange(IDLE, WRITING, Ordering::AcqRel, Ordering::Acquire)
@@ -110,14 +136,12 @@ impl EmergencyCtl {
         if won {
             let docs = self.docs();
             let outcome = match self.writer.get() {
-                Some(w) => catch_unwind(AssertUnwindSafe(|| {
-                    w.write(&docs, reason, received, budget)
-                }))
-                .unwrap_or_else(|_| RescueOutcome {
-                    total: docs.len(),
-                    error: Some(eve_core::RescueError::WriterPanicked),
-                    ..RescueOutcome::default()
-                }),
+                Some(w) => catch_unwind(AssertUnwindSafe(|| write(w.as_ref(), &docs)))
+                    .unwrap_or_else(|_| RescueOutcome {
+                        total: docs.len(),
+                        error: Some(eve_core::RescueError::WriterPanicked),
+                        ..RescueOutcome::default()
+                    }),
                 None => RescueOutcome {
                     total: docs.len(),
                     complete: docs.is_empty(),

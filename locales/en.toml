@@ -623,6 +623,8 @@ target_closed = "The document this input was for has been closed, so nothing was
 
 [info.quit]
 answer_first = "Answer the open prompt first, then quit again"
+stopped = "Quit canceled"
+waiting_recovery = "Waiting for the recovery folder to be written (Esc cancels quitting)"
 
 [info.recovery]
 old = "{count} backups are older than 30 days: {dir}"

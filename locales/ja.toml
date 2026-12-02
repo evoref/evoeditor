@@ -620,7 +620,9 @@ search_notation = "<0xNN> の文字列は不正なバイトに一致しません
 target_closed = "入力の対象の文書が閉じられたため、何もしませんでした"
 
 [info.quit]
-answer_first = "先に表示中の確認か入力に答えてください。終了は、その後でもう一度実行してください"
+answer_first = "先に表示中の確認・入力に答えてから、もう一度終了してください"
+stopped = "終了をやめました"
+waiting_recovery = "退避先に書き終えるまで待ちます (Esc で終了をやめます)"
 
 [info.recovery]
 old = "30 日より古い退避が {count} 件あります: {dir}"

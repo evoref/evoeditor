@@ -52,6 +52,13 @@ impl EditorState {
         let (before, after) = (kind(&self.ui.overlay), kind(&new));
         let mut old = std::mem::replace(&mut self.ui.overlay, new);
         self.overlay_closed(&mut old);
+        // 開くときの確認・文字コードの入力がほかのものに置き換わった: 答えを待つ読込中の文書が宙に浮くので、開くのを中止する
+        // (閉じただけ (`None`) のときは、閉じた側が続き・中止を決める。03 §9.7 の「置き換えると宙に浮く確認・入力」)
+        if self.ui.overlay.is_some()
+            && let Some(ask) = old.as_ref().and_then(Overlay::open_ask)
+        {
+            self.open_aborted(&ask.clone());
+        }
         // 終了を運ぶ確認・入力が、終了を運ばないもの (パレット・ほかの保存の失敗の確認など) に置き換わった: 終了は止まる
         // (03 §9.7 の「終了が止まるとき」)。閉じただけ (`None`) のときは、閉じた側が続き・中止を決める
         if old.as_ref().is_some_and(Overlay::carries_quit)
@@ -166,6 +173,11 @@ impl EditorState {
             self.search_close();
             return CommandResult::Done;
         }
+        // 進めるのを保留した終了は、ほかの確認・入力などを `Esc` で閉じたらやめる (閉じた直後に終了へ進まない。03 §9.7 の
+        // 「終了を進める前に待つもの」)
+        if self.ui.overlay.is_some() {
+            self.stop_held_quit();
+        }
         // パレットで引数を尋ねている途中は、`Esc` で 1 段戻る
         if self.palette_back() {
             return CommandResult::Done;
@@ -182,6 +194,7 @@ impl EditorState {
         }
         // 照合を待つ間は、結果を捨てて名前の入力に戻る (03 §9.7 の `CheckTarget` の行)
         if self.ui.overlay.is_none() && self.cancel_save_as_check() {
+            self.stop_held_quit();
             self.mark_dirty_render();
             return CommandResult::Done;
         }
@@ -190,6 +203,7 @@ impl EditorState {
         }
         // 表現不能の置換の一覧を作っている (`BuildingReplacement`) なら、E3 のキャンセルと同じく保存を中止する (03 §9.7)
         if self.ui.overlay.is_none() && self.cancel_building_replacement() {
+            self.stop_held_quit();
             return CommandResult::Done;
         }
         // 後続 (終了・閉じる・開き直し) を持つ保存を待っている (`Saving`、`cont` が Some) なら、保存の取消しを送って後続を

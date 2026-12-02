@@ -9,11 +9,15 @@
 //! - (I3) 終了できない状態に閉じ込められない: どの状態からでも、ジョブが終わらなくても、`app.quit`・`Esc`・5 秒の待ち・確認の答え
 //!   だけで終了に届く (保存ジョブは取消しに応じるとする)。
 //! - (I4) 終了の連鎖の状態があるなら、終了を運ぶものがある (止まった終了の破棄の印を残さない)。
-//! - (I5) 保存の連鎖の確認・入力の間の終了の要求は、確認・入力を変えず、終了もしない。
+//! - (I5) 終了の前に答える確認・入力の間の終了の要求は、確認・入力を変えず、終了もしない。
+//! - (I6) 閉じた文書の内容 (退避用の公開物にだけある) を失わずに終わる: 終了のときに公開物が残っているなら退避を伴い、終了が
+//!   確定した後にどの結果が (失敗でも) 届いても、公開物は残り、もう一度終了しない。
 
-use eve_core::{Args, DocumentId, FsErrorKind};
-use eve_testkit::{FsOp, Harness};
-use eve_view::{Effect, QuitRescue, Revision};
+use std::sync::Arc;
+
+use eve_core::{Args, DocumentId, FsErrorKind, JobOutput, JobResult, OpenOptions, StdinKind};
+use eve_testkit::{FakeStdin, FsOp, Harness};
+use eve_view::{Effect, JobId, QuitRescue, Revision};
 use proptest::prelude::*;
 
 const A: &str = "/w/a.txt";
@@ -42,10 +46,16 @@ enum Input {
     JobFail,
     /// 全部のジョブが取り消される (`Cancelled`)。
     JobCancel,
+    /// 先頭の 2 つのジョブが成功し、後のジョブの結果が先に届く。
+    JobsReversed,
+    /// 先頭の 2 つのジョブが失敗し、後のジョブの結果が先に届く。
+    JobsReversedFail,
+    /// 次の文書を表示する。
+    Next,
     Wait5s,
 }
 
-const INPUTS: [Input; 16] = [
+const INPUTS: [Input; 19] = [
     Input::Quit,
     Input::QuitWithError,
     Input::SaveAndQuit,
@@ -61,6 +71,9 @@ const INPUTS: [Input; 16] = [
     Input::JobOk,
     Input::JobFail,
     Input::JobCancel,
+    Input::JobsReversed,
+    Input::JobsReversedFail,
+    Input::Next,
     Input::Wait5s,
 ];
 
@@ -70,6 +83,16 @@ struct Machine {
     /// 今の終了の試みの中で「破棄」と答えた文書と、そのときの Revision。
     discarded: Vec<(DocumentId, Revision)>,
     trace: Vec<String>,
+    /// 標準入力の読込がある状態から始めた。
+    stdin: bool,
+}
+
+/// 先頭の 2 つのジョブを走らせ、後のジョブの結果から渡す。
+fn run_reversed(h: &mut Harness) {
+    let first = h.run_one_job_held();
+    let second = h.run_one_job_held();
+    h.deliver(second);
+    h.deliver(first);
 }
 
 impl Machine {
@@ -78,6 +101,7 @@ impl Machine {
             h,
             discarded: Vec::new(),
             trace: vec![name.to_owned()],
+            stdin: name.contains("標準入力"),
         };
         m.check();
         m
@@ -90,21 +114,83 @@ impl Machine {
         })
     }
 
-    /// 確認の文字のキー。終了の未保存の確認の「破棄」なら、答えた文書を覚える。
+    /// 確認の文字のキー。未保存の確認 (読込中の標準入力のものを含む) の「破棄」なら、答えた文書を覚える。
     fn key(&mut self, s: &str) {
         let st = self.h.editor.state();
-        if s == "d" && st.confirm_name() == Some("unsaved") {
+        if s == "d" && matches!(st.confirm_name(), Some("unsaved" | "stdin_loading")) {
             let doc = self.h.doc_id();
             let rev = st.document(doc).expect("確認中の文書").revision();
             self.discarded.push((doc, rev));
         }
+        if s == "s" && st.confirm_name() == Some("unsaved") {
+            self.asked_to_save();
+        }
         self.h.text(s);
+    }
+
+    /// 表示中の文書の保存を求める: 「破棄」の答えは無効になる (03 §9.8)。
+    fn asked_to_save(&mut self) {
+        let doc = self.h.doc_id();
+        self.discarded.retain(|(d, _)| *d != doc);
+    }
+
+    /// 書込がすべて失敗するようにして `f` を行う。
+    fn failing(&mut self, f: impl FnOnce(&mut Harness)) {
+        for _ in 0..2 {
+            self.h
+                .fs
+                .fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
+            self.h
+                .fs
+                .fail_next(FsOp::WriteRecovery, FsErrorKind::DiskFull);
+        }
+        f(&mut self.h);
+        self.h.fs.clear_fail_next();
+    }
+
+    /// 開いていない文書のうち、退避用の公開物が残っているもの。
+    fn closed_snapshots(&self) -> Vec<DocumentId> {
+        (0..32)
+            .map(DocumentId)
+            .filter(|id| {
+                self.h.editor.state().document(*id).is_none()
+                    && self.h.editor.emergency_snapshot(*id).is_some()
+            })
+            .collect()
+    }
+
+    /// (I6) 終了が確定した後に、残りのジョブの結果が失敗で届く。
+    fn check_after_quit(&mut self) {
+        let before = self.closed_snapshots();
+        if self.quit() == Some(QuitRescue::None) {
+            assert!(
+                before.is_empty(),
+                "(I6) 閉じた文書の内容を退避せずに終了した: {:?}",
+                self.trace
+            );
+        }
+        self.failing(|h| {
+            h.run_jobs_once();
+        });
+        assert_eq!(
+            self.closed_snapshots(),
+            before,
+            "(I6) 終了の確定の後に公開物が外れた: {:?}",
+            self.trace
+        );
+        let quits = self
+            .h
+            .effects()
+            .iter()
+            .filter(|e| matches!(e, Effect::Quit { .. }))
+            .count();
+        assert_eq!(quits, 1, "(I6) 終了が 1 回でない: {:?}", self.trace);
     }
 
     fn step(&mut self, i: Input) {
         self.trace.push(format!("{i:?}"));
         let st = self.h.editor.state();
-        let asking = st.save_chain_asking();
+        let asking = st.asking_before_quit();
         let before = (st.confirm_name(), st.overlay_kind());
         let esc_stops = i == Input::Esc
             && st.overlay_carries_quit()
@@ -126,9 +212,15 @@ impl Machine {
                 self.h.cmd("buffer.close");
             }
             Input::Save => {
+                if before.1.is_empty() {
+                    self.asked_to_save();
+                }
                 self.h.cmd("file.save");
             }
             Input::SaveAs => {
+                if before.1.is_empty() {
+                    self.asked_to_save();
+                }
                 let args = Args::new().with_str("path", "/w/new.txt");
                 self.h.cmd_with("file.save_as", args);
             }
@@ -144,15 +236,13 @@ impl Machine {
             Input::JobOk => {
                 self.h.run_one_job();
             }
-            Input::JobFail => {
-                self.h
-                    .fs
-                    .fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
-                self.h
-                    .fs
-                    .fail_next(FsOp::WriteRecovery, FsErrorKind::DiskFull);
-                self.h.run_one_job();
-                self.h.fs.clear_fail_next();
+            Input::JobFail => self.failing(|h| {
+                h.run_one_job();
+            }),
+            Input::JobsReversed => run_reversed(&mut self.h),
+            Input::JobsReversedFail => self.failing(run_reversed),
+            Input::Next => {
+                self.h.cmd("buffer.next");
             }
             Input::JobCancel => {
                 self.h.cancel_jobs();
@@ -218,6 +308,7 @@ impl Machine {
         let path = self.trace.clone();
         for _ in 0..24 {
             if self.quit().is_some() {
+                self.check_after_quit();
                 return;
             }
             let st = self.h.editor.state();
@@ -242,9 +333,20 @@ impl Machine {
                         // 取り消した保存の結果だけを渡す (`Save` は取消しでキューから消えている)
                         self.h.deliver_ready();
                     }
+                    if self.quit().is_none() && self.stdin {
+                        // 止めた標準入力の読込は、取消しに応じて終わる
+                        self.h.run_jobs_once();
+                    }
                     self.trace.push("abort".to_owned());
                 }
-                ("dialog", Some("unsaved")) => self.step(Input::KeyD),
+                ("dialog", Some("unsaved" | "stdin_loading")) => self.step(Input::KeyD),
+                // 読込中の標準入力の文書の `Esc` は、照合の待ちより先に読むのをやめるかを尋ねる (04 §7.5)。別の文書を表示して
+                // 待ちを止める
+                ("dialog", Some("stdin_stop")) => {
+                    self.step(Input::Esc);
+                    self.step(Input::Next);
+                    self.step(Input::Esc);
+                }
                 _ => self.step(Input::Esc),
             }
         }
@@ -269,6 +371,30 @@ fn two_edited() -> Harness {
     h.open(A);
     h.run_jobs();
     h.text("x");
+    h
+}
+
+/// a.txt を編集し、4 バイトまで読んだ読込中の標準入力の文書を足した状態。
+fn with_stdin() -> Harness {
+    let mut h = Harness::builder()
+        .stdin(Arc::new(FakeStdin::chunks(b"from stdin", 4)))
+        .file(A, b"aaa")
+        .build();
+    h.open(A);
+    h.run_jobs();
+    h.text("x");
+    let doc = h
+        .editor
+        .state_mut()
+        .open_stdin(OpenOptions::default(), StdinKind::Stream);
+    for job in (0..64).map(JobId) {
+        h.editor.on_job_result(JobOutput {
+            job,
+            body: JobResult::Progress { bytes: 4, total: 0 },
+        });
+    }
+    let read = h.editor.state().document(doc).and_then(|d| d.stdin);
+    assert_eq!(read.map(|s| s.bytes_read), Some(4));
     h
 }
 
@@ -484,6 +610,56 @@ const STATES: &[(&str, Build)] = &[
         h.open(B);
         h.cmd("file.save");
         assert_eq!(h.pending_jobs(), 2);
+        h
+    }),
+    ("退避先に書く間に閉じた", || {
+        let mut h = two_edited();
+        h.cmd("file.save");
+        fail_save(&mut h);
+        h.text("r");
+        h.cmd("buffer.close");
+        h.text("d");
+        assert_eq!((h.overlay(), h.pending_jobs()), ("", 1));
+        h
+    }),
+    (
+        "退避先に書く間に閉じた文書と、その後の保存",
+        || {
+            let mut h = two_edited();
+            h.cmd("file.save");
+            fail_save(&mut h);
+            h.text("r");
+            h.cmd("buffer.close");
+            h.text("d");
+            h.open(B);
+            h.cmd("file.save");
+            assert_eq!(h.pending_jobs(), 2);
+            h
+        },
+    ),
+    ("保留した終了と名前の入力", || {
+        let mut h = two_edited();
+        h.cmd("file.save");
+        h.cmd("app.quit");
+        h.open(B);
+        h.cmd("file.save_as");
+        h.run_one_job();
+        assert_eq!((h.overlay(), h.pending_jobs()), ("prompt", 0));
+        assert!(h.editor.state().quit_carried());
+        h
+    }),
+    ("開くときの文字コードの入力", || {
+        let mut h = two_edited().with_file("/w/b.bin", b"a\0b\0c\0\x01\x02");
+        h.open("/w/b.bin");
+        h.run_jobs();
+        h.text("e");
+        assert_eq!(h.overlay(), "prompt");
+        h
+    }),
+    ("標準入力の読込中", with_stdin),
+    ("標準入力の読込中の確認 (終了)", || {
+        let mut h = with_stdin();
+        h.cmd("app.quit");
         h
     }),
     ("全保存", || {

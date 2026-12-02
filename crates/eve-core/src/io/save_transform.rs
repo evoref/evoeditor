@@ -136,8 +136,11 @@ pub(crate) fn build_save_transform(
 impl EditorState {
     /// 保存の連鎖を始める (03 §9.3.1 の SVT-4 (c))。文書 `doc` の印を「未判定」にする。`command` は保存を始めたコマンド。
     /// 同じ文書の連鎖がまだ続いている (保存・照合・置換の一覧のジョブを待っている) ときは何もしない (続いている連鎖の
-    /// 印を消すと、その連鎖の投入し直しで二度変換してしまう)。
+    /// 印を消すと、その連鎖の投入し直しで二度変換してしまう)。終了の連鎖の「破棄」の印は、どちらのときも外す (03 §9.8)。
+    ///
+    /// spec: 03 §9.3.1, 03 §9.8
     pub(crate) fn begin_save_chain(&mut self, doc: DocumentId, command: &'static str) {
+        self.forget_discard_mark(doc);
         if self.save_chain_busy(doc) {
             return;
         }

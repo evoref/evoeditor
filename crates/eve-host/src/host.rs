@@ -707,8 +707,15 @@ impl Host {
         // 結果の行は終了時に main が出す (`emergency.outcome()`)
         if matches!(rescue, eve_view::QuitRescue::DirtyDocuments) {
             self.sync_emergency();
-            self.emergency
-                .run(RescueReason::QuitAbortedSave, RESCUE_BUDGET_UNBOUNDED);
+            let reason = RescueReason::QuitAbortedSave;
+            if self.editor.recovery_writing() {
+                // 退避先への書込が終わっていない: 同じ状態ディレクトリで止まらないよう、代替の退避先に先に書く
+                // (02 §11.2.1 の「応答しない退避先」)
+                self.emergency
+                    .run_avoiding_state_dir(reason, RESCUE_BUDGET_UNBOUNDED);
+            } else {
+                self.emergency.run(reason, RESCUE_BUDGET_UNBOUNDED);
+            }
         }
         frontend.restore();
         self.exit_stderr = stderr;

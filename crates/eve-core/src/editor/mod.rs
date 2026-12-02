@@ -600,6 +600,14 @@ impl Editor {
         self.state.swap_recovered_leftovers()
     }
 
+    /// 退避先への書込 (`JobKind::WriteRecovery`) が終わっていないか。終わっていなければ、状態ディレクトリが応答しないかも
+    /// しれないので、Host は「保存を中止して終了」の緊急退避を代替の退避先に書く (02 §11.2.1 の「応答しない退避先」)。
+    ///
+    /// spec: 02 §11.2.1, 03 §9.7
+    pub fn recovery_writing(&self) -> bool {
+        self.state.recovery_writing()
+    }
+
     /// 前回の呼び出しの後に、退避用の公開物 (`DocSnapshot`) が変わった文書を取り出す (03 §6.5 手順 12)。
     pub fn take_snapshot_updates(&mut self) -> Vec<DocumentId> {
         self.state.take_snapshot_updates()

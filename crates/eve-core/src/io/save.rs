@@ -138,6 +138,7 @@ impl EditorState {
             self.abandon(Some(&cont));
             return CommandResult::Rejected(RejectReason::NoTarget);
         };
+        self.forget_discard_mark(doc_id);
         // 保存中なら、その保存の完了後に続ける (二重に保存しない)
         let in_flight = self.io.pending.iter().find_map(|(job, p)| match p {
             Pending::Save { doc, .. } if *doc == doc_id => Some(*job),
@@ -147,12 +148,7 @@ impl EditorState {
             // 後続を付け直したので、`Esc` で後続を取り消した印 (`cancel_origin = User`) は外す (03 §9.7 の
             // `cancel_origin = User` の行の `app.quit` と同じ。取消しが間に合っていれば中止になり、後続は行わない)
             self.ui.save_cancelled_by_user.remove(&job);
-            // 後続が終了の保存は、閉じる・開き直しで置き換えずに終了を保つ (終了は文書を閉じることも含む。(f) 1 で
-            // 置き換え・開き直しを終了で置き換えるのと同じ優先。03 §9.7 の「後続が終了の保存に、ほかの後続を付けるとき」、
-            // Issue #665)
-            if self.ui.continuations.get(&job) != Some(&Continuation::Quit) {
-                self.ui.continuations.insert(job, cont);
-            }
+            self.attach_continuation(job, cont);
             // 後続を付けた保存は単独の保存でなくなるので、積んだ保存要求も捨てる (03 §9.3 手順 4)
             self.io.save_queue.remove(&doc_id);
             return CommandResult::Pending(job);
@@ -450,6 +446,10 @@ impl EditorState {
         if saved {
             self.io.closing_snapshots.remove(&doc);
             self.mark_snapshot_update(doc);
+            return;
+        }
+        // 「中止して終了」の最中は、残した公開物を緊急退避が書く (退避先への書込を別に始めない)
+        if self.ui.quit_abort.is_some() {
             return;
         }
         // 失敗: 退避先への書込が終わるまで、公開物は緊急退避に残す

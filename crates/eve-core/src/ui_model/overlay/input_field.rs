@@ -112,10 +112,10 @@ impl EditorState {
         if id.starts_with("ui.") || id == ids::APP_QUIT {
             return None;
         }
-        // 保存の連鎖の確認・入力の間は、ほかの終了の要求も通す (無視して、先に答えるよう示す。03 §9.7 の「確認・入力の間の
+        // 終了の前に答える確認・入力の間は、ほかの終了の要求も通す (無視して、先に答えるよう示す。03 §9.7 の「確認・入力の間の
         // 終了の要求」)
         if matches!(id, ids::APP_QUIT_WITH_ERROR | ids::APP_SAVE_AND_QUIT)
-            && self.save_chain_asking()
+            && self.asking_before_quit()
         {
             return None;
         }
