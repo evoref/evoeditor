@@ -838,9 +838,10 @@ mod tests {
     #[test]
     fn 置換を始めた後の失敗は_取消しが届いていても失敗のまま返す() {
         let backup = FsPath::from("/.a.eve-bak-1");
-        let r = save_cancelled_mid(FsErrorKind::ReplacedMovedToBackup {
+        let moved = FsErrorKind::ReplacedMovedToBackup {
             backup: backup.clone(),
-        });
+        };
+        let r = save_cancelled_mid(moved);
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if e.kind == FsErrorKind::ReplacedMovedToBackup { backup: backup.clone() }),
@@ -850,6 +851,15 @@ mod tests {
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if matches!(e.kind, FsErrorKind::InPlaceFailed { .. })),
+            "{r:?}"
+        );
+        // 置換に失敗し、元のファイルが無傷と確かめられない (03 §9.7.1 の (a) の表)
+        let r = save_cancelled_mid_with(
+            FsErrorKind::Other,
+            Some(crate::FsErrorDetail::TargetUncertain),
+        );
+        assert!(
+            matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.target_suspect()),
             "{r:?}"
         );
     }

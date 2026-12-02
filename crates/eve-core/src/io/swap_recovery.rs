@@ -22,7 +22,7 @@ use crate::io::pending::Pending;
 use eve_view::MessageLevel;
 
 /// 同じパスか。Windows は大文字小文字を区別しない (05 §3.1)。
-fn same_path(a: &FsPath, b: &FsPath) -> bool {
+pub(crate) fn same_path(a: &FsPath, b: &FsPath) -> bool {
     let (a, b) = (a.display(), b.display());
     if cfg!(windows) {
         a.eq_ignore_ascii_case(&b)

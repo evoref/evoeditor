@@ -43,6 +43,9 @@ pub const RESCUE_BUDGET_SESSION: std::time::Duration = std::time::Duration::from
 pub const RESCUE_BUDGET_UNBOUNDED: std::time::Duration =
     std::time::Duration::from_secs(24 * 60 * 60);
 
+/// 正常終了のスワップの片付けを待つ上限 (03 §9.7.1 の (c))。
+const SWAP_CLEAN_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// `Host::step` の結果。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepOutcome {
@@ -183,6 +186,9 @@ pub struct HostInit {
     pub ssh_session: Option<bool>,
     /// `--workspace` / `-w` の値 (入力されたまま、07 §18.3)。起動の後に `io` のジョブでルートを決める (03 §12.7.1)。
     pub workspace: Option<String>,
+    /// 置換中の計数 (本番の `FileSystem` と同じもの。「保存を中止して終了」の確定で見る、03 §9.7.1 の (c))。`None` は、誰も
+    /// 上げない空の計数。
+    pub replacing: Option<eve_core::ReplacingCount>,
 }
 
 impl Host {
@@ -222,6 +228,7 @@ impl Host {
             rescue_writer,
             ssh_session,
             workspace,
+            replacing,
         } = init;
         let clock = ports.clock.clone();
         let fs = ports.fs.clone();
@@ -274,6 +281,7 @@ impl Host {
             log_path: Some(log_path),
             system_encoding: Some(system_encoding),
             workspace,
+            replacing,
             ..Default::default()
         });
         let emergency = EmergencyCtl::new();
@@ -696,20 +704,15 @@ impl Host {
         // 未保存の確認 (FR-107) を経た終了 (`app.quit` の 0 と `app.quit_with_error` の 4、07 §18.4) では、スワップはもう要らない。
         // 「保存を中止して終了」などの退避を伴う終了では残す (復旧の材料)
         if matches!(rescue, eve_view::QuitRescue::None) {
-            for (doc, path) in self.editor.swap_leftovers() {
-                let _ = self.fs.discard_swap(doc, path.as_ref());
-            }
-            for entry in self.editor.swap_recovered_leftovers() {
-                let _ = self.fs.remove_swap(&entry);
-            }
+            self.clean_swaps();
         }
         // 「保存を中止して終了」: dirty な文書を緊急退避と同じ書き手・形式で退避してから終了する (03 §9.7 (f))。
         // 結果の行は終了時に main が出す (`emergency.outcome()`)
         if matches!(rescue, eve_view::QuitRescue::DirtyDocuments) {
             self.sync_emergency();
             let reason = RescueReason::QuitAbortedSave;
-            if self.editor.recovery_writing() {
-                // 退避先への書込が終わっていない: 同じ状態ディレクトリで止まらないよう、代替の退避先に先に書く
+            if self.editor.state_dir_busy() {
+                // 状態ディレクトリに触れるジョブが終わっていない: 同じ状態ディレクトリで止まらないよう、代替の退避先に先に書く
                 // (02 §11.2.1 の「応答しない退避先」)
                 self.emergency
                     .run_avoiding_state_dir(reason, RESCUE_BUDGET_UNBOUNDED);
@@ -720,6 +723,36 @@ impl Host {
         frontend.restore();
         self.exit_stderr = stderr;
         ExitCode(code)
+    }
+
+    /// 正常終了のスワップの片付け。状態ディレクトリが応答しないと終われなくなるので、使い捨てのスレッドで行い、
+    /// `SWAP_CLEAN_WAIT` で待ちを打ち切る (残ったスワップは、次の起動で復旧を提案する。03 §9.7.1 の (c)、01 §4.6)。
+    ///
+    /// spec: 03 §10.2, 03 §9.7.1
+    #[allow(clippy::disallowed_methods)] // 終了時の片付けの使い捨てスレッド (02 §9.1 の表)
+    fn clean_swaps(&self) {
+        let leftovers = self.editor.swap_leftovers();
+        let recovered = self.editor.swap_recovered_leftovers();
+        if leftovers.is_empty() && recovered.is_empty() {
+            return;
+        }
+        let fs = Arc::clone(&self.fs);
+        let (done, finished) = mpsc::channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("eve-exit-clean".to_owned())
+            .spawn(move || {
+                // 終わると (パニックでも) 送信口が閉じ、待つ側が起きる
+                let _done = done;
+                for (doc, path) in leftovers {
+                    let _ = fs.discard_swap(doc, path.as_ref());
+                }
+                for entry in recovered {
+                    let _ = fs.remove_swap(&entry);
+                }
+            });
+        if spawned.is_ok() {
+            let _ = finished.recv_timeout(SWAP_CLEAN_WAIT);
+        }
     }
 
     /// `step` の最後の描画: 変化があり間引きの対象でなければ、または frontend の期限が来ていれば描く。次の frontend の期限を覚える。
