@@ -687,7 +687,20 @@ fn no_inflight_after_save(s: &Subject) {
 
 // ---------- 状態ディレクトリを使う操作 ----------
 
-// 02 §4.5 write_in_place、05 §4.1 手順 7 / §4.4 (直接上書きでは FileId は変わらない)
+/// 最初のチャンクを求められた時 (元のファイルに書き始めた後) に取消しを立てる供給側。
+struct CancelOnFirstChunk {
+    src: BytesSource,
+    cancel: CancelToken,
+}
+
+impl ReadChunks for CancelOnFirstChunk {
+    fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+        self.cancel.cancel();
+        self.src.next_chunk()
+    }
+}
+
+// 02 §4.5 write_in_place と「取消し」、05 §4.1 手順 7 / §4.4 (直接上書きでは FileId は変わらない)
 fn write_in_place(s: &Subject) {
     if !s.caps.state_dir {
         return;
@@ -710,7 +723,7 @@ fn write_in_place(s: &Subject) {
     assert_eq!(read_all(s, &p), body);
     assert_eq!(r.new_stamp, stamp(s, &p));
     assert_eq!(r.new_stamp.file_id, before.file_id, "同じファイル");
-    assert_no_leftovers(s, names);
+    assert_no_leftovers(s, names.clone());
 
     // 照合が合わなければ Conflict で何も書かない (02 §4.5 の「直接上書き」(1))
     let mut src = BytesSource::new(b"x", 4);
@@ -729,6 +742,32 @@ fn write_in_place(s: &Subject) {
         e.kind
     );
     assert_eq!(read_all(s, &p), body);
+
+    // 書き始める前の取消しは SourceFailed で、元のファイルは無傷 (05 §4.4 手順 1〜5)
+    let now = stamp(s, &p);
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let mut src = BytesSource::new(b"x", 4);
+    let o = opts(Expect::Stamp(now));
+    let e = s.fs.write_in_place(&p, &mut src, 1, &o, &cancel);
+    assert_eq!(e.unwrap_err().kind, FsErrorKind::SourceFailed);
+    assert_eq!(read_all(s, &p), body);
+    assert_eq!(stamp(s, &p), now);
+    assert_no_leftovers(s, names.clone());
+
+    // 書き始めた後の取消しは見ずに、最後まで書く (05 §4.4 手順 6)
+    let cancel = CancelToken::new();
+    let new = b"written to the end";
+    let mut src = CancelOnFirstChunk {
+        src: BytesSource::new(new, 4),
+        cancel: cancel.clone(),
+    };
+    let r =
+        s.fs.write_in_place(&p, &mut src, new.len() as u64, &o, &cancel);
+    assert_eq!(r.unwrap().method, SaveMethod::InPlace);
+    assert!(cancel.is_cancelled());
+    assert_eq!(read_all(s, &p), new);
+    assert_no_leftovers(s, names);
 }
 
 // 02 §4.5 状態ファイル、eve-core の注 (無ければ NotFound、state_dir を使えなければ Unsupported)、05 §7.1 / §7.5 (a)

@@ -4,7 +4,7 @@
 //! 最初の一致 (開いたときの位置から先) を **強調するだけで選択はしない**。`Enter` / `↓` / `F3` で一致が主選択になる (確定)。
 //! `Esc` で閉じると、確定していない一致は選択として残さない。
 
-use eve_text::{ByteOff, ByteRange, LineIdx, Selection, TextRead};
+use eve_text::{ByteOff, ByteRange, LineIdx, Range, Selection, TextRead};
 use eve_view::{
     BarFocus, CaseMode, CutPolicy, InputFieldModel, MessageLevel, ReplaceRowModel, SearchBarModel,
 };
@@ -141,6 +141,24 @@ const REPLACE_COARSE_UNDO_MIN: u64 = 10_000;
 
 /// すべて置換をジョブで作るときの境界 (`SEARCH_SYNC_STEP_BYTES`、03 §12.2)。これ以下の文書はメインスレッドで作る。
 const REPLACE_SYNC_BYTES: usize = 1 << 20;
+
+/// 選択範囲内の検索の範囲を `cs` で写す (始まりは前寄り・終わりは後ろ寄り。範囲の端での挿入は範囲に含める)。まとめて写し、
+/// 演算を 1 回だけたどる。
+///
+/// spec: 03 §12.5
+fn map_scope_ranges(ranges: &[ByteRange], cs: &eve_text::ChangeSet) -> Vec<ByteRange> {
+    let ends = ranges.iter().map(|r| {
+        (
+            Range::new(r.start, r.end),
+            eve_text::Bias::Before,
+            eve_text::Bias::After,
+        )
+    });
+    Range::map_all(ends, cs)
+        .into_iter()
+        .map(|q| ByteRange::new(q.anchor, q.head))
+        .collect()
+}
 
 impl EditorState {
     /// 検索バーが開いているか (条件式 `search.active`)。
@@ -373,16 +391,7 @@ impl EditorState {
         if bar.sel_ranges.is_empty() {
             return;
         }
-        bar.sel_ranges = bar
-            .sel_ranges
-            .iter()
-            .map(|r| {
-                ByteRange::new(
-                    cs.map_pos(r.start, eve_text::Bias::Before),
-                    cs.map_pos(r.end, eve_text::Bias::After),
-                )
-            })
-            .collect();
+        bar.sel_ranges = map_scope_ranges(&bar.sel_ranges, cs).into();
     }
 
     /// 入力欄・トグルが変わった: 検索をやり直し、起点から先の最初の一致を強調する。
@@ -1720,5 +1729,38 @@ impl EditorState {
         self.find
             .research
             .map(|(_, at)| Tick(at.0 + RESEARCH_DELAY))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::edit::tests::changes;
+    use eve_text::Bias;
+    use proptest::prelude::*;
+
+    proptest! {
+        // spec: 03 §12.5: まとめて写した範囲は、範囲ごとに写した (前の実装の) 結果と同じ
+        #[test]
+        fn 選択範囲内の検索の範囲は範囲ごとの写像と同じ(
+            edits in proptest::collection::vec((0usize..40, 0usize..5, 0usize..4), 0..6),
+            rs in proptest::collection::vec((0usize..45, 0usize..10), 0..12),
+        ) {
+            let cs = changes(40, edits);
+            let ranges: Vec<ByteRange> = rs
+                .iter()
+                .map(|&(s, l)| ByteRange::new(ByteOff(s), ByteOff(s + l)))
+                .collect();
+            let want: Vec<ByteRange> = ranges
+                .iter()
+                .map(|r| {
+                    ByteRange::new(
+                        cs.map_pos(r.start, Bias::Before),
+                        cs.map_pos(r.end, Bias::After),
+                    )
+                })
+                .collect();
+            prop_assert_eq!(map_scope_ranges(&ranges, &cs), want);
+        }
     }
 }

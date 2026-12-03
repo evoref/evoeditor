@@ -610,6 +610,7 @@ no_room = "There is no room to split the pane. Enlarge the terminal or close ano
 single_pane = "There is only one pane"
 
 [info.paste]
+discarded = "Cannot paste here; the pasted text was discarded"
 first_line_only = "Only the first line was pasted into the input field"
 as_bytes = "Pasted {count} invalid bytes as bytes"
 escape_as_text = "{count} invalid bytes were pasted as <0xNN> text, because this document cannot hold them as bytes"
@@ -620,6 +621,11 @@ search_notation = "Text like <0xNN> does not match invalid bytes. Search with th
 
 [info.prompt]
 target_closed = "The document this input was for has been closed, so nothing was done"
+
+[info.quit]
+answer_first = "Answer the open prompt first, then quit again"
+stopped = "Quit canceled"
+waiting_recovery = "Waiting for the recovery folder to be written (Esc cancels quitting)"
 
 [info.recovery]
 old = "{count} backups are older than 30 days: {dir}"
@@ -655,10 +661,13 @@ escape_merged = "Saved {path}. {count} places read as different characters when 
 in_place = "Saved {path} by overwriting in place"
 partial_saved = "Saved the partial content to {path} ({size})"
 in_progress = "Saving"
-to_recovery = "Saved to {target}. The original file {path} was not changed"
+to_recovery = "Saved to {target}. The original file {path} was not saved"
 unchanged = "No changes (the file was not rewritten)"
 
 [info.save.suffix]
+target_suspect = "({path} may not be in its original state)"
+target_suspect_backup = "({path} may not be in its original state. Content before the earlier failed save wrote to it: {backup})"
+tmp_may_remain = "The content being saved may remain in a temporary file with .eve-tmp- in its name, in the same folder as the file (for a link, its target)"
 transform_kept = "The on-save cleanup (trailing whitespace, final newline) is still in the text; press {key:edit.undo} to undo it"
 transform_remains = "The on-save cleanup (trailing whitespace, final newline) is still in the text"
 transform_reverted = "The on-save cleanup (trailing whitespace, final newline) was undone"
@@ -995,11 +1004,15 @@ hint = "Check the path and permissions"
 text = "Could not open {path}: {reason}"
 
 [msg.open.interrupted_new]
-hint = "It was opened as a new file. Type the content again and save. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "It was opened as a new file. Type the content again and save. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save (creation) of {path} did not finish. The file was not created"
 
+[msg.open.interrupted_new_empty]
+hint = "The content to be saved probably remains in the temporary file {tmp} (it may be cut off at the end). Check it, then save to {path} again"
+text = "The previous save (creation) of {path} did not finish. Only an empty file remains"
+
 [msg.open.interrupted_save]
-hint = "The original content may remain in {backup}. Check it before reopening. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "The original content may remain in {backup}. Check it before reopening. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save of {path} was interrupted"
 
 [msg.open.interrupted_save_incomplete]
@@ -1007,7 +1020,7 @@ hint = "The file {path} was probably interrupted before it was rewritten. Check 
 text = "The previous save of {path} was interrupted. The backup {backup} is only partly written"
 
 [msg.open.interrupted_save_no_backup]
-hint = "Check the content before editing. 〔A half-written temporary file {tmp} remains. Delete it if you do not need it.〕"
+hint = "Check the content before editing. 〔The content to be saved may remain in the temporary file {tmp} (it may be cut off at the end). Do not delete it until you have checked it.〕"
 text = "The previous save of {path} may have been interrupted while overwriting. The file may be damaged, and no backup could be found"
 
 [msg.open.not_a_file]
@@ -1267,6 +1280,14 @@ text = "Cannot reload because {path} was not found"
 hint = "Set them again after saving if needed"
 text = "The ACL and extended attributes of {path} are not preserved"
 
+[msg.save.aborted_suspect]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
+text = "Save cancelled ({path} may not be in its original state)"
+
+[msg.save.aborted_suspect_backup]
+hint = "Save under another name ({key:file.save_as}) to keep your edits"
+text = "Save cancelled ({path} may not be in its original state. Content before writing: {backup})"
+
 [msg.save.attributes_not_copied]
 hint = "Set them again in the OS if needed"
 text = "Some permissions and attributes of {path} could not be carried over: {reason}"
@@ -1299,9 +1320,21 @@ text = "{path} is a link, and its target {target} does not exist. It was not sav
 hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
 text = "Could not save {path} because there is not enough free disk space. The file was not changed"
 
+[msg.save.disk_full_suspect]
+hint = "Free some space and retry with {key:file.save}, or save elsewhere ({key:file.save_as})"
+text = "Could not save {path} because there is not enough free disk space"
+
 [msg.save.encoding_unsupported_iso2022]
 hint = "Reopen with another encoding such as UTF-8 using Reopen with Encoding ({key:file.reopen_with_encoding})"
 text = "This document cannot be saved as ISO-2022-JP because it contains invalid bytes. Nothing was written"
+
+[msg.save.empty_file_left]
+hint = "Delete the remaining file only if it is empty. If it is not empty, another program wrote its content. Saving to the same location again asks before overwriting"
+text = "Could not save {path}. Your edits are not lost. Save to another location, or save again later. An unfinished, empty file may remain at the destination (do not delete it if it is not empty)"
+
+[msg.save.empty_file_left_in_use]
+hint = "That program may still write to the remaining file. Delete it only if it is empty. Saving to the same location again asks before overwriting"
+text = "Could not save {path} because another program is using it. Your edits are not lost. Save to another location, or close that program and save again. An unfinished, empty file remains at the destination (do not delete it if it is not empty)"
 
 [msg.save.failed]
 hint = "Save under another name ({key:file.save_as}), or check the permissions"
@@ -1369,7 +1402,11 @@ text = "{path} is in a read-only location"
 
 [msg.save.recovery_failed]
 hint = "Save under another name ({key:file.save_as})"
-text = "Could not save to the recovery folder: {reason}. The original file {path} was not changed"
+text = "Could not save to the recovery folder: {reason}. The original file {path} was not saved"
+
+[msg.save.recovery_failed_reopened]
+hint = "The content exists only in this buffer. Save it under another name ({key:file.save_as})"
+text = "Could not save {path} or write it to the recovery folder ({reason}). Reopened the closed buffer {name}"
 
 [msg.save.tmp_not_removed]
 hint = "Delete {tmp} if you do not need it. Until then, the next save asks about a hard link"
@@ -1378,6 +1415,10 @@ text = "Saved {path}, but the temporary file {tmp} could not be deleted (it is t
 [msg.save.verify_failed]
 hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
 text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug). The file was not changed"
+
+[msg.save.verify_failed_suspect]
+hint = "The original bytes are no longer kept. Save again ({key:file.save}) to save without them, after a confirmation"
+text = "Stopped saving {path}: the content to be written did not read back as the document text (this may be a bug)"
 
 [msg.save_as.not_a_file]
 hint = "Enter a different file name"
@@ -1536,6 +1577,7 @@ delete = "[D] Delete the backup name"
 [ui.confirm.leftover_tmp]
 title = "A temporary file of an interrupted save is left"
 message = "The in-progress content of {path} is left in {tmp}. It may be cut off at the end"
+only_copy = "{path} is empty. The temporary file may be the only copy. Do not delete it until you have checked it"
 open = "[O] Open in another buffer to check"
 delete = "[D] Delete the temporary file"
 

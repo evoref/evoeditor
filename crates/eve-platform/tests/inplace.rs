@@ -6,10 +6,13 @@
 use std::cell::Cell;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use eve_core::{
-    CancelToken, ChunkError, Expect, FileStamp, FileSystem, FsErrorDetail, FsErrorKind, FsPath,
-    InPlaceBackup, ReadChunks, SaveMethod, SaveOptions,
+    CancelToken, ChunkError, Clock, Encoding, Expect, FileMeta, FileStamp, FileSystem, FsError,
+    FsErrorDetail, FsErrorKind, FsPath, InPlaceBackup, JobKind, JobPorts, JobRequest, JobResult,
+    Paths, PreservedMap, ReadChunks, SaveMethod, SaveOptions, SaveReport, SaveStrategy, TextFormat,
+    Tick, run_job,
 };
 #[cfg(windows)]
 use eve_platform::fs::WinFs as NativeFs;
@@ -439,4 +442,303 @@ fn 直接上書きの書込の間だけ置換中の計数が上がる() {
     assert!(paths[0].ends_with("a.txt"), "{paths:?}");
     assert!(count.is_zero(), "終われば下りる");
     assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"new content");
+}
+
+/// 終わりまで読むと門を閉じる供給側 (書き出しの後、置換の前に「保存を中止して終了」が確定した形)。
+struct ClosingSource {
+    count: eve_core::ReplacingCount,
+    done: bool,
+}
+
+impl ReadChunks for ClosingSource {
+    fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+        if self.done {
+            assert!(self.count.close_if_idle(), "置換の前は上がっていない");
+            return Ok(None);
+        }
+        self.done = true;
+        Ok(Some(b"new content"))
+    }
+}
+
+// spec: 05 §4.1 の「置換中の計数」の門、03 §9.7.1 の (c)
+// verifies: FR-107
+#[test]
+fn 門が閉じた後は_元のファイルを置き換えず_残り物も作らない() {
+    // 原子的置換: 一時ファイルに書き終えてから、置換の前に閉じた
+    let mut e = Env::new("gate-atomic");
+    let count = eve_core::ReplacingCount::default();
+    e.fs = NativeFs::new(&e.state).with_replacing(count.clone());
+    fs::write(e.file("a.txt"), b"old").unwrap();
+    let mut src = ClosingSource {
+        count: count.clone(),
+        done: false,
+    };
+    let opts = SaveOptions::user_file(Expect::Stamp(e.stamp("a.txt")));
+    let err =
+        e.fs.write_atomic(&e.path("a.txt"), &mut src, &opts)
+            .expect_err("置換しない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    // 直接上書きと、新規ファイル: 始める前に閉じている
+    let err =
+        e.fs.write_in_place(
+            &e.path("a.txt"),
+            &mut Probe {
+                count: count.clone(),
+                seen: std::rc::Rc::new(Cell::new(None)),
+                done: false,
+            },
+            11,
+            &SaveOptions::user_file(Expect::Stamp(e.stamp("a.txt"))),
+            &CancelToken::new(),
+        )
+        .expect_err("上書きしない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    let mut src = Probe {
+        count,
+        seen: std::rc::Rc::new(Cell::new(None)),
+        done: false,
+    };
+    let opts = SaveOptions::user_file(Expect::Absent);
+    let err =
+        e.fs.write_atomic(&e.path("new.txt"), &mut src, &opts)
+            .expect_err("作らない");
+    assert_eq!(err.kind, FsErrorKind::SourceFailed);
+    assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"old");
+    let left: Vec<_> = fs::read_dir(e.file("a.txt").parent().expect("親"))
+        .unwrap()
+        .flatten()
+        .map(|d| d.file_name())
+        .filter(|n| n != "state")
+        .collect();
+    assert_eq!(left, ["a.txt"], "一時ファイルを残さない");
+    assert!(
+        e.fs.list_inflight().expect("一覧").is_empty(),
+        "保存中フラグを残さない"
+    );
+}
+
+/// 本物の FS に渡し、本書込の `after` 個目のチャンクを渡した後に取消しを立てる (利用者の `Esc`・「保存を中止して終了」・
+/// 終了で、ほかのスレッドが立てる形)。
+struct CancelMidWrite {
+    inner: NativeFs,
+    cancel: CancelToken,
+    after: usize,
+}
+
+/// `CancelMidWrite` が Port に渡す供給側 (中身は core のエンコーダ)。
+struct CancelAfter<'a> {
+    inner: &'a mut dyn ReadChunks,
+    cancel: &'a CancelToken,
+    left: usize,
+}
+
+impl ReadChunks for CancelAfter<'_> {
+    fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+        if self.left == 0 {
+            self.cancel.cancel();
+        }
+        self.left = self.left.saturating_sub(1);
+        self.inner.next_chunk()
+    }
+}
+
+impl FileSystem for CancelMidWrite {
+    fn metadata(&self, p: &FsPath) -> Result<FileMeta, FsError> {
+        self.inner.metadata(p)
+    }
+    fn canonicalize(&self, p: &FsPath) -> Result<FsPath, FsError> {
+        self.inner.canonicalize(p)
+    }
+    fn open_read(&self, p: &FsPath) -> Result<Box<dyn ReadChunks + Send>, FsError> {
+        self.inner.open_read(p)
+    }
+    fn write_atomic(
+        &self,
+        p: &FsPath,
+        data: &mut dyn ReadChunks,
+        opts: &SaveOptions,
+    ) -> Result<SaveReport, FsError> {
+        let mut data = CancelAfter {
+            inner: data,
+            cancel: &self.cancel,
+            left: self.after,
+        };
+        self.inner.write_atomic(p, &mut data, opts)
+    }
+    fn write_in_place(
+        &self,
+        p: &FsPath,
+        data: &mut dyn ReadChunks,
+        len: u64,
+        opts: &SaveOptions,
+        cancel: &CancelToken,
+    ) -> Result<SaveReport, FsError> {
+        let mut data = CancelAfter {
+            inner: data,
+            cancel: &self.cancel,
+            left: self.after,
+        };
+        self.inner.write_in_place(p, &mut data, len, opts, cancel)
+    }
+}
+
+struct NoClock;
+
+impl Clock for NoClock {
+    fn now(&self) -> Tick {
+        Tick(0)
+    }
+}
+
+struct NoPaths;
+
+impl Paths for NoPaths {
+    fn config_dir(&self) -> FsPath {
+        FsPath::from("")
+    }
+    fn state_dir(&self) -> FsPath {
+        FsPath::from("")
+    }
+    fn data_dir(&self) -> FsPath {
+        FsPath::from("")
+    }
+    fn runtime_dir(&self) -> FsPath {
+        FsPath::from("")
+    }
+    fn normalize(&self, raw: &str) -> Result<FsPath, FsError> {
+        Ok(FsPath::from(raw))
+    }
+}
+
+/// core の保存ジョブ (`run_job`) で `text` を `strategy` で書き、本書込の `after` 個目のチャンクの後に取消しを立てる。
+fn save_job_cancelled(e: &Env, text: &str, strategy: SaveStrategy, after: usize) -> JobResult {
+    let cancel = CancelToken::new();
+    let ports = JobPorts {
+        stdin: None,
+        fs: Arc::new(CancelMidWrite {
+            inner: NativeFs::new(&e.state),
+            cancel: cancel.clone(),
+            after,
+        }),
+        clock: Arc::new(NoClock),
+        paths: Arc::new(NoPaths),
+    };
+    let req = JobRequest {
+        id: eve_view::JobId(1),
+        doc: None,
+        base: eve_view::Revision(0),
+        kind: JobKind::Save {
+            path: e.path("a.txt"),
+            snapshot: eve_text::Text::from(text).snapshot(),
+            encoding: Encoding::Utf8,
+            bom: false,
+            escape: TextFormat::new_document().save_escape_policy(Encoding::Utf8),
+            expected: Expect::Stamp(e.stamp("a.txt")),
+            strategy,
+            clear_readonly: false,
+            create_link_target: false,
+            preserved: PreservedMap::default(),
+            escape_merge_ok: None,
+        },
+    };
+    let mut out = Vec::new();
+    assert!(run_job(req, &ports, &cancel, &mut |r| out.push(r)).is_done());
+    assert!(cancel.is_cancelled(), "取消しを立てるところを通った");
+    out.pop().expect("終端の結果").body
+}
+
+// 直接上書きの本書込の途中の取消しは見ない。見ると、元のファイルが途中まで書き換わった状態で止まる (Issue #729)
+// spec: 05 §4.4 手順 6、02 §4.5 の「取消し」、03 §9.3 手順 5'b
+// verifies: FR-105, FR-107
+#[test]
+fn 直接上書きの本書込の途中の取消しでは止まらず_全部書いて成功する() {
+    let new = "new: 新しい内容の行\n".repeat(20_000);
+    let long = "o".repeat(new.len() * 2);
+    let mut failed = Vec::new();
+    for backup in [InPlaceBackup::Required, InPlaceBackup::SkipConfirmed] {
+        // 書き始めた直後 (最初のチャンクの前)・途中。元より長くなる保存と短くなる保存
+        for (after, old) in [(0, "old\n"), (1, "old\n"), (2, "old\n"), (2, long.as_str())] {
+            let e = Env::new("cancel-mid");
+            fs::write(e.file("a.txt"), old).unwrap();
+            let r = save_job_cancelled(&e, &new, SaveStrategy::InPlace { backup }, after);
+            let body = fs::read(e.file("a.txt")).unwrap();
+            let same = body.iter().zip(new.as_bytes());
+            let same = same.take_while(|(a, b)| a == b).count();
+            let ok = body == new.as_bytes()
+                && e.count(&e.state) == 0
+                && matches!(&r, JobResult::Saved { report }
+                    if report.method == SaveMethod::InPlace && report.warnings.is_empty());
+            if !ok {
+                failed.push(format!(
+                    "{backup:?}、{after} 個目の後に取消し、元 {} バイト: 先頭の {same} / {} バイトが新しい内容、長さ {}、残り物 {} 個、{r:?}",
+                    old.len(),
+                    new.len(),
+                    body.len(),
+                    e.count(&e.state),
+                ));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "書きかけ:\n{}", failed.join("\n"));
+}
+
+// 原子的保存の一時ファイルへの書込は、これまでどおり取消しで止まる (元のファイルは無傷)
+// spec: 05 §4.1 手順 2、02 §4.5 の「取消し」
+// verifies: FR-105
+#[test]
+fn 原子的保存の書込の途中の取消しは止まり_元は無傷で何も残らない() {
+    let new = "new: 新しい内容の行\n".repeat(20_000);
+    let e = Env::new("cancel-atomic");
+    fs::write(e.file("a.txt"), "old\n").unwrap();
+    let r = save_job_cancelled(&e, &new, SaveStrategy::default(), 1);
+    assert!(!matches!(r, JobResult::Saved { .. }), "{r:?}");
+    assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"old\n");
+    assert_eq!(
+        e.count(&e.root),
+        1,
+        "a.txt だけ (一時ファイルもフラグも無い)"
+    );
+}
+
+// 使用中の T を開くのを待つ間に届いた取消し: 開けても書き始めない。事前バックアップを作らない `SkipConfirmed` でも見る
+// (Issue #729)
+// spec: 05 §4.4 の「取消し」(手順 1〜5 で見る)
+// verifies: FR-105
+#[cfg(windows)]
+#[allow(clippy::disallowed_methods)] // 待つ間に、ほかのスレッドから取り消して T を放す
+#[test]
+fn 使用中で開くのを待つ間の取消しは_開けても書き始めない() {
+    use std::os::windows::fs::OpenOptionsExt;
+    for backup in [InPlaceBackup::Required, InPlaceBackup::SkipConfirmed] {
+        let e = Env::new("cancel-wait");
+        fs::write(e.file("a.txt"), b"old").unwrap();
+        let mut o = SaveOptions::user_file(Expect::Stamp(e.stamp("a.txt")));
+        o.in_place_backup = backup;
+        let hold = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(e.file("a.txt"))
+            .unwrap();
+        let cancel = CancelToken::new();
+        let other = {
+            let cancel = cancel.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                cancel.cancel();
+                drop(hold);
+            })
+        };
+        let err =
+            e.fs.write_in_place(&e.path("a.txt"), &mut Data::new(b"new!"), 4, &o, &cancel)
+                .expect_err("書き始めない");
+        other.join().unwrap();
+        // 取り消した後、T を放す前に開くのをやめれば `Busy` (core は、取り消した保存ならどちらも `Cancelled` に写す)
+        assert!(
+            matches!(err.kind, FsErrorKind::SourceFailed | FsErrorKind::Busy),
+            "{backup:?}: {err:?}"
+        );
+        assert_eq!(fs::read(e.file("a.txt")).unwrap(), b"old", "{backup:?}");
+        assert_eq!(e.count(&e.state), 0, "{backup:?}: フラグとバックアップ");
+    }
 }

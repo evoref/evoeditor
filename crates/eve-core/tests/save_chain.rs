@@ -164,7 +164,7 @@ fn 取り消した保存のほかの失敗は単独の保存として選ばせ�
         "dialog",
         "保存の失敗の確認 (単独の保存の (e) の表)"
     );
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xabc", "再試行で保存できた");
     assert!(!quitted(&h), "後続は捨てたので終了しない");
@@ -254,7 +254,7 @@ fn 保存の確認のキャンセルはどれも中止を示し_パスを埋め�
     h.fs.fail_next(FsOp::WriteInPlace, FsErrorKind::BackupFailed);
     h.cmd("file.save");
     h.run_jobs();
-    h.text("o");
+    h.answer_key("o");
     assert_eq!(
         cancel_confirm_after_choice(&mut h),
         ABORTED,
@@ -449,7 +449,7 @@ fn 前の保存が失敗したら積んだ要求を捨て_確認の選択に任�
     h.text("y");
     h.cmd("file.save");
     h.run_jobs();
-    h.keys("t");
+    h.answer_key("t");
     h.run_jobs();
     assert_eq!(disk(&h, PATH), "xyabc");
     assert!(!h.is_dirty());
@@ -481,7 +481,7 @@ fn 後続のある保存_取り消した保存_退避先への保存の間の_fi
     h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
     h.cmd("file.save");
     h.run_jobs();
-    h.keys("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "退避先への保存を待つ");
     h.clear_log();
     h.cmd("file.save");
@@ -603,7 +603,7 @@ fn 置換の一覧を作る間の保存要求は無視して知らせる() {
     h.cmd("file.save");
     h.run_jobs();
     assert_eq!(h.overlay(), "dialog", "表現不能の確認 (E3)");
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
     h.clear_log();
     h.cmd("file.save");
@@ -735,7 +735,7 @@ fn 保存を中止して終了の最中の_esc_は素通りする() {
     h.cmd("app.quit");
     h.advance_ms(5_000);
     assert_eq!(h.overlay(), "dialog", "保存中の終了の確認");
-    h.keys("q");
+    h.answer_key("q");
     h.keys("shift+left");
     h.keys("esc");
     assert!(
@@ -831,36 +831,131 @@ fn 終了を待つ保存の間に閉じる確認で保存を選んでも終了�
     assert!(quitted(&h), "閉じるで終了を上書きしない");
 }
 
-// spec: 03 §9.7 の全状態の遷移表 (`WritingRecovery`・`BuildingReplacement` の行の `app.quit` は無視) と、その下の
-// 「ジョブを待つ状態の `app.quit`」(Issue #665)、04 §15.2 の `info.save.in_progress`
+// spec: 03 §9.7 の全状態の遷移表 (`BuildingReplacement` の行の `app.quit` は無視) と、その下の「ジョブを待つ状態の `app.quit`」
+// (Issue #665)、04 §15.2 の `info.save.in_progress`。退避先に書く間は quit_requests.rs (Issue #683)
 #[test]
-fn 退避先に書く間と置換の一覧を作る間の_app_quit_は無視して知らせる() {
-    // 退避先に書く間
-    let mut h = edited();
-    h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::DiskFull);
-    h.cmd("file.save");
-    h.run_jobs();
-    h.keys("r");
-    assert_eq!(h.pending_jobs(), 1, "退避先への保存を待つ");
-    h.clear_log();
-    h.cmd("app.quit");
-    assert_eq!(h.messages(), ["info.save.in_progress"]);
-    assert_eq!(h.overlay(), "", "未保存の確認を出さない");
-    h.run_jobs();
-    assert!(!quitted(&h));
-    assert_eq!(h.fs.recovery_written().len(), 1);
-    assert_eq!(disk(&h, PATH), "abc");
-    // 置換の一覧を作る間
+fn 置換の一覧を作る間の_app_quit_は無視して知らせる() {
     let mut h = open_sjis();
     h.keys("ctrl+end");
     h.text("\u{1F600}");
     h.cmd("file.save");
     h.run_jobs();
-    h.text("r");
+    h.answer_key("r");
     assert_eq!(h.pending_jobs(), 1, "置換の一覧を作るジョブを待つ");
     h.clear_log();
     h.cmd("app.quit");
     assert_eq!(h.messages(), ["info.save.in_progress"]);
     assert_eq!(h.overlay(), "");
     assert!(!quitted(&h));
+}
+
+// ---------- #729: 直接上書きの書込の途中の取消し ----------
+
+/// 保存を `start` で始め、事前バックアップの失敗の確認で「バックアップなしで上書き」を選び、直接上書きの保存ジョブを、書込の
+/// 途中に取消しが届く形で最後まで走らせる。結果はまだ渡さない (利用者の操作の後に `deliver` で渡す)。
+fn held_in_place(start: impl Fn(&mut Harness)) -> (Harness, Vec<eve_core::JobOutput>) {
+    let mut h = edited();
+    h.fs.fail_next(FsOp::WriteAtomic, FsErrorKind::BackupFailed);
+    start(&mut h);
+    h.run_jobs();
+    assert_eq!(h.overlay(), "dialog", "バックアップなしの上書きの確認");
+    h.answer(0);
+    assert_eq!(h.pending_jobs(), 1, "直接上書きの保存ジョブが実行待ち");
+    h.fs.cancel_next_write_in_place();
+    let held = h.run_one_job_held();
+    assert!(
+        matches!(
+            held.as_slice(),
+            [eve_core::JobOutput {
+                body: eve_core::JobResult::Saved { .. },
+                ..
+            }]
+        ),
+        "取消しが届いても最後まで書く: {held:?}"
+    );
+    h.clear_log();
+    (h, held)
+}
+
+/// 元のファイルが全部新しい内容で、文書は変更なし。
+fn assert_adopted(h: &Harness, case: &str) {
+    assert_eq!(disk(h, PATH), "xabc", "{case}: 全部書いている");
+    assert!(!h.is_dirty(), "{case}: 保存できたことを正とする");
+    assert_eq!(h.overlay(), "", "{case}");
+}
+
+fn save_before_quit(h: &mut Harness) {
+    h.cmd("app.quit");
+    h.keys("s");
+}
+
+fn save_before_close(h: &mut Harness) {
+    h.cmd("buffer.close");
+    h.keys("s");
+}
+
+// spec: 03 §9.7 (`cancel_origin = User` の行の `Saved`)、03 §9.3 手順 5'b、02 §4.5 の「取消し」
+// verifies: FR-105, FR-107
+#[test]
+fn 直接上書きの途中の_esc_は保存を止めず_保存できたことを採用して後続は行わない() {
+    type Start = fn(&mut Harness);
+    let starts: &[(&str, Start)] = &[
+        ("終了の前の保存", save_before_quit),
+        ("閉じる前の保存", save_before_close),
+        ("app.save_and_quit", |h| {
+            h.cmd("app.save_and_quit");
+        }),
+    ];
+    for (case, start) in starts {
+        let (mut h, held) = held_in_place(start);
+        let doc = h.doc_id();
+        h.keys("esc");
+        h.deliver(held);
+        h.run_jobs();
+        assert_adopted(&h, case);
+        assert!(!quitted(&h), "{case}: 後続 (終了) は捨てる");
+        assert!(
+            h.editor.state().document(doc).is_some(),
+            "{case}: 後続 (閉じる) は捨てる"
+        );
+        assert!(
+            !message(&mut h).contains("中止"),
+            "{case}: 書き換えたのに「書き換えていません」と示さない"
+        );
+    }
+}
+
+// spec: 03 §9.7 (`cancel_origin = User` の行の `app.quit`)
+// verifies: FR-107
+#[test]
+fn 直接上書きの途中の_esc_の後に終了を求めると_保存できたら終了する() {
+    let (mut h, held) = held_in_place(save_before_quit);
+    h.keys("esc");
+    h.cmd("app.quit");
+    assert!(!quitted(&h), "結果を待つ");
+    h.deliver(held);
+    assert_adopted(&h, "esc の後の app.quit");
+    assert!(quitted(&h));
+}
+
+// spec: 03 §9.7 の (f) 3、§9.7.1 の (c) (`cancel_origin = QuitAbort` の行の `Saved`)
+// verifies: FR-107
+#[test]
+fn 直接上書きの途中の_保存を中止して終了_は書き終わりを待ち_保存できたことを採用して終了する() {
+    let (mut h, held) = held_in_place(|h| {
+        h.cmd("file.save");
+    });
+    // 本物の Port は、書き終わるまで置換中の計数を上げている
+    let guard = h.replacing.guard(PATH).expect("門は開いている");
+    h.cmd("app.quit");
+    h.advance_ms(5_000);
+    assert_eq!(h.overlay(), "dialog", "保存中の終了の確認");
+    h.answer_key("q");
+    h.advance_ms(10_000);
+    assert!(!quitted(&h), "書いている間は 2 秒を過ぎても終了しない");
+    drop(guard);
+    h.deliver(held);
+    h.run_jobs(); // 保存の後に状態ディレクトリへ書くジョブも待つ (03 §9.7.1 の (c))
+    assert_adopted(&h, "保存を中止して終了");
+    assert!(quitted(&h));
 }

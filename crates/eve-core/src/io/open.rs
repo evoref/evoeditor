@@ -319,7 +319,8 @@ impl EditorState {
                 }
                 // 中断された保存の痕跡は最も重要なので最後に出す (現在のメッセージにする)
                 if let Some(is) = &interrupted_save {
-                    self.show_interrupted(&path, is);
+                    // 在るファイルの新規作成の中断は、空のファイルだけが残った場合 (02 §4.5 の写像)
+                    self.show_interrupted(&path, is, keys::MSG_OPEN_INTERRUPTED_NEW_EMPTY);
                 }
                 // `.editorconfig` はジョブで読む。届くまでは (5) を除いた値で表示・編集する (07 §10.3 の EC-1、§3.6 の LAYER-3)
                 self.start_editorconfig_read(
@@ -364,7 +365,7 @@ impl EditorState {
                     &[("path", &path.display()), ("dir", &dir)],
                 );
                 if let Some(is) = &interrupted_save {
-                    self.show_interrupted(&path, is);
+                    self.show_interrupted(&path, is, keys::MSG_OPEN_INTERRUPTED_NEW);
                 }
                 // 新しいファイルの改行と文字コードは、`.editorconfig` が届いたら決め直す (まだ編集していなければ、LAYER-4)
                 self.start_editorconfig_read(
@@ -540,6 +541,23 @@ impl EditorState {
         );
     }
 
+    /// 開くときの確認・文字コードの入力が別のオーバーレイに置き換わった: 開くのを中止する (`open_aborted` と同じ)。知らせは、
+    /// 表示中の警告・エラーを置き換えずに履歴にだけ積む。
+    ///
+    /// spec: 03 §9.7
+    pub(crate) fn open_replaced(&mut self, ask: &OpenAsk) {
+        self.show_background_message(
+            MessageLevel::Info,
+            keys::INFO_OPEN_CANCELLED,
+            &[("path", &ask.path.display())],
+        );
+        if ask.kind == OpenKind::Open {
+            self.drop_failed_open(ask.doc, ask.replace);
+        } else {
+            self.reopen_restore(ask.doc);
+        }
+    }
+
     /// 確認の回答の後、同じ読込中の文書へ `opts` で先頭から読み直すジョブを投入する。
     pub(crate) fn respawn_open(&mut self, ask: OpenAsk, opts: OpenOptions) -> CommandResult {
         let known_ids = self.known_file_ids(Some(ask.doc));
@@ -569,10 +587,16 @@ impl EditorState {
     // ---------- 文字コードを指定して開き直す (03 §8.8) ----------
 
     /// 中断された保存の痕跡の案内 (04 §15.2 の `msg.open.interrupted_*`、02 §4.5 の写像)。
-    pub(crate) fn show_interrupted(&mut self, path: &FsPath, is: &crate::io::fs::InterruptedSave) {
+    /// `new_key` は新規作成の中断 (`NewFile`) に使うキー (保存先が無いか、空のファイルが残ったかで違う)。
+    pub(crate) fn show_interrupted(
+        &mut self,
+        path: &FsPath,
+        is: &crate::io::fs::InterruptedSave,
+        new_key: &'static str,
+    ) {
         use crate::io::fs::SaveMethod;
         let key = match (is.method, is.backup.is_some(), is.complete) {
-            (SaveMethod::NewFile, _, _) => keys::MSG_OPEN_INTERRUPTED_NEW,
+            (SaveMethod::NewFile, _, _) => new_key,
             (_, true, true) => keys::MSG_OPEN_INTERRUPTED_SAVE,
             (_, true, false) => keys::MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE,
             (_, false, _) => keys::MSG_OPEN_INTERRUPTED_SAVE_NO_BACKUP,

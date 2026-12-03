@@ -43,6 +43,25 @@ pub enum FsOp {
     ReadChecked,
 }
 
+/// 外れたボリュームの見え方 (`MemFs::unplug`)。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unplugged {
+    /// フォルダごと無い (外れたドライブ文字・`/media/<名前>`)。中のパスは `NotFound` + `ParentMissing`。
+    NoFolder,
+    /// マウント先の空のフォルダだけが在る (`/mnt/x`)。直下のパスは詳細なしの `NotFound`。
+    EmptyFolder,
+    /// フォルダの中を調べると `Other` で失敗する (応答しない共有・I/O エラー)。
+    IoError,
+}
+
+/// 外したボリュームの中身 (`MemFs::replug` で戻す)。
+struct UnpluggedVolume {
+    dir: FsPath,
+    how: Unplugged,
+    files: BTreeMap<FsPath, Entry>,
+    dirs: BTreeSet<FsPath>,
+}
+
 /// このプロセスのスワップの鍵 (パス、無題なら文書)。
 type SwapKey = (Option<FsPath>, Option<eve_view::DocumentId>);
 
@@ -94,6 +113,10 @@ struct State {
     unreadable: BTreeSet<FsPath>,
     /// 列挙が途中で失敗するディレクトリと、失敗するまでに返す項目の数 (`read_dir` の `incomplete`)。
     read_dir_fail_after: BTreeMap<FsPath, usize>,
+    /// 外れているボリューム (`unplug`)。
+    unplugged: Vec<UnpluggedVolume>,
+    /// `list_inflight` が失敗する (状態ディレクトリを列挙できない)。
+    inflight_unreadable: bool,
     next_id: u128,
     seq: u32,
     chunk_size: usize,
@@ -102,6 +125,8 @@ struct State {
     fail_next: Vec<(FsOp, FsErrorKind, Option<FsErrorDetail>)>,
     /// 次の保存の成功 (`write_atomic` / `write_in_place`) に付ける警告。
     warn_next: Vec<eve_core::SaveWarning>,
+    /// 次の `write_in_place` の、最初のチャンクを受け取った後に取消しを立てる。
+    cancel_in_place: bool,
     busy: BTreeMap<FsOp, u32>,
     fail_step: Vec<(WriteStep, FsErrorKind)>,
     disk_full_after: Option<u64>,
@@ -142,6 +167,8 @@ struct State {
 pub struct MemFs {
     clock: Arc<dyn Clock>,
     state: Mutex<State>,
+    /// 次の `discard_swap` が応答しない間 (`stall_discard_swap`)。
+    discard_stall: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
 }
 
 /// 既定のチャンク (02 §4.5: 1 MiB)。
@@ -152,6 +179,7 @@ impl MemFs {
     pub fn new(clock: Arc<dyn Clock>) -> MemFs {
         MemFs {
             clock,
+            discard_stall: Mutex::new(None),
             state: Mutex::new(State {
                 files: BTreeMap::new(),
                 dirs: BTreeSet::new(),
@@ -160,6 +188,8 @@ impl MemFs {
                 network_dirs: BTreeSet::new(),
                 unreadable: BTreeSet::new(),
                 read_dir_fail_after: BTreeMap::new(),
+                unplugged: Vec::new(),
+                inflight_unreadable: false,
                 links: BTreeMap::new(),
                 next_id: 1,
                 seq: 0,
@@ -167,6 +197,7 @@ impl MemFs {
                 read_delay: None,
                 fail_next: Vec::new(),
                 warn_next: Vec::new(),
+                cancel_in_place: false,
                 busy: BTreeMap::new(),
                 fail_step: Vec::new(),
                 disk_full_after: None,
@@ -203,6 +234,15 @@ impl MemFs {
     }
 
     // ---------- 準備と観測 ----------
+
+    /// 次の `discard_swap` を、`until` に届く (か送り手が無くなる) まで応答させない (応答しない状態ディレクトリの再現)。
+    ///
+    /// # Panics
+    ///
+    /// 別のスレッドがこの `MemFs` を使っている間にパニックしていたとき。
+    pub fn stall_discard_swap(&self, until: std::sync::mpsc::Receiver<()>) {
+        *self.discard_stall.lock().expect("MemFs の Mutex が壊れた") = Some(until);
+    }
 
     /// ファイルを作る (祖先のフォルダも作る)。既にあれば内容を置き換える (`set_file` と同じ)。
     pub fn add_file(&self, path: &str, data: &[u8]) {
@@ -279,6 +319,39 @@ impl MemFs {
     /// ファイルを消す (外部からの削除。無ければ何もしない)。
     pub fn remove(&self, path: &FsPath) {
         self.st().files.remove(path);
+    }
+
+    /// `dir` をボリュームのマウント先とみなして外す (取り外し・未マウント・共有の不通の再現)。中のファイルとフォルダは見えなくなり、
+    /// `replug` で戻る。
+    pub fn unplug(&self, dir: &str, how: Unplugged) {
+        let mut s = self.st();
+        let dir = FsPath::from(dir);
+        let inside = |p: &FsPath| p.as_path().starts_with(dir.as_path());
+        let files = s.files.extract_if(.., |p, _| inside(p)).collect();
+        let dirs = s.dirs.extract_if(.., |p| inside(p)).collect();
+        if how != Unplugged::NoFolder {
+            s.dirs.insert(dir.clone());
+        }
+        s.unplugged.push(UnpluggedVolume {
+            dir,
+            how,
+            files,
+            dirs,
+        });
+    }
+
+    /// `unplug` で外したボリュームをすべて戻す。
+    pub fn replug(&self) {
+        let mut s = self.st();
+        for v in std::mem::take(&mut s.unplugged) {
+            s.files.extend(v.files);
+            s.dirs.extend(v.dirs);
+        }
+    }
+
+    /// `list_inflight` を失敗させる (状態ディレクトリの保存中フラグの置き場所を列挙できない)。
+    pub fn set_inflight_unreadable(&self, on: bool) {
+        self.st().inflight_unreadable = on;
     }
 
     /// 保存中フラグを積む (中断の痕跡の再現。`InflightRecord.flag` は `/state/inflight/…` のような任意のパス)。
@@ -551,6 +624,12 @@ impl MemFs {
         self.st().warn_next = warnings;
     }
 
+    /// 次の `write_in_place` の、最初のチャンクを受け取った後 (チャンクが無ければ書き終える前) に、渡された `CancelToken` を
+    /// 立てる (元のファイルに書き始めた後に届いた取消しの再現。05 §4.4 手順 6)。次の 1 回だけで、書く前に失敗しても使い終える。
+    pub fn cancel_next_write_in_place(&self) {
+        self.st().cancel_in_place = true;
+    }
+
     /// 内容を変えずに更新時刻だけを `secs` 秒進める (同期ソフト・ウイルス対策による mtime だけの更新を再現する)。
     pub fn bump_mtime(&self, path: &str, secs: i64) {
         if let Some(e) = self.st().files.get_mut(&FsPath::from(path)) {
@@ -586,6 +665,11 @@ impl MemFs {
     /// `fail_next` の詳細つき版 (`kind` だけでは出し分けられないメッセージを試す。例: `Other` + `NewFileUnsupported`)。
     pub fn fail_next_with(&self, op: FsOp, kind: FsErrorKind, detail: FsErrorDetail) {
         self.st().fail_next.push((op, kind, Some(detail)));
+    }
+
+    /// `fail_next` で仕掛けて、まだ起きていない失敗を取り消す。
+    pub fn clear_fail_next(&self) {
+        self.st().fail_next.clear();
     }
 
     /// `op` を `k` 回 `Busy` で失敗させてから成功させる。
@@ -797,6 +881,10 @@ impl FileSystem for MemFs {
         doc: eve_view::DocumentId,
         path: Option<&FsPath>,
     ) -> Result<(), FsError> {
+        let stall = self.discard_stall.lock().ok().and_then(|mut s| s.take());
+        if let Some(until) = stall {
+            let _ = until.recv();
+        }
         let mut s = self.st();
         if s.swap_unsupported {
             return Err(FsError::new(FsErrorKind::Unsupported));
@@ -830,7 +918,11 @@ impl FileSystem for MemFs {
     }
 
     fn list_inflight(&self) -> Result<Vec<InflightRecord>, FsError> {
-        Ok(self.st().inflight.clone())
+        let s = self.st();
+        if s.inflight_unreadable {
+            return Err(FsError::new(FsErrorKind::PermissionDenied));
+        }
+        Ok(s.inflight.clone())
     }
 
     fn list_orphan_backups(&self) -> Result<Vec<eve_core::OrphanBackup>, FsError> {
@@ -857,6 +949,12 @@ impl FileSystem for MemFs {
     fn metadata(&self, path: &FsPath) -> Result<FileMeta, FsError> {
         let mut s = self.st();
         injected(&mut s, FsOp::Metadata)?;
+        if s.unplugged
+            .iter()
+            .any(|v| v.how == Unplugged::IoError && path.as_path().starts_with(v.dir.as_path()))
+        {
+            return Err(FsError::new(FsErrorKind::Other));
+        }
         let path = &link_target(&s, path);
         if let Some(e) = s.files.get(path) {
             let network = s
@@ -1140,7 +1238,22 @@ impl FileSystem for MemFs {
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
         s.steps.clear();
-        injected(&mut s, FsOp::WriteAtomic)?;
+        if let Err(e) = injected(&mut s, FsOp::WriteAtomic) {
+            // 置換の途中の失敗: 元のファイルは元の名前に無く、退避名にある
+            if let FsErrorKind::ReplacedMovedToBackup { backup } = &e.kind
+                && let Some(entry) = s.files.remove(path)
+            {
+                s.files.insert(backup.clone(), entry);
+            }
+            // 置換に失敗し、元のファイルが無傷と確かめられない (空のファイルだけが残った場合を含む): 内容が失われた場合を模す
+            if matches!(
+                e.detail,
+                Some(FsErrorDetail::TargetUncertain | FsErrorDetail::EmptyFileLeft { .. })
+            ) {
+                s.files.remove(path);
+            }
+            return Err(e);
+        }
         // シンボリックリンクはリンク先に書く。ダングリングは確認を経た保存 (`create_link_target`) だけがリンク先を作る
         let path = &match s.links.get(path).cloned() {
             Some(t) if s.files.contains_key(&t) || opts.create_link_target => t,
@@ -1241,18 +1354,34 @@ impl FileSystem for MemFs {
     }
 
     /// 直接上書き: 既存のファイルの内容をその場で置き換える (`file_id` と `nlink` は保つ)。バックアップは持たない。
+    /// 取消しは書き始める前だけ見る。書き始めた後に供給が失敗したら、実物と同じく書きかけにして `InPlaceFailed` を返す。
     /// 供給された内容の長さが `len` と違えば、何も書かずに `InPlaceFailed` を返す。
-    /// (`fail_next(WriteInPlace, BackupFailed)` で事前バックアップの失敗を注入できる)。
+    /// (`fail_next(WriteInPlace, BackupFailed)` で事前バックアップの失敗を注入できる。`InPlaceFailed` を注入すると、元の内容の
+    /// 前半だけが残る)。
     fn write_in_place(
         &self,
         path: &FsPath,
         data: &mut dyn ReadChunks,
         len: u64,
         opts: &SaveOptions,
-        _cancel: &eve_core::CancelToken,
+        cancel: &eve_core::CancelToken,
     ) -> Result<SaveReport, FsError> {
         let mut s = self.st();
-        injected(&mut s, FsOp::WriteInPlace)?;
+        let mut cancel_mid = std::mem::take(&mut s.cancel_in_place);
+        if cancel.is_cancelled() {
+            return Err(FsError::new(FsErrorKind::SourceFailed));
+        }
+        if let Err(e) = injected(&mut s, FsOp::WriteInPlace) {
+            // 上書きの途中の失敗: 元のファイルは途中まで書き換わっている (前半だけが残った形にする)
+            if matches!(e.kind, FsErrorKind::InPlaceFailed { .. }) {
+                let mtime = self.now_time(&mut s);
+                if let Some(entry) = s.files.get_mut(path) {
+                    entry.data.truncate(entry.data.len() / 2);
+                    entry.mtime = mtime;
+                }
+            }
+            return Err(e);
+        }
         let Some(existing) = s.files.get(path).cloned() else {
             return Err(not_found(&s, path));
         };
@@ -1270,8 +1399,25 @@ impl FileSystem for MemFs {
             match data.next_chunk() {
                 Ok(Some(chunk)) => buf.extend_from_slice(chunk),
                 Ok(None) => break,
-                Err(_) => return Err(FsError::new(FsErrorKind::SourceFailed)),
+                Err(_) => {
+                    // 最初のチャンクの失敗では、まだ 1 バイトも書いていない (更新時刻も変わらない)
+                    if !buf.is_empty() {
+                        let mtime = self.now_time(&mut s);
+                        if let Some(entry) = s.files.get_mut(path) {
+                            let n = buf.len().min(entry.data.len());
+                            entry.data.splice(..n, buf);
+                            entry.mtime = mtime;
+                        }
+                    }
+                    return Err(FsError::new(FsErrorKind::InPlaceFailed { backup: None }));
+                }
             }
+            if std::mem::take(&mut cancel_mid) {
+                cancel.cancel();
+            }
+        }
+        if cancel_mid {
+            cancel.cancel();
         }
         // 実物 (eve-platform) は、乾式走査で求めた長さ `len` のとおりに書けなかったら失敗にする (途中まで書き換わっている)。
         // ここでは何も書かずに同じ種類の失敗を返す (呼び出し側の長さの見積もりの誤りを、試験で見つけるため)

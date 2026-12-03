@@ -13,6 +13,7 @@ use eve_encoding::Encoding;
 use super::open::*;
 use super::unmappable::*;
 use crate::editor::state::EditorState;
+use crate::ui_model::overlay::Continuation;
 
 /// 投入したジョブと、その結果の宛先。
 #[derive(Debug)]
@@ -113,6 +114,8 @@ pub(crate) enum Pending {
     },
     /// 起動時の退避ディレクトリの走査。
     RecoveryScan,
+    /// 起動時の置換途中の痕跡の走査。
+    LeftoverScan,
     /// 前回起動した版の記録 (FR-518)。
     LastVersion,
     /// ワークスペースのルートの検出 (03 §12.7.1)。
@@ -197,6 +200,53 @@ impl Pending {
     }
 }
 
+impl Pending {
+    /// 状態ディレクトリに触れるジョブか (03 §9.7.1 の (b) の表)。読込 (`Open`) は始めの段だけ触れるので、ここでは真にして
+    /// `EditorState::state_dir_busy` が進み具合を見る。新しい種類は、ここで決める (ワイルドカードを使わない)。
+    ///
+    /// spec: 03 §9.7.1
+    pub(crate) fn touches_state_dir(&self) -> bool {
+        match self {
+            Pending::Save { .. }
+            | Pending::WriteRecovery { .. }
+            | Pending::Swap { .. }
+            | Pending::SwapDiscard { .. }
+            | Pending::SwapRead { .. }
+            | Pending::SwapRemove { .. }
+            | Pending::Open { .. }
+            | Pending::RecoveryScan
+            | Pending::LeftoverScan
+            | Pending::Leftover(_)
+            | Pending::LastVersion => true,
+            Pending::ConfigReload { .. }
+            | Pending::ThemeRead { .. }
+            | Pending::ConfigWatchResolve { .. }
+            | Pending::WorkspaceConfig { .. }
+            | Pending::EditorConfig { .. }
+            | Pending::LanguagesRead { .. }
+            | Pending::LanguagesPrecompile { .. }
+            | Pending::OpenStdin { .. }
+            | Pending::CheckUnchanged { .. }
+            | Pending::SaveAsTarget(_)
+            | Pending::ExternalCheck { .. }
+            | Pending::WatchCheck { .. }
+            | Pending::Search
+            | Pending::FindNext { .. }
+            | Pending::AddNextMatch(_)
+            | Pending::SelectAllMatches(_)
+            | Pending::ConvertEol(_)
+            | Pending::TextTransform(_)
+            | Pending::ReplaceAll { .. }
+            | Pending::ReplaceOne { .. }
+            | Pending::WorkspaceRoot
+            | Pending::WorkspaceScan { .. }
+            | Pending::FinderMatch { .. }
+            | Pending::WorkspaceSearch { .. }
+            | Pending::ReplaceUnmappable { .. } => false,
+        }
+    }
+}
+
 impl EditorState {
     /// 文書 `doc` に `Pending::busy_doc` のジョブがある。
     pub(crate) fn doc_has_job(&self, doc: DocumentId) -> bool {
@@ -257,6 +307,7 @@ impl EditorState {
                 | Pending::WorkspaceConfig { .. }
                 | Pending::LanguagesPrecompile { .. }
                 | Pending::RecoveryScan
+                | Pending::LeftoverScan
                 | Pending::LastVersion
                 | Pending::WorkspaceRoot
                 | Pending::WorkspaceScan { .. }
@@ -274,9 +325,16 @@ impl EditorState {
         if self.find.search.as_ref().is_some_and(|s| s.doc() == doc) {
             self.find.search = None;
         }
+        // 終了を運んでいた待ち (照合・置換の一覧・標準入力の読込) が文書ごと消えたら、終了は止まる (03 §9.7 の
+        // 「終了が止まるとき」)
         for id in ids {
-            self.ui.continuations.remove(&id);
-            self.io.pending.remove(&id);
+            let cont = self.ui.continuations.remove(&id);
+            self.abandon(cont.as_ref());
+            match self.io.pending.remove(&id) {
+                Some(Pending::SaveAsTarget(ask)) => self.abandon(ask.cont.as_ref()),
+                Some(Pending::ReplaceUnmappable { ask, .. }) => self.abandon(ask.cont.as_ref()),
+                _ => {}
+            }
             self.jobs.cancel(id);
         }
         self.settings.editorconfig_latest.remove(&doc);
@@ -365,6 +423,12 @@ impl EditorState {
         let Some(pending) = self.io.pending.remove(&job) else {
             return;
         };
+        if matches!(
+            pending,
+            Pending::Save { .. } | Pending::WriteRecovery { .. }
+        ) {
+            self.close_quit_saving_if_done();
+        }
         match pending {
             Pending::Open {
                 doc,
@@ -409,10 +473,20 @@ impl EditorState {
                 pua,
             } => self.finish_replace_one(doc, revision, range, pua, r),
             Pending::WriteRecovery { doc, path, release } => {
-                self.finish_write_recovery(doc, &path, r);
-                if let Some(doc) = release {
-                    self.io.closing_snapshots.remove(&doc);
-                    self.mark_snapshot_update(doc);
+                let written = matches!(r, JobResult::RecoveryWritten { .. });
+                let reopened =
+                    release.is_some_and(|doc| self.finish_closing_recovery(doc, &path, &r));
+                if !reopened {
+                    self.finish_write_recovery(doc, &path, r);
+                }
+                // 書く間に終了を求められていた: 開いている変更ありの文書を書けたら終了を続ける (確認で止まる)。書けなかった
+                // ときと、閉じた文書・変更なしの文書を書いたときは、結果を読まないまま終わらせないよう終了をやめる
+                let asks = self.document(doc).is_some_and(|d| d.is_dirty());
+                match cont {
+                    Some(Continuation::Quit) if written && asks => {
+                        self.advance_quit_chain();
+                    }
+                    cont => self.abandon(cont.as_ref()),
                 }
             }
             Pending::ReplaceUnmappable {
@@ -421,6 +495,11 @@ impl EditorState {
                 retried,
             } => self.finish_replace_unmappable(ask, revision, retried, r),
             Pending::RecoveryScan => self.finish_recovery_scan(r),
+            Pending::LeftoverScan => {
+                if let JobResult::LeftoversFound { leftovers } = r {
+                    self.io.leftovers = leftovers;
+                }
+            }
             Pending::LastVersion => self.finish_last_version(r),
             Pending::WorkspaceRoot => self.finish_workspace_root(r),
             Pending::WorkspaceScan { .. } | Pending::WorkspaceSearch { .. } => {}
@@ -500,26 +579,35 @@ impl EditorState {
                 {
                     d.abandon_preserved();
                 }
+                // 元のファイルを信じられなくなる失敗なら、文書を変更ありにする。どの経路の保存でも、ここで 1 回だけ行う
+                // (03 §9.7.1 の (a))
+                self.note_save_result(doc, &path, &r);
                 // 「保存を中止して終了」の最中: 成功は採用し、失敗は終了時の stderr に残す。確認も後続も出さない
                 if self.ui.quit_abort.is_some() {
                     if !self.quit_abort_save_result(&path, &r) {
                         self.finish_save(&job_ctx, &path, None, r);
                     }
                     self.forget_save_as_target(doc, &path);
-                    self.release_closing_snapshot(doc, &path, saved);
+                    self.release_closing(doc, &path, saved);
                     self.quit_abort_check();
                     self.mark_dirty_render();
                     return;
                 }
                 // 全保存の 1 件の失敗は、確認を出さず記録するだけ (03 §9.8)
                 let in_batch = self.save_all_failed(job, doc, &path, &r);
+                let quitting = cont == Some(Continuation::Quit);
                 if in_batch != Some(true) {
                     self.finish_save(&job_ctx, &path, cont, r);
+                }
+                // 終了の前の保存が成功せず、この文書の確認が終了を引き継ぎもしなかった (取り消された・閉じた文書・全保存の 1 件
+                // など): 終了は止まる (03 §9.7 の「終了が止まるとき」)。ほかの文書の、終了を運ぶ確認が出ていても止まる
+                if quitting && !saved && self.quit_asking_doc() != Some(doc) {
+                    self.stop_quit();
                 }
                 // 名前を付けて保存の識別の覚えは、そのパスへの保存が終われば (成功は `after_save_as` が使い終えた後、
                 // 失敗も) 消す (03 §12.7.6 の細目 (10))
                 self.forget_save_as_target(doc, &path);
-                self.release_closing_snapshot(doc, &path, saved);
+                self.release_closing(doc, &path, saved);
                 if in_batch.is_some() {
                     self.finish_save_all_if_done();
                 }
@@ -530,6 +618,8 @@ impl EditorState {
                 }
             }
         }
+        // 「保存を中止して終了」が待つのは保存だけでない (状態ディレクトリに触れるジョブ。03 §9.7.1 の (c))
+        self.quit_abort_check();
         self.mark_dirty_render();
     }
 }

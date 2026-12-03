@@ -1,6 +1,6 @@
 //! 置換途中の痕跡の提案と適用 (docs/05 §4.6「起動時の提案の規則」、03 §10.3 手順 1b)。
 //!
-//! 起動時の `RecoveryScan` が作った提案 (`Leftover`) を、新しい順に 1 件ずつ確認ダイアログで出す。スワップの提案 (`swap_offer`) が
+//! 起動時の `LeftoverScan` が作った提案 (`Leftover`) を、新しい順に 1 件ずつ確認ダイアログで出す。スワップの提案 (`swap_offer`) が
 //! 先で、ダイアログが出ている間は待つ。答えのうちディスクを変えるもの (退避名を戻す・消す) はジョブで行い、
 //! 「一時ファイルを別バッファで開く」は読み取り専用の追加の文書として開く。Esc は何もせず、痕跡を残す (次の起動でまた提案する)。
 
@@ -21,7 +21,7 @@ const fn choice(id: &'static str, accel: char, destructive: bool) -> ChoiceDef {
     }
 }
 
-/// 提案ごとの確認ダイアログの名前 (`ui.confirm.<name>`) と選択肢 (先頭が既定)。
+/// 提案ごとの確認ダイアログの名前 (`ui.confirm.<name>`) と選択肢 (先頭が既定。先頭が破壊的なら「キャンセル」が既定)。
 fn dialog(kind: LeftoverKind) -> (&'static str, Vec<ChoiceDef>) {
     match kind {
         LeftoverKind::BakAndTmp => (
@@ -58,7 +58,23 @@ impl EditorState {
         }
         let l = self.io.leftovers.remove(0);
         let (name, choices) = dialog(l.kind);
+        // 破壊的な選択肢は既定にしない (04 §8.3): 退避名の削除だけの提案は「キャンセル」(選択肢の次) を既定にする
+        let default = if choices.first().is_some_and(|c| c.destructive) {
+            choices.len()
+        } else {
+            0
+        };
         let path = l.target.display();
+        // T が空: 一時ファイルが唯一の写しのことがある (05 §4.6、Issue #635)
+        let details = if l.target_empty && l.kind == LeftoverKind::Tmp {
+            let args = [("path", path.as_str())];
+            vec![
+                self.catalog()
+                    .render(keys::UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY, &args, &|_| None),
+            ]
+        } else {
+            Vec::new()
+        };
         self.open_confirm(ConfirmState {
             name,
             args: vec![
@@ -73,9 +89,9 @@ impl EditorState {
                 ),
             ],
             choices,
-            details: Vec::new(),
-            default: 0,
-            focused: 0,
+            details,
+            default,
+            focused: default,
             message: None,
             action: ConfirmAction::Leftover(Box::new(l)),
         });

@@ -14,10 +14,6 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 #[cfg(windows)]
 use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-#[cfg(windows)]
-use std::thread;
-#[cfg(windows)]
-use std::time::Duration;
 
 use eve_core::{
     CancelToken, ChunkError, Expect, FileKind, FileMeta, FileStamp, FileSystem, FileTime, FsError,
@@ -27,11 +23,12 @@ use eve_core::{
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
+use crate::fs_common::SharingWaits;
 use crate::hooks;
-use crate::inflight::{FlagGuard, create_dir_all_private};
+use crate::inflight::{FlagGuard, create_dir_all_private, may_remain};
 use crate::rescue::timestamp_basic;
 #[cfg(windows)]
-use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION, SHARING_RETRY_MS};
+use crate::save::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
 use crate::save_check::{self, IdAcrossReplace, Written};
 use crate::sys::{delete, map_io_error, matches, resolve_target, same_file_state};
 
@@ -54,31 +51,31 @@ fn file_time(m: &fs::Metadata) -> FileTime {
         })
 }
 
-/// T を `OPEN_EXISTING`・読み書き・`FILE_SHARE_READ` で開く。共有違反は 50〜1000 ms の指数バックオフで再試行する (05 §4.4 手順 3)。
-#[cfg(windows)]
-fn open_shared_read(target: &Path) -> io::Result<File> {
-    let mut attempt = 0;
+/// T を開く (`open_shared_read`)。他のプログラムが使用中の見込みの失敗は、05 §4.2 の間隔で再試行する。何も書いていない段なので、
+/// 取消しが届いたら待たずにやめる (05 §4.4 手順 3)。
+// spec: 05 §4.4
+fn open_target(target: &Path, cancel: &CancelToken) -> io::Result<File> {
+    let mut waits = SharingWaits::default();
     loop {
-        let r = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .share_mode(FILE_SHARE_READ)
-            .open(target);
+        let r = open_shared_read(target);
+        if r.is_err() {
+            hooks::point("in_place_open_failed");
+        }
         match r {
-            Ok(f) => return Ok(f),
-            Err(e)
-                if matches!(
-                    // Win32 のエラー番号 (DWORD) を i32 で受けたもの。ビットのまま戻す
-                    e.raw_os_error().map(i32::cast_unsigned),
-                    Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
-                ) && attempt < SHARING_RETRY_MS.len() =>
-            {
-                thread::sleep(Duration::from_millis(SHARING_RETRY_MS[attempt]));
-                attempt += 1;
-            }
-            Err(e) => return Err(e),
+            Err(e) if in_use(&e, target) && !cancel.is_cancelled() && waits.pause() => {}
+            r => return r,
         }
     }
+}
+
+/// T を `OPEN_EXISTING`・読み書き・`FILE_SHARE_READ` で開く。
+#[cfg(windows)]
+fn open_shared_read(target: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(target)
 }
 
 /// 領域の事前確保 (`FileAllocationInfo` だけ。EOF は延ばさない)。使えない FS では空き容量の確認にする。
@@ -103,9 +100,9 @@ fn preallocate(file: &File, dir: &Path, extra: u64, new_alloc: u64) -> Result<()
     ))
 }
 
-/// 共有違反 (他のプロセスが開いている) か。
+/// T を開けなかったのが、他のプロセスが開いているためか (共有違反)。
 #[cfg(windows)]
-fn is_sharing_violation(e: &io::Error) -> bool {
+fn in_use(e: &io::Error, _target: &Path) -> bool {
     matches!(
         // Win32 のエラー番号 (DWORD) を i32 で受けたもの。ビットのまま戻す
         e.raw_os_error().map(i32::cast_unsigned),
@@ -132,13 +129,17 @@ fn handle_identity(file: &File, _target: &Path) -> (Option<eve_core::FileId>, Id
 /// T を読み書きで開く (切り詰めない。Unix には共有モードが無い)。
 #[cfg(unix)]
 fn open_shared_read(target: &Path) -> io::Result<File> {
-    OpenOptions::new().read(true).write(true).open(target)
+    match hooks::fail("in_place_open") {
+        Some(e) => Err(e),
+        None => OpenOptions::new().read(true).write(true).open(target),
+    }
 }
 
-/// Unix には共有違反が無い (`EBUSY` / `ETXTBSY` は `map_io_error` が `Busy` に写す)。
+/// T を開けなかったのが、Windows 側の他のプログラムが開いているためか (WSL の `DrvFs` だけ。05 §4.3)。ほかの FS に共有違反は無い
+/// (`EBUSY` / `ETXTBSY` は `map_io_error` が `Busy` に写す)。
 #[cfg(unix)]
-fn is_sharing_violation(_: &io::Error) -> bool {
-    false
+fn in_use(e: &io::Error, target: &Path) -> bool {
+    crate::unix_fs::held_on_drvfs(e, target)
 }
 
 #[cfg(unix)]
@@ -167,6 +168,20 @@ fn preallocate(file: &File, dir: &Path, extra: u64, new_alloc: u64) -> Result<()
         Ok(())
     } else {
         Err(FsError::new(FsErrorKind::DiskFull))
+    }
+}
+
+/// 事前バックアップが最終名になった後 (フラグは `backup_complete = true`)、書き始める前にやめるときの後片付け。**フラグが先**:
+/// 逆だと、間で落ちたときに、無いバックアップを指すフラグが残り、元のファイルは無傷なのに、開くたびに「上書きの可能性あり」と
+/// 知らせてしまう。この順なら、残るのは孤児のバックアップだけ (起動時の走査が片付けを提案する)。
+// spec: 05 §4.4 手順 9
+fn discard_before_write(flag: &mut Option<FlagGuard>, backup: Option<&Path>) {
+    if let Some(f) = flag.as_mut() {
+        f.remove();
+    }
+    hooks::point("in_place_flag_discarded");
+    if let Some(b) = backup {
+        delete(b);
     }
 }
 
@@ -246,6 +261,9 @@ pub(crate) fn write_in_place(
             ));
         }
         warnings.push(SaveWarning::InflightFlagNotWritten);
+    } else if flag.as_ref().is_some_and(|f| !f.durable) {
+        // フラグは書けたが、置き場所のディレクトリの fsync に失敗した (電源断の後に残らないことがある)
+        warnings.push(SaveWarning::InflightFlagNotWritten);
     }
     // バックアップを作るには状態ディレクトリが要る (無ければ BackupFailed)
     if required && backup_final.is_none() {
@@ -262,12 +280,15 @@ pub(crate) fn write_in_place(
     hooks::hit("kill_after_inflight_flag");
 
     // 3. 開く (切り詰めない。FILE_SHARE_READ のみ)
-    let mut file = match open_shared_read(&target) {
+    let mut file = match open_target(&target, cancel) {
         Ok(f) => f,
         Err(e) => {
             remove_flag(&mut flag);
-            return Err(if is_sharing_violation(&e) {
-                FsError::new(FsErrorKind::Busy)
+            return Err(if in_use(&e, &target) {
+                FsError {
+                    source: Some(e),
+                    ..FsError::new(FsErrorKind::Busy)
+                }
             } else {
                 map_io_error(e, path)
             });
@@ -291,9 +312,12 @@ pub(crate) fn write_in_place(
             return Err(conflict(Some(FileStamp::from_meta(&now, None))));
         }
     }
-    let orig_len = orig.len;
+    // 照合しない保存 (`Expect::Any`) では、開くまでの間に T の長さが変わり得る: 開いたハンドルの長さで見る
+    let orig_len = handle_meta.as_ref().map_or(orig.len, fs::Metadata::len);
 
-    // 4. 事前バックアップ (開いたハンドルから読む)
+    // 4. 事前バックアップ (開いたハンドルから読む)。この段の失敗の後片付けは、バックアップ (一時名・最終名) → フラグの順で、
+    // 手順 9 の文 (一時名を含めてフラグが先) とは逆だが、誤報にはならない: フラグはまだ `backup_complete = false` (書き直しに
+    // 失敗しても前のものが残る) で、間で落ちて残っても、写しが無ければ報告しない (`eve_core` の `map_interrupted` の 3)
     if let (Some(bak), Some(sd)) = (backup_final.as_ref(), state_dir) {
         let fail = |flag: &mut Option<FlagGuard>, tmp: &Path| {
             delete(tmp);
@@ -364,18 +388,27 @@ pub(crate) fn write_in_place(
     if len > orig_len {
         let dir = target.parent().unwrap_or(Path::new("."));
         if let Err(e) = preallocate(&file, dir, len - orig_len, len) {
-            // まだ書いていないので、バックアップ・フラグを消して元のファイルは変わらない
-            if let Some(b) = backup_final.as_ref() {
-                delete(b);
-            }
-            remove_flag(&mut flag);
+            // まだ書いていないので、元のファイルは変わらない
+            discard_before_write(&mut flag, backup_final.as_deref());
             return Err(e);
         }
     }
     hooks::hit("kill_after_inplace_alloc");
+    hooks::point("in_place_before_write");
 
     // 6. 上書き (ここから取消しは見ない)。書込の全体 (手順 7 の fsync まで) が元のファイルを壊し得る区間
-    let _replacing = replacing.guard(&target_path.display());
+    // で、門が閉じていれば (終了が確定した) 始めない (05 §4.1 の「置換中の計数」)。
+    // 取消しを見るのはここが最後 (手順 3 の待ち・手順 5 の間に届いたもの。バックアップを作らない `SkipConfirmed` は、手順 4 で
+    // 見ない)。この直後に届いたものは見ずに書き終える (元のファイルは新しい内容の全部になる)
+    let guard = if cancel.is_cancelled() {
+        None
+    } else {
+        replacing.guard(&target_path.display())
+    };
+    let Some(replacing) = guard else {
+        discard_before_write(&mut flag, backup_final.as_deref());
+        return Err(source_failed());
+    };
     let in_place_failed = |e: io::Error| {
         let mut err = FsError::new(FsErrorKind::InPlaceFailed {
             backup: backup_final.as_ref().map(FsPath::new),
@@ -440,13 +473,15 @@ pub(crate) fn write_in_place(
     let mine = Written::in_place(handle_id, written)
         .or_reread_id(orig.file_id)
         .with_reread(fsys.metadata(&target_path).ok().as_ref());
+    // 元のファイルは書き終えた: 状態ディレクトリに触れる後片付けの前に落とす (05 §4.1)
+    drop(replacing);
 
     // 9. 後片付け: 先にフラグ (他の記録も)、その後でバックアップ
     if let Some(f) = flag.as_mut() {
         f.finish_success();
     }
     if let Some(b) = backup_final.as_ref()
-        && b.exists()
+        && may_remain(b)
         && !delete(b)
     {
         warnings.push(SaveWarning::BackupNotRemoved {
@@ -477,6 +512,9 @@ pub(crate) fn write_in_place(
 
 /// `list_orphan_backups`: `state_dir/backup/` の直下の `*.bak` / `*.bak.tmp` (名前は `<hash>-<UTC timestamp>-<pid>.bak`、05 §7.5)。
 /// 名前の pid のプロセスが動いているもの (書込中・成功後の削除の前)、ディレクトリ (`fr119/`)、形に合わない名前は含めない。
+/// 書込途中の写し (`.bak.tmp`) は、同じ `<hash>` に読めない・解析できない保存中フラグか、その写しを記録したフラグがあれば
+/// 含めない (起動時の走査に消させない)。
+// spec: 05 §4.6
 pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBackup> {
     let Ok(rd) = fs::read_dir(state_dir.join("backup")) else {
         return Vec::new();
@@ -504,6 +542,11 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
         if crate::swap_scan::process_alive(pid, None) {
             continue;
         }
+        // 上でプロセスが終わったと分かった後に見るので、書いたプロセスが途中で終わっても、残ったフラグを見落とさない
+        let key = stem.split('-').next().unwrap_or_default();
+        if partial && crate::inflight::may_record_backup(state_dir, key, &path.with_extension("")) {
+            continue;
+        }
         out.push(eve_core::OrphanBackup {
             path: FsPath::new(path),
             pid,
@@ -513,4 +556,170 @@ pub(crate) fn list_orphan_backups(state_dir: &Path) -> Vec<eve_core::OrphanBacku
     }
     out.sort_by(|a, b| a.path.as_path().cmp(b.path.as_path()));
     out
+}
+
+/// 書き始める直前の取消し (05 §4.4 の「取消し」)。事前バックアップ・領域の事前確保の後に届いた取消しは、呼び出し点
+/// `in_place_before_write` (`hooks::on_point`) で立てる。
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod tests {
+    use super::*;
+
+    #[cfg(windows)]
+    type NativeFs = crate::fs::WinFs;
+    #[cfg(unix)]
+    type NativeFs = crate::unix_fs::UnixFs;
+
+    struct Bytes<'a>(Option<&'a [u8]>);
+
+    impl ReadChunks for Bytes<'_> {
+        fn next_chunk(&mut self) -> Result<Option<&[u8]>, ChunkError> {
+            Ok(self.0.take())
+        }
+    }
+
+    /// 中身が `old` の a.txt と、状態ディレクトリ (どちらも `root` の下。終わりに消す)。
+    struct Env {
+        root: PathBuf,
+        state: PathBuf,
+        t: PathBuf,
+        fsys: NativeFs,
+        opts: SaveOptions,
+    }
+
+    impl Env {
+        fn new(tag: &str, backup: InPlaceBackup) -> Env {
+            let root = std::env::temp_dir().join(format!(
+                "eve-inplace-{tag}-{backup:?}-{}",
+                std::process::id()
+            ));
+            let _ = fs::remove_dir_all(&root);
+            let state = root.join("state");
+            fs::create_dir_all(&state).expect("作業ディレクトリ");
+            let t = root.join("a.txt");
+            fs::write(&t, b"old").expect("元のファイル");
+            let fsys = NativeFs::new(&state);
+            let meta = fsys.metadata(&FsPath::new(&t)).expect("照合");
+            let mut opts = SaveOptions::user_file(Expect::Stamp(FileStamp::from_meta(&meta, None)));
+            opts.in_place_backup = backup;
+            Env {
+                root,
+                state,
+                t,
+                fsys,
+                opts,
+            }
+        }
+
+        /// 次に呼び出し点 `name` を通るときの、状態ディレクトリのファイルの拡張子 (並べ替えたもの)。
+        fn watch(&self, name: &str, then: impl FnOnce() + 'static) -> Seen {
+            let seen = Seen::default();
+            hooks::on_point(name, {
+                let (seen, state) = (seen.clone(), self.state.clone());
+                move || {
+                    *seen.borrow_mut() = Some(exts(&state));
+                    then();
+                }
+            });
+            seen
+        }
+
+        fn write(&self, new: &[u8], len: u64, cancel: &CancelToken) -> FsErrorKind {
+            self.fsys
+                .write_in_place(
+                    &FsPath::new(&self.t),
+                    &mut Bytes(Some(new)),
+                    len,
+                    &self.opts,
+                    cancel,
+                )
+                .expect_err("書き始めない")
+                .kind
+        }
+
+        fn assert_untouched(&self, case: &str) {
+            assert_eq!(fs::read(&self.t).expect("元のファイル"), b"old", "{case}");
+            assert_eq!(
+                files(&self.state),
+                Vec::<PathBuf>::new(),
+                "{case}: フラグとバックアップ"
+            );
+            assert!(self.fsys.replacing.is_zero(), "{case}: 置換中の計数");
+        }
+    }
+
+    impl Drop for Env {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
+    }
+
+    type Seen = std::rc::Rc<std::cell::RefCell<Option<Vec<String>>>>;
+
+    fn exts(dir: &Path) -> Vec<String> {
+        let mut v: Vec<String> = files(dir)
+            .iter()
+            .filter_map(|p| Some(p.extension()?.to_string_lossy().into_owned()))
+            .collect();
+        v.sort();
+        v
+    }
+
+    /// `dir` の下のファイル (ディレクトリは数えない)。
+    fn files(dir: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                out.extend(files(&p));
+            } else {
+                out.push(p);
+            }
+        }
+        out
+    }
+
+    // 手順 4・5 の間に届いた取消しは、書き始める直前に見る。`SkipConfirmed` は手順 4 を通らないので、ここだけが見る
+    // (Issue #729)
+    // spec: 05 §4.4 の「取消し」・手順 6・手順 9
+    // verifies: FR-105
+    #[test]
+    fn 事前確保の間の取消しは書き始める直前に見て_元は無傷で何も残らない() {
+        for (backup, at_cancel, at_discard) in [
+            (InPlaceBackup::Required, vec!["bak", "toml"], vec!["bak"]),
+            (InPlaceBackup::SkipConfirmed, vec!["toml"], vec![]),
+        ] {
+            // 長くなる (事前確保をする) 保存と、短くなる保存
+            for new in [b"new content".as_slice(), b"n"] {
+                let case = format!("{backup:?} {} バイト", new.len());
+                let e = Env::new("cancel", backup);
+                let cancel = CancelToken::new();
+                let seen = e.watch("in_place_before_write", {
+                    let cancel = cancel.clone();
+                    move || cancel.cancel()
+                });
+                let discard = e.watch("in_place_flag_discarded", || {});
+                let kind = e.write(new, new.len() as u64, &cancel);
+                assert_eq!(kind, FsErrorKind::SourceFailed, "{case}");
+                // フラグと、`Required` ならバックアップがある状態で取り消した (空振りの試験にしない)
+                let want = |v: &[&str]| Some(v.iter().map(|s| (*s).to_owned()).collect());
+                assert_eq!(*seen.borrow(), want(&at_cancel), "{case}: 取消しの時");
+                assert_eq!(*discard.borrow(), want(&at_discard), "{case}: フラグが先");
+                e.assert_untouched(&case);
+            }
+        }
+    }
+
+    // 逆の順で、間で落ちると、無いバックアップを指す `backup_complete = true` のフラグが残る (開くたびに誤って知らせる)
+    // spec: 05 §4.4 手順 5・手順 9
+    // verifies: FR-105
+    #[test]
+    fn 事前確保の失敗はフラグ_バックアップの順に片付け_元は無傷() {
+        let e = Env::new("alloc", InPlaceBackup::Required);
+        let discard = e.watch("in_place_flag_discarded", || {});
+        // どの FS でも確保できない長さ (確保を使えない FS では空き容量の確認で止まる)
+        let kind = e.write(b"new", 1 << 62, &CancelToken::new());
+        assert_ne!(kind, FsErrorKind::SourceFailed, "確保の失敗で止まる");
+        assert_eq!(*discard.borrow(), Some(vec!["bak".to_owned()]));
+        e.assert_untouched("事前確保の失敗");
+    }
 }

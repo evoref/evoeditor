@@ -38,6 +38,34 @@ enum CursorRule {
     Keep,
 }
 
+/// 編集の後の Range の置き方 ([`place_ranges`])。
+pub(super) enum Placed {
+    /// 数値で求めた Range。
+    At(Range),
+    /// 編集の前の Range を、この向きに寄せて写す。
+    Map(Range, Bias),
+}
+
+/// 置き方の並びを、編集 `cs` の後の Range にする (順は入力のまま)。写す Range はまとめて、演算を 1 回だけたどって写す
+/// ([`Range::map_all`])。
+///
+/// spec: 03 §4.5, 03 §6.4
+pub(super) fn place_ranges(placed: Vec<Placed>, cs: &ChangeSet) -> Vec<Range> {
+    let to_map = placed.iter().filter_map(|p| match p {
+        Placed::At(_) => None,
+        Placed::Map(r, bias) => Some((*r, *bias, *bias)),
+    });
+    let mut mapped = Range::map_all(to_map, cs).into_iter();
+    placed
+        .into_iter()
+        .map(|p| match p {
+            Placed::At(r) => r,
+            // 写した Range は `Map` と同じ数・同じ順なので、尽きることはない
+            Placed::Map(r, _) => mapped.next().unwrap_or(r),
+        })
+        .collect()
+}
+
 /// 操作の対象 (Window の View とその文書)。
 fn active(ctx: &CommandCtx<'_>) -> Option<(ViewId, DocumentId)> {
     let w = ctx.state.focused_window()?;
@@ -131,22 +159,25 @@ fn edit_each_as(
     // 開始 + 足した量 >= 消した量
     let mut added = 0usize;
     let mut removed = 0usize;
-    let mut ranges = Vec::with_capacity(plans.len());
+    let mut placed = Vec::with_capacity(plans.len());
     for (r, plan) in before.iter().zip(&plans) {
         match plan {
             Some(p) => {
                 let new_start = (p.del.start.0 + added) - removed;
                 added += p.ins.len();
                 removed += p.del.len();
-                ranges.push(match p.cursor {
-                    CursorRule::AfterInsert => Range::point(ByteOff(new_start + p.ins.len())),
-                    CursorRule::Keep => r.map(&cs, Bias::After),
+                placed.push(match p.cursor {
+                    CursorRule::AfterInsert => {
+                        Placed::At(Range::point(ByteOff(new_start + p.ins.len())))
+                    }
+                    CursorRule::Keep => Placed::Map(*r, Bias::After),
                 });
             }
             // 自分の編集がない Range は、他の Range の挿入位置では前に留まる (03 §4.5 の 3)
-            None => ranges.push(r.map(&cs, Bias::Before)),
+            None => placed.push(Placed::Map(*r, Bias::Before)),
         }
     }
+    let ranges = place_ranges(placed, &cs);
     // 重なった・同じ位置になった Range を併合してから記録する (Undo / Redo で戻す選択も INV-S1〜S3 を満たす)
     let Some(after) =
         Selection::new(ranges, before.primary_index()).map(|s| s.merged(cs.len_after()))
@@ -783,4 +814,57 @@ pub(crate) fn register(r: &mut CommandRegistry) {
     r.add(ids::EDIT_INDENT, Edit, Propose, w, indent);
     r.add(ids::EDIT_OUTDENT, Edit, Propose, w, outdent);
     r.add(ids::SELECT_ALL, Motion, Read, "", select_all);
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// `len` バイトの文書の、重ならない編集の `ChangeSet`。編集は (始まり, 消す長さ, 入れる長さ)。
+    pub(crate) fn changes(len: usize, mut edits: Vec<(usize, usize, usize)>) -> ChangeSet {
+        edits.sort_unstable();
+        let mut list = Vec::new();
+        let mut at = 0;
+        for (start, del, ins) in edits {
+            if start < at || start > len {
+                continue;
+            }
+            let end = (start + del).min(len);
+            list.push(Edit {
+                range: ByteRange::new(ByteOff(start), ByteOff(end)),
+                insert: "b".repeat(ins).as_str().into(),
+            });
+            at = end + 1;
+        }
+        let text = eve_text::Text::from("a".repeat(len).as_str());
+        ChangeSet::from_sorted_edits(&text, list).expect("重ならない編集")
+    }
+
+    proptest! {
+        // spec: 03 §4.5: 数値で置く Range と写す Range が混ざっても、Range ごとに写した (前の実装の) 結果と同じ
+        #[test]
+        fn 編集の後の_range_は_range_ごとの写像と同じ(
+            edits in proptest::collection::vec((0usize..40, 0usize..5, 0usize..4), 0..6),
+            rs in proptest::collection::vec((0usize..45, 0usize..45, 0u8..3), 0..12),
+        ) {
+            let cs = changes(40, edits);
+            let placed = |&(a, h, k): &(usize, usize, u8)| {
+                let r = Range::new(ByteOff(a), ByteOff(h));
+                match k {
+                    0 => Placed::At(r),
+                    1 => Placed::Map(r, Bias::After),
+                    _ => Placed::Map(r, Bias::Before),
+                }
+            };
+            let want: Vec<Range> = rs
+                .iter()
+                .map(|x| match placed(x) {
+                    Placed::At(r) => r,
+                    Placed::Map(r, bias) => r.map(&cs, bias),
+                })
+                .collect();
+            prop_assert_eq!(place_ranges(rs.iter().map(placed).collect(), &cs), want);
+        }
+    }
 }

@@ -23,6 +23,7 @@ use super::units::line_content;
 use super::units::units_for;
 use super::wrap_line;
 use crate::editor::state::EditorState;
+use crate::editor::text_target::InputFocus;
 
 fn message_model(state: &EditorState) -> MessageModel {
     let current = state.current_message().map(|m| Message {
@@ -174,9 +175,8 @@ pub(crate) fn build_frame(
     let doc = state.document(view.doc)?;
     let (cols, rows) = state.viewport();
     let size = CellSize { cols, rows };
-    let overlay_open = state.ui.overlay.is_some();
-    let bar_open = state.find.search_bar.is_some();
-    let input_here = !overlay_open && !bar_open;
+    let focus = focus_target(state, view_id);
+    let input_here = matches!(focus, FocusTarget::Pane(_));
     let mut panes = Vec::new();
     let mut primary_cursor = None;
     let layout = w.layout(size);
@@ -232,13 +232,7 @@ pub(crate) fn build_frame(
         panes,
         dividers,
         tab_line,
-        focus: if overlay_open {
-            FocusTarget::Overlay(0)
-        } else if bar_open {
-            FocusTarget::SearchBar
-        } else {
-            FocusTarget::Pane(view_id)
-        },
+        focus,
         primary_cursor,
         search: state.search_bar_model(),
         status: crate::ui_model::chrome::status_model(state, view_id, chord),
@@ -251,6 +245,17 @@ pub(crate) fn build_frame(
         title: title(state, doc),
         roles: state.settings.roles.clone(),
     })
+}
+
+/// 入力の行き先 (オーバーレイ > 検索バー > ペイン)。`pane` はフォーカスのペインの View。`Frame.focus` と `Query::Windows` の
+/// `WindowInfo.focus` が同じ値になるように、どちらもこれを使う。面の判定は `input_focus` (文字の行き先と同じ)。
+// spec: 02 §8.2, 02 §10.1
+pub(crate) fn focus_target(state: &EditorState, pane: ViewId) -> FocusTarget {
+    match state.input_focus() {
+        InputFocus::Overlay => FocusTarget::Overlay(0),
+        InputFocus::SearchBar => FocusTarget::SearchBar,
+        InputFocus::Pane => FocusTarget::Pane(pane),
+    }
 }
 
 /// 1 つのペインの `PaneFrame` (見出しは呼び側が入れる) と、主カーソルのセル位置 (`rect` の左上が原点) を作る。`focused` は

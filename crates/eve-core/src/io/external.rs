@@ -73,6 +73,8 @@ impl EditorState {
 
     /// 確認の結果。変わっていなければ何もしない (コマンドなら知らせる)。変わっていれば、dirty でなく既定の設定なら再読込し、
     /// そうでなければ尋ねる。削除されていれば「新規として保持 / 閉じる」を尋ねる。
+    ///
+    /// spec: 03 §9.5
     pub(crate) fn finish_external_check(
         &mut self,
         doc_id: DocumentId,
@@ -91,6 +93,16 @@ impl EditorState {
             return;
         }
         let shown = doc.path.as_ref().map(FsPath::display).unwrap_or_default();
+        // 照合の後ろに並んだ保存が実行中: 結果は使わない (保存が自分で照合する。読み直すと、保存が失敗したときに内容の写しが
+        // 無くなる)。フォーカス復帰は、保存が終わってから確かめ直す
+        if self.save_in_progress(doc_id) {
+            if explicit {
+                self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
+            } else {
+                self.defer_focus_check(doc_id);
+            }
+            return;
+        }
         let (disk, seen, dirty) = (doc.disk_stamp, doc.external_seen, doc.is_dirty());
         match r {
             JobResult::Meta { stamp, .. } => {

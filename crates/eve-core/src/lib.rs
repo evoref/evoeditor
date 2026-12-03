@@ -77,7 +77,7 @@ pub use io::languages::{
     LANGUAGE_FILE_MAX_BYTES, LANGUAGE_FILES_MAX, LANGUAGES_PREFIX, read_language_dir,
 };
 pub use io::last_version::{LAST_VERSION_FILE, LastVersionOutcome};
-pub use io::leftover::{Leftover, LeftoverKind, LeftoverOp};
+pub use io::leftover::{Leftover, LeftoverKind, LeftoverOp, LeftoverWalk};
 pub use io::paths::Paths;
 pub use io::replacing::{ReplacingCount, ReplacingGuard};
 pub use io::rescue::{RescueError, RescueOutcome, RescueReason, RescueWriter};
@@ -108,6 +108,7 @@ pub use search::{
     run_search, scan_bytes, scan_range, unescape_replacement,
 };
 pub use time::{Clock, Millis, Tick};
+pub use ui_model::overlay::CONFIRM_KEY_WAIT_MS;
 pub use view::mouse::DOUBLE_CLICK_MS;
 pub use workspace::{
     BONUS_BOUNDARY, BONUS_CAMEL, BONUS_CONSECUTIVE, BONUS_FILENAME_PER_CHAR, FINDER_CANCEL_EVERY,

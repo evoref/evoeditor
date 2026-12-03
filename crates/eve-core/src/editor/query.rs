@@ -3,8 +3,8 @@
 
 use eve_text::{ByteOff, ByteRange as TextRange, TextRead};
 use eve_view::{
-    Answer, ByteRange, DocumentInfo, FocusTarget, LoadStateView, Query, QueryError,
-    ReadOnlyReasonView, SelRange, ViewId, WindowId, WindowInfo,
+    Answer, ByteRange, DocumentInfo, LoadStateView, Query, QueryError, ReadOnlyReasonView,
+    SelRange, ViewId, WindowId, WindowInfo,
 };
 
 use crate::document::{LoadState, ReadOnlyReason};
@@ -66,11 +66,7 @@ impl Editor {
                         Some(WindowInfo {
                             window: w.id,
                             views,
-                            focus: if state.ui.overlay.is_some() {
-                                FocusTarget::Overlay(0)
-                            } else {
-                                FocusTarget::Pane(focused)
-                            },
+                            focus: crate::layout::focus_target(state, focused),
                         })
                     })
                     .collect(),

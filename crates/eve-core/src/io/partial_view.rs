@@ -252,7 +252,7 @@ impl EditorState {
                 && d.load_state == LoadState::Ready
         });
         quiet
-            && !self.io.closing_snapshots.contains_key(&doc)
+            && !self.io.closing.contains_key(&doc)
             && !self
                 .io
                 .pending
@@ -407,6 +407,8 @@ impl EditorState {
     /// オーバーレイ・検索バーが閉じた後に、保留した表示の移動 (切り替え・失敗の戻し・無題の片付け) を行う (Editor が
     /// 状態を変える呼出しの最後に呼ぶ)。
     pub(crate) fn flush_open_switches(&mut self) {
+        // 進めるのを保留した終了 (03 §9.7 の「終了を進める前に待つもの」)。検索バーの間も進める (終了の確認は検索バーを待たない)
+        self.resume_quit();
         if self.auto_switch_blocked() {
             return;
         }
@@ -415,6 +417,8 @@ impl EditorState {
         self.flush_held_save_as();
         // 保留した保存の再実行 (03 §9.7 の「深さ 1 の待ち行列の細目」)
         self.flush_held_queued_saves();
+        // 上で片付いたもの (照合の結果の取消しなど) を待っていた終了
+        self.resume_quit();
         if self.auto_switch_blocked() {
             return;
         }
@@ -564,6 +568,7 @@ fn pending_doc(state: &EditorState, p: &Pending) -> Option<DocumentId> {
         | Pending::WorkspaceConfig { .. }
         | Pending::LanguagesPrecompile { .. }
         | Pending::RecoveryScan
+        | Pending::LeftoverScan
         | Pending::LastVersion
         | Pending::WorkspaceRoot
         | Pending::WorkspaceScan { .. }

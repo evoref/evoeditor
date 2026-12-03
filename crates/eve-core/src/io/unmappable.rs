@@ -166,6 +166,7 @@ impl EditorState {
     /// 表現不能の文字を置換する `ChangeSet` を作るジョブを投入する (03 §8.6 の選択肢 2)。
     pub(crate) fn spawn_replace(&mut self, ask: UnmappableAsk, retried: bool) -> CommandResult {
         let Some(doc) = self.docs.documents.get(&ask.doc) else {
+            self.abandon(ask.cont.as_ref());
             return CommandResult::Done;
         };
         let revision = doc.revision();
@@ -209,10 +210,12 @@ impl EditorState {
                 ..
             } => {
                 let Some(doc) = self.docs.documents.get(&ask.doc) else {
+                    self.abandon(ask.cont.as_ref());
                     return;
                 };
                 if doc.revision() != revision {
                     if retried {
+                        self.abandon(ask.cont.as_ref());
                         self.show_message(
                             MessageLevel::Error,
                             keys::MSG_SAVE_FAILED,
@@ -274,20 +277,21 @@ impl EditorState {
                 });
             }
             JobResult::Failed { err, .. } => {
-                let (level, key) = match err {
-                    JobError::Cancelled => (MessageLevel::Info, keys::INFO_SAVE_ABORTED),
-                    _ => (MessageLevel::Error, keys::MSG_SAVE_FAILED),
-                };
+                self.abandon(ask.cont.as_ref());
+                if matches!(err, JobError::Cancelled) {
+                    self.notify_save_aborted(ask.doc, Some(&ask.path));
+                    return;
+                }
                 // 置換の一覧を作れずに中止した: 保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
                 let kept = self.save_transform_kept_suffix(ask.doc);
                 self.show_message_with_suffix(
-                    level,
-                    key,
+                    MessageLevel::Error,
+                    keys::MSG_SAVE_FAILED,
                     &[("path", &ask.path.display()), ("reason", "replace")],
                     kept.as_deref(),
                 );
             }
-            _ => {}
+            _ => self.abandon(ask.cont.as_ref()),
         }
     }
 
@@ -317,6 +321,7 @@ impl EditorState {
     ) -> CommandResult {
         use crate::document::{Origin, Transaction, UndoGroupHint};
         let Some(doc) = self.docs.documents.get(&ask.doc) else {
+            self.abandon(ask.cont.as_ref());
             return CommandResult::Done;
         };
         if doc.revision() != revision {
@@ -342,6 +347,7 @@ impl EditorState {
             tx = tx.with_view(v);
         }
         if self.apply_transaction(ask.doc, tx).is_err() {
+            self.abandon(ask.cont.as_ref());
             self.show_message(
                 MessageLevel::Error,
                 keys::MSG_SAVE_FAILED,
@@ -397,14 +403,7 @@ impl EditorState {
             self.set_selection(view, eve_text::Selection::point(eve_text::ByteOff(off)));
             self.ensure_cursor_visible(view);
         }
-        // 保存時の変換が本文に残っていれば付記する (03 §9.3.1 の SVT-8)
-        let kept = self.save_transform_kept_suffix(ask.doc);
-        self.show_message_with_suffix(
-            MessageLevel::Info,
-            keys::INFO_SAVE_ABORTED,
-            &[("path", &ask.path.display())],
-            kept.as_deref(),
-        );
+        self.notify_save_aborted(ask.doc, Some(&ask.path));
     }
 }
 

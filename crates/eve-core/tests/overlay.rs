@@ -25,6 +25,12 @@ fn text(h: &mut Harness, s: &str) {
     h.run_jobs();
 }
 
+/// 開いた後の待ち (04 §8.3.1) が明けてから、確認の文字のキーで答える。
+fn answer(h: &mut Harness, s: &str) {
+    h.answer_key(s);
+    h.run_jobs();
+}
+
 fn quit_requested(h: &Harness) -> bool {
     h.quit_code().is_some()
 }
@@ -278,7 +284,7 @@ fn 開くプロンプト() {
     assert_eq!(input.cursor, 4);
     keys(&mut s, "home");
     keys(&mut s, "end");
-    // 貼り付けの改行は取り除く
+    // 貼り付けは最初の行だけ (04 §6.6)
     s.editor
         .handle_input(s.window(), InputEvent::Paste("x\ny".into()));
     let f = s.frame();
@@ -291,7 +297,7 @@ fn 開くプロンプト() {
             .iter()
             .map(|c| c.text.as_str())
             .collect::<String>(),
-        "/w/a.txtxy"
+        "/w/a.txtx"
     );
     // 作り直して a.txt を開く
     keys(&mut s, "esc");
@@ -383,7 +389,7 @@ fn 読み取り専用の文書でもプロンプトは入力できる() {
     let mut s = Harness::new();
     s.fs.add_file("/w/bad.txt", b"x\x9A");
     open(&mut s, "/w/bad.txt");
-    text(&mut s, "r"); // 不正バイトの確認: 読み取り専用で開く
+    answer(&mut s, "r"); // 不正バイトの確認: 読み取り専用で開く
     s.run_jobs();
     run(&mut s, "file.open", Args::new());
     text(&mut s, "/w/q");
@@ -485,7 +491,7 @@ fn 名前を付けて保存が拒否されたら_プロンプトに戻る() {
     let mut s = Harness::new();
     s.fs.add_file("/w/bad.txt", b"x\x9A");
     open(&mut s, "/w/bad.txt"); // 不正バイト → 確認 → 読み取り専用
-    text(&mut s, "r");
+    answer(&mut s, "r");
     s.run_jobs();
     run(&mut s, "file.save_as", Args::new());
     assert_eq!(s.overlay(), "prompt");

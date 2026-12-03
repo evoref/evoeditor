@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use eve_core::{FileTime, FsPath, InflightRecord, SaveMethod, SaveWarning};
+use eve_core::{FileTime, FsErrorKind, FsPath, InflightRecord, SaveMethod, SaveWarning};
 
 #[cfg(windows)]
 use crate::path::simplify_verbatim;
@@ -132,9 +132,45 @@ pub(crate) fn process_start() -> Option<FileTime> {
 /// `state_dir/recovery/inflight/<key>/` を所有者のみの DACL で作る (中のファイルは継承で所有者のみ、05 §5.6)。
 pub(crate) fn create_flag_dir(state_dir: &Path, key: &str) -> io::Result<PathBuf> {
     fs::create_dir_all(state_dir)?;
-    let dir = state_dir.join("recovery").join("inflight").join(key);
+    let dir = flag_dir(state_dir, key);
     create_dir_all_private(&dir)?;
     Ok(dir)
+}
+
+fn flag_dir(state_dir: &Path, key: &str) -> PathBuf {
+    state_dir.join("recovery").join("inflight").join(key)
+}
+
+/// `dir` と祖先のうち、まだ無いディレクトリの親 (深い順)。作った後に fsync して、名前が電源断の後も残るようにする。
+fn parents_of_missing(dir: &Path) -> Vec<PathBuf> {
+    dir.ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.is_dir())
+        .filter_map(Path::parent)
+        .filter(|p| !p.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// フラグの置き場所のディレクトリを fsync する。FS が受け付けないだけ (EINVAL・ENOTSUP など) は、直しようが無く、保存のたびに
+/// 知らせることになるので成功とみなす (05 §4.1 手順 0d)。
+// spec: 05 §4.1 手順 0d (Issue #635)
+#[cfg(unix)]
+fn sync_flag_dir(dir: &Path) -> io::Result<()> {
+    let r = match crate::hooks::fail("fsync_flag_dir") {
+        Some(e) => Err(e),
+        None => fs::File::open(dir).and_then(|d| crate::sys::fsync(&d)),
+    };
+    match r {
+        Err(e) if crate::unix_fs::fsync_unsupported(&e) => Ok(()),
+        r => r,
+    }
+}
+
+/// Windows はディレクトリの fsync をしない (保存の手順 6 と同じ。05 §4.2)。
+#[cfg(windows)]
+#[allow(clippy::unnecessary_wraps, reason = "Unix と同じ形にする")]
+fn sync_flag_dir(_dir: &Path) -> io::Result<()> {
+    Ok(())
 }
 
 /// 所有者のみのディレクトリを親から順に作る (Windows: 所有者と SYSTEM のみの保護付き DACL で中へ継承、Unix: 0700。05 §5.6)。
@@ -154,7 +190,12 @@ pub(crate) fn create_dir_all_private(dir: &Path) -> io::Result<()> {
 
 /// 書いたフラグを同じパスのまま書き直す (一時名 + 名前の変更。05 §4.4 手順 4 の `backup_complete = true`)。
 pub(crate) fn rewrite_flag(path: &Path, body: &FlagBody<'_>) -> io::Result<()> {
-    write_replace(path, flag_text(body).as_bytes())
+    write_replace(path, flag_text(body).as_bytes())?;
+    // 失われても書き直す前のフラグ (`backup_complete = false`) が残るだけなので、失敗は見ない
+    if let Some(dir) = path.parent() {
+        let _ = sync_flag_dir(dir);
+    }
+    Ok(())
 }
 
 /// フラグの内容 (TOML)。
@@ -179,14 +220,31 @@ fn flag_text(body: &FlagBody<'_>) -> String {
     w.finish()
 }
 
-/// フラグを書く (一時名に書いて fsync し、名前を変える。照合も保存中フラグも使わない下位関数)。書いたフラグのパスを返す。
-pub(crate) fn write_flag(state_dir: &Path, key: &str, body: &FlagBody<'_>) -> io::Result<PathBuf> {
+/// `write_flag` で書いたフラグ。
+pub(crate) struct WrittenFlag {
+    pub(crate) path: PathBuf,
+    /// 置き場所のディレクトリの fsync まで済んだ (電源断の後もフラグの名前が残る)。
+    pub(crate) durable: bool,
+}
+
+/// フラグを書く (一時名に書いて fsync し、名前を変え、置き場所のディレクトリ (新しく作ったディレクトリはその親も) を fsync する。
+/// 照合も保存中フラグも使わない下位関数)。ディレクトリの fsync の失敗はエラーにせず `durable = false` で返す。
+// spec: 05 §4.1 手順 0d
+pub(crate) fn write_flag(
+    state_dir: &Path,
+    key: &str,
+    body: &FlagBody<'_>,
+) -> io::Result<WrittenFlag> {
+    let parents = parents_of_missing(&flag_dir(state_dir, key));
     let dir = create_flag_dir(state_dir, key)?;
     let name = format!("{}-{}.toml", std::process::id(), next_seq());
     let path = dir.join(&name);
     let text = flag_text(body);
     write_replace(&path, text.as_bytes())?;
-    Ok(path)
+    let durable = std::iter::once(&dir)
+        .chain(&parents)
+        .all(|d| sync_flag_dir(d).is_ok());
+    Ok(WrittenFlag { path, durable })
 }
 
 /// 同じディレクトリの一時名に書いて fsync し、名前を変える。
@@ -289,6 +347,9 @@ fn parse_flag(flag: &Path, queried: &Path) -> InflightRecord {
 }
 
 /// `inflight_for`: 開くパス (とリンク先) のキーのディレクトリだけを読む。ディレクトリが無ければ空。
+/// 書いた他のプロセスが動いていて、痕跡が確かに無い置換・新規作成の記録は含めない (保存を始めた直後の記録で、示す痕跡が無く、
+/// 開く側が掃除すると、その保存が中断したときの手掛かりを失う)。
+// spec: 05 §4.6
 pub(crate) fn read_flags(state_dir: &Path, path: &Path) -> Vec<InflightRecord> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -298,7 +359,14 @@ pub(crate) fn read_flags(state_dir: &Path, path: &Path) -> Vec<InflightRecord> {
         for e in rd.flatten() {
             let p = e.path();
             if p.extension().is_some_and(|x| x == "toml") && seen.insert(p.clone()) {
-                out.push(parse_flag(&p, path));
+                let rec = parse_flag(&p, path);
+                let just_begun = !rec.malformed
+                    && rec.method != SaveMethod::InPlace
+                    && written_by_other_alive(&rec)
+                    && !traces_may_remain(&rec);
+                if !just_begun {
+                    out.push(rec);
+                }
             }
         }
     }
@@ -307,9 +375,13 @@ pub(crate) fn read_flags(state_dir: &Path, path: &Path) -> Vec<InflightRecord> {
 }
 
 /// `list_inflight`: `recovery/inflight/*/*.toml` をすべて読む。書いたプロセスが動いているもの (自分を含む) は除く。
-pub(crate) fn list_all(state_dir: &Path) -> Vec<InflightRecord> {
-    let Ok(keys) = fs::read_dir(state_dir.join("recovery").join("inflight")) else {
-        return Vec::new();
+/// 置き場所が無ければ空。在るのに列挙できなければエラー (空と区別する。呼び側は「記録が無い」とみなして片付けてはならない)。
+// spec: 05 §4.6
+pub(crate) fn list_all(state_dir: &Path) -> io::Result<Vec<InflightRecord>> {
+    let keys = match fs::read_dir(state_dir.join("recovery").join("inflight")) {
+        Ok(keys) => keys,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
     };
     let mut out = Vec::new();
     for k in keys.flatten() {
@@ -330,11 +402,61 @@ pub(crate) fn list_all(state_dir: &Path) -> Vec<InflightRecord> {
         }
     }
     out.sort_by(|a, b| a.flag.cmp(&b.flag));
-    out
+    Ok(out)
+}
+
+/// 事前バックアップ `backup` (最終名) を、`recovery/inflight/<key>/` の記録が指している・指し得るか: それを記録したフラグか、
+/// 読めない・解析できない (何を記録しているか分からない) フラグがある。
+// spec: 05 §4.6
+pub(crate) fn may_record_backup(state_dir: &Path, key: &str, backup: &Path) -> bool {
+    let dir = state_dir.join("recovery").join("inflight").join(key);
+    match fs::read_dir(&dir) {
+        Ok(mut rd) => rd.any(|e| {
+            e.map_or(true, |e| {
+                let p = e.path();
+                if p.extension().is_none_or(|x| x != "toml") {
+                    return false;
+                }
+                let rec = parse_flag(&p, Path::new(""));
+                // 名前に時刻と pid が入っていて 1 つに決まるので、状態ディレクトリの書き方の違いを見ない
+                let same = |b: FsPath| b.as_path().file_name() == backup.file_name();
+                rec.malformed || rec.backup.is_some_and(same)
+            })
+        }),
+        Err(e) => e.kind() != io::ErrorKind::NotFound,
+    }
+}
+
+/// `t` が残っている・または調べられない (確かに無いとは言えない) か。「確かに無い」は、親のフォルダが在って名前が無いとき
+/// (`map_io_error` の `NotFound`、detail なし) だけ。記録のパスは入力した書き方のままなので、親が無いのは、割当てドライブ・
+/// ジャンクション・リンクが外れているだけかもしれない。先の無いリンクは「残っている」とみなす。
+// spec: 05 §4.6
+pub(crate) fn may_remain(t: &Path) -> bool {
+    let Err(e) = fs::symlink_metadata(t) else {
+        return true;
+    };
+    let e = crate::sys::map_io_error(e, &FsPath::new(t));
+    e.kind != FsErrorKind::NotFound || e.detail.is_some()
+}
+
+/// 書いた **他の** プロセスが動いているか (自分のプロセスの前の保存の記録は `false`)。
+fn written_by_other_alive(rec: &InflightRecord) -> bool {
+    !crate::swap_scan::is_mine(rec.pid, rec.started_at)
+        && crate::swap_scan::process_alive(rec.pid, rec.started_at)
+}
+
+/// 置換・新規作成の記録の痕跡 (一時ファイルと退避名) のどれかが残っている・または調べられないか。
+fn traces_may_remain(rec: &InflightRecord) -> bool {
+    [rec.tmp.as_ref(), rec.backup.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|t| may_remain(t.as_path()))
 }
 
 /// 同じキーのディレクトリに残る、自分の今回の記録以外の記録を消す (05 §4.1 手順 7)。
-/// 記録された一時ファイル・退避名が実在する記録は残す。
+/// 記録された一時ファイル・退避名が残っている・確かに無いとは言えない記録、読めない (I/O エラーの) 記録、書いた他のプロセスが
+/// 動いている記録 (同じ T を保存中かもしれない) は残す。
+// spec: 05 §4.1, 05 §4.6
 pub(crate) fn clear_others(state_dir: &Path, key: &str, mine: &Path) {
     let dir = state_dir.join("recovery").join("inflight").join(key);
     let Ok(rd) = fs::read_dir(&dir) else { return };
@@ -343,18 +465,24 @@ pub(crate) fn clear_others(state_dir: &Path, key: &str, mine: &Path) {
         if p == mine || p.extension().is_none_or(|x| x != "toml") {
             continue;
         }
+        // 読めないフラグは `parse_flag` が痕跡なしの記録にするので、何を記録しているか分からないまま消さない
+        if fs::read(&p).is_err() {
+            continue;
+        }
         let rec = parse_flag(&p, Path::new(""));
+        if written_by_other_alive(&rec) {
+            continue;
+        }
         // 痕跡は一時ファイルと、置換の退避名 (`.eve-bak-*`)。直接上書きの事前バックアップ (`state_dir/backup/`) は含めない
-        // (02 §4.5「報告した記録を消す時機」。バックアップは利用者が手で扱う)
-        let backup = if rec.method == SaveMethod::InPlace {
-            None
-        } else {
-            rec.backup.as_ref()
+        // (02 §4.5「報告した記録を消す時機」。バックアップは利用者が手で扱う)。置換・新規作成の記録は、その書き方の T が今も
+        // 保存した T と同じ所を指すときだけ、痕跡のフォルダの中身が見えているとみなす (05 §4.6 の 2 の (c))
+        let traces = match rec.method {
+            _ if rec.malformed => traces_may_remain(&rec),
+            SaveMethod::InPlace => rec.tmp.as_ref().is_some_and(|t| may_remain(t.as_path())),
+            SaveMethod::Atomic | SaveMethod::NewFile => {
+                flag_key(rec.target.as_path()).as_deref() != Some(key) || traces_may_remain(&rec)
+            }
         };
-        let traces = [rec.tmp.as_ref(), backup]
-            .into_iter()
-            .flatten()
-            .any(|t| t.as_path().exists());
         if !traces {
             let _ = fs::remove_file(&p);
         }
@@ -368,16 +496,18 @@ pub(crate) struct FlagGuard {
     pub(crate) state_dir: Option<PathBuf>,
     pub(crate) key: Option<String>,
     pub(crate) path: Option<PathBuf>,
+    /// フラグを書き、その名前が電源断の後も残ることまで確かめた (`WrittenFlag::durable`)。
+    pub(crate) durable: bool,
 }
 
 impl FlagGuard {
-    /// 中断の後片付けで一時ファイルを消せなかった: その名前を状態ディレクトリのログに残す (05 §4.1 手順 8。本文は含まれるので
+    /// 中断の後片付けで一時ファイルを消せなかった、または置換に失敗して残した: その名前を状態ディレクトリのログに残す (05 §4.1 手順 8。本文は含まれるので
     /// 「どこにあるか」だけ。docs/review/v0.3-findings.md の SAF-41)。保存中フラグは残っているので、次の起動の走査も見つける。
     pub(crate) fn log_leftover_tmp(&self, tmp: &Path, err: &std::io::Error) {
         crate::log::Logger::with_level(self.state_dir.as_deref(), crate::log::Level::Warn).log(
             crate::log::Level::Warn,
             &format!(
-                "中断した保存の一時ファイルを消せませんでした: {} ({err})",
+                "中断した保存の一時ファイルが残っています: {} ({err})",
                 tmp.display()
             ),
         );
@@ -397,6 +527,7 @@ impl FlagGuard {
             state_dir: None,
             key: None,
             path: None,
+            durable: false,
         };
         let Some(sd) = state_dir.filter(|_| !state_file) else {
             return g;
@@ -418,9 +549,12 @@ impl FlagGuard {
             )
             .ok()
         });
-        match written {
-            Some(p) => g.path = Some(p),
-            None => warnings.push(SaveWarning::InflightFlagNotWritten),
+        if let Some(w) = written {
+            g.path = Some(w.path);
+            g.durable = w.durable;
+        }
+        if !g.durable {
+            warnings.push(SaveWarning::InflightFlagNotWritten);
         }
         g
     }
@@ -432,7 +566,7 @@ impl FlagGuard {
         backup: Option<&Path>,
     ) -> Option<FlagGuard> {
         let key = flag_key(target)?;
-        let path = write_flag(
+        let written = write_flag(
             state_dir,
             &key,
             &FlagBody {
@@ -448,7 +582,8 @@ impl FlagGuard {
         Some(FlagGuard {
             state_dir: Some(state_dir.to_path_buf()),
             key: Some(key),
-            path: Some(path),
+            path: Some(written.path),
+            durable: written.durable,
         })
     }
 
@@ -498,6 +633,24 @@ mod tests {
         let p = std::env::temp_dir().join(format!("eve-inflight-{tag}-{}-{n}", std::process::id()));
         fs::create_dir_all(&p).unwrap();
         p
+    }
+
+    // 05 §4.1 手順 0d (Issue #635): 新しく作るディレクトリは、その親も fsync の対象にする。在れば対象は無い
+    #[test]
+    fn 新しく作るディレクトリの親を集める() {
+        let d = tmp_dir("parents");
+        let dir = flag_dir(&d, "k");
+        assert_eq!(
+            parents_of_missing(&dir),
+            [
+                d.join("recovery").join("inflight"),
+                d.join("recovery"),
+                d.clone()
+            ]
+        );
+        create_flag_dir(&d, "k").unwrap();
+        assert_eq!(parents_of_missing(&dir), Vec::<PathBuf>::new());
+        let _ = fs::remove_dir_all(d);
     }
 
     // STR-D5: TOML の読み書きを toml_lite にまとめても、フラグの形式はバイト単位で変わらず、同じに読める
@@ -635,7 +788,7 @@ mod tests {
             backup_complete: false,
         };
         let state = d.join("state");
-        let flag = write_flag(&state, &key, &body).unwrap();
+        let flag = write_flag(&state, &key, &body).unwrap().path;
         assert!(flag.starts_with(state.join("recovery").join("inflight")));
         let recs = read_flags(&state, &target);
         assert_eq!(recs.len(), 1);
@@ -648,9 +801,168 @@ mod tests {
         assert!(r.started_at.is_some(), "プロセスの起動時刻を書く");
         assert_eq!(r.flag.as_path(), flag);
         // 同じプロセスの 2 つ目は別のフラグ (上書きしない)
-        let flag2 = write_flag(&state, &key, &body).unwrap();
+        let flag2 = write_flag(&state, &key, &body).unwrap().path;
         assert_ne!(flag, flag2);
         assert_eq!(read_flags(&state, &target).len(), 2);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    // 05 §4.1 手順 7 / §4.6 (Issue #704): 保存の後片付けは、痕跡が確かに無い記録だけを消す
+    #[test]
+    fn 保存の後片付けは確かに無い記録だけを消す() {
+        let d = tmp_dir("others");
+        let target = d.join("a.txt");
+        let state = d.join("state");
+        let key = flag_key(&target).unwrap();
+        let write = |tmp: &Path| {
+            let body = FlagBody {
+                target: &target,
+                method: SaveMethod::Atomic,
+                tmp: Some(tmp),
+                backup: None,
+                backup_recorded: false,
+                backup_complete: false,
+            };
+            write_flag(&state, &key, &body).unwrap();
+        };
+        let names = || {
+            let mut v: Vec<PathBuf> = read_flags(&state, &target)
+                .into_iter()
+                .filter_map(|r| r.tmp.map(|t| t.as_path().to_path_buf()))
+                .collect();
+            v.sort();
+            v
+        };
+        let gone = d.join(".a.txt.eve-tmp-1");
+        let there = d.join(".a.txt.eve-tmp-2");
+        fs::write(&there, b"x").unwrap();
+        write(&gone);
+        write(&there);
+        let want = vec![there.clone()];
+        #[cfg(unix)]
+        let want = {
+            // 調べられない (ENOTDIR) ものと、先の無いリンクも残す
+            let unknown = there.join("child");
+            write(&unknown);
+            let link = d.join(".a.txt.eve-tmp-3");
+            std::os::unix::fs::symlink(d.join("nowhere"), &link).unwrap();
+            write(&link);
+            let mut all = [want, vec![unknown, link]].concat();
+            all.sort();
+            all
+        };
+        // 読めないフラグ (ここではディレクトリ) も残す
+        let unreadable = state
+            .join("recovery")
+            .join("inflight")
+            .join(&key)
+            .join("77-1.toml");
+        fs::create_dir(&unreadable).unwrap();
+        clear_others(&state, &key, Path::new("mine"));
+        assert_eq!(names(), want);
+        assert!(unreadable.exists());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    /// `state` の `target` のキーに、`written` の書き方の T と一時ファイルを持つ記録を、`name` のフラグで置く。
+    fn put_flag(state: &Path, target: &Path, written: &Path, name: &str) -> PathBuf {
+        let dir = create_flag_dir(state, &flag_key(target).unwrap()).unwrap();
+        let body = FlagBody {
+            target: written,
+            method: SaveMethod::Atomic,
+            tmp: Some(&written.with_file_name(".a.txt.eve-tmp-9")),
+            backup: None,
+            backup_recorded: false,
+            backup_complete: false,
+        };
+        let pid = name.split('-').next().unwrap();
+        let mine = format!("pid = {}\n", std::process::id());
+        let text: String = flag_text(&body)
+            .replace(&mine, &format!("pid = {pid}\n"))
+            .lines()
+            .filter(|l| !l.starts_with("started_at"))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        let p = dir.join(name);
+        fs::write(&p, text).unwrap();
+        p
+    }
+
+    // Issue #704: 記録は入力した書き方 (割当てドライブ・ジャンクション・リンク) のまま。その書き方のフォルダが無い・別の所を指す
+    // 間は、実体の側への保存の成功で消さない
+    #[test]
+    fn 保存の後片付けは記録の書き方のフォルダが見えなければ消さない() {
+        let d = tmp_dir("spelling");
+        let target = d.join("a.txt");
+        fs::write(&target, b"x").unwrap();
+        let state = d.join("state");
+        let key = flag_key(&target).unwrap();
+        let gone = put_flag(
+            &state,
+            &target,
+            &d.join("link").join("a.txt"),
+            "99999999-1.toml",
+        );
+        clear_others(&state, &key, Path::new("mine"));
+        assert!(gone.exists(), "フォルダごと無い");
+        // 同じ名前の空のフォルダ (外れたマウント先) になっていても残す
+        fs::create_dir(d.join("link")).unwrap();
+        clear_others(&state, &key, Path::new("mine"));
+        assert!(gone.exists(), "別のフォルダを指す");
+        // 同じ所を指す書き方で、痕跡が確かに無ければ消す
+        let same = put_flag(&state, &target, &target, "99999999-2.toml");
+        clear_others(&state, &key, Path::new("mine"));
+        assert!(!same.exists());
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn 確かに無いのは親のフォルダが在って名前が無いときだけ() {
+        let d = tmp_dir("remain");
+        fs::write(d.join("f"), b"x").unwrap();
+        assert!(may_remain(&d.join("f")));
+        assert!(!may_remain(&d.join("none")));
+        assert!(may_remain(&d.join("nodir").join("x")), "親が無い");
+        let _ = fs::remove_dir_all(d);
+    }
+
+    // 05 §4.1 手順 7・§5.3: 書いた他のプロセスが動いている記録は、保存の後片付けでも開くときの照会でも消させない
+    #[test]
+    fn 動いている他のプロセスの記録は残し_痕跡が無ければ照会にも出さない() {
+        let d = tmp_dir("alive");
+        let target = d.join("a.txt");
+        fs::write(&target, b"x").unwrap();
+        let state = d.join("state");
+        let key = flag_key(&target).unwrap();
+        // 終わるまで待たせた子プロセス (標準入力を閉じると終わる)
+        let mut child = std::process::Command::new(if cfg!(windows) { "findstr" } else { "cat" })
+            .args(if cfg!(windows) { &["x"][..] } else { &[] })
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let live = put_flag(&state, &target, &target, &format!("{}-1.toml", child.id()));
+        let mine = put_flag(
+            &state,
+            &target,
+            &target,
+            &format!("{}-900.toml", std::process::id()),
+        );
+        clear_others(&state, &key, Path::new("mine"));
+        assert!(live.exists(), "他のプロセスが保存中かもしれない");
+        assert!(!mine.exists(), "自分の前の保存の記録は消す");
+        let recs = read_flags(&state, &target);
+        assert!(recs.is_empty(), "示す痕跡が無い: {recs:?}");
+        // 一時ファイルが見えれば返す (その保存が失敗して残していることがある)
+        fs::write(d.join(".a.txt.eve-tmp-9"), b"y").unwrap();
+        assert_eq!(read_flags(&state, &target).len(), 1);
+        fs::remove_file(d.join(".a.txt.eve-tmp-9")).unwrap();
+        drop(child.stdin.take());
+        child.wait().unwrap();
+        // 終わったプロセスの記録は、これまでどおり返して掃除させる
+        assert_eq!(read_flags(&state, &target).len(), 1);
+        clear_others(&state, &key, Path::new("mine"));
+        assert!(!live.exists());
         let _ = fs::remove_dir_all(d);
     }
 

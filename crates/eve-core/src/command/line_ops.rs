@@ -6,7 +6,9 @@
 //!
 //! spec: 03 §4.5.2, 03 §15.3, 03 §15.4
 
-use eve_text::{ByteOff, ByteRange, ChangeSet, Edit, LineIdx, Pos, Range, Selection, TextRead};
+use eve_text::{
+    Bias, ByteOff, ByteRange, ChangeSet, Edit, LineIdx, Pos, Range, Selection, TextRead,
+};
 use eve_view::{CommandId, DocumentId, ViewId};
 
 use crate::command::ids;
@@ -126,7 +128,7 @@ pub(super) fn commit(
     }
 }
 
-/// 各 Range の位置 (`head`) が行頭 (列 0) か。行の編集の前の本文で調べ、[`map_range`] に渡す。
+/// 各 Range の位置 (`head`) が行頭 (列 0) か。行の編集の前の本文で調べ、[`map_ranges`] に渡す。
 pub(crate) fn heads_at_line_start(t: &impl TextRead, sel: &Selection) -> Vec<bool> {
     sel.iter()
         .map(|r| t.line_to_byte(t.byte_to_line(r.head)) == r.head)
@@ -137,25 +139,19 @@ pub(crate) fn heads_at_line_start(t: &impl TextRead, sel: &Selection) -> Vec<boo
 /// 空でない Range は、向きを保って始まりを前寄り・終わりを後ろ寄りに写す (行全体を選んでいれば行全体のまま)。空のカーソルは
 /// 自分の編集の後ろへ写す (`MapPolicy::Own`) が、行頭 (列 0) のものは列 0 に留める (足した字下げ・記号を選んだ選択に
 /// 変えない)。`at_line_start` は編集の前の本文で調べた値 ([`heads_at_line_start`])。
-pub(crate) fn map_range(r: &Range, at_line_start: bool, cs: &ChangeSet) -> Range {
-    use eve_text::Bias;
-    if r.is_empty() {
-        let bias = if at_line_start {
-            Bias::Before
+///
+/// spec: 03 §15.4, 03 §15.6
+pub(crate) fn map_ranges(sel: &Selection, at_line_start: &[bool], cs: &ChangeSet) -> Vec<Range> {
+    let biased = sel.iter().zip(at_line_start).map(|(r, &at_line_start)| {
+        if !r.is_empty() {
+            (*r, Bias::Before, Bias::After)
+        } else if at_line_start {
+            (*r, Bias::Before, Bias::Before)
         } else {
-            Bias::After
-        };
-        return Range::point(cs.map_pos(r.head, bias));
-    }
-    let (start, end) = (
-        cs.map_pos(r.start(), Bias::Before),
-        cs.map_pos(r.end(), Bias::After),
-    );
-    if r.anchor <= r.head {
-        Range::new(start, end)
-    } else {
-        Range::new(end, start)
-    }
+            (*r, Bias::After, Bias::After)
+        }
+    });
+    Range::map_all(biased, cs)
 }
 
 // ---------- インデント / アンインデント ----------
@@ -184,10 +180,7 @@ pub(crate) fn indent_lines(ctx: &mut CommandCtx<'_>, unit: &str) -> CommandResul
     }
     let at_line_start = heads_at_line_start(t, &sel);
     commit(ctx, ids::EDIT_INDENT, edits, move |_, cs| {
-        sel.iter()
-            .zip(&at_line_start)
-            .map(|(r, &s)| map_range(r, s, cs))
-            .collect()
+        map_ranges(&sel, &at_line_start, cs)
     })
 }
 
@@ -219,10 +212,7 @@ pub(crate) fn outdent_lines(
     }
     let at_line_start = heads_at_line_start(t, &sel);
     commit(ctx, ids::EDIT_OUTDENT, edits, move |_, cs| {
-        sel.iter()
-            .zip(&at_line_start)
-            .map(|(r, &s)| map_range(r, s, cs))
-            .collect()
+        map_ranges(&sel, &at_line_start, cs)
     })
 }
 
@@ -293,7 +283,7 @@ fn delete_line(ctx: &mut CommandCtx<'_>) -> CommandResult {
     let t = doc.text();
     let total = t.len_lines();
     let mut edits: Vec<Edit> = Vec::new();
-    let mut cursors: Vec<usize> = Vec::new(); // 削除後に カーソルを置く元の座標 (ブロックごと)
+    let mut cursors: Vec<(ByteOff, Bias)> = Vec::new(); // 削除後にカーソルを置く元の座標 (ブロックごと)
     let blocks = target_blocks(doc, &sel);
     for &(a, b) in &blocks {
         let (mut start, end) = (line_span(doc, a).0, line_span(doc, b).1);
@@ -301,7 +291,7 @@ fn delete_line(ctx: &mut CommandCtx<'_>) -> CommandResult {
         if b + 1 == total && le(t, b) == end && a > 0 {
             start = le(t, a - 1);
         }
-        cursors.push(start);
+        cursors.push((ByteOff(start), Bias::After));
         edits.push(Edit {
             range: ByteRange::new(ByteOff(start), ByteOff(end)),
             insert: "".into(),
@@ -310,10 +300,8 @@ fn delete_line(ctx: &mut CommandCtx<'_>) -> CommandResult {
     // 各 Range は、始まりの行を含むブロックの削除の位置へ (Range の数と主の番号を保ち、同じ位置は併合で 1 つになる)
     let block_of = block_of_ranges(t, &sel, &blocks);
     commit(ctx, ids::EDIT_DELETE_LINE, edits, move |_, cs| {
-        block_of
-            .iter()
-            .map(|&i| Range::point(cs.map_pos(ByteOff(cursors[i]), eve_text::Bias::After)))
-            .collect()
+        let at = cs.map_all(&cursors);
+        block_of.iter().map(|&i| Range::point(at[i])).collect()
     })
 }
 
@@ -449,5 +437,56 @@ pub(crate) fn register(r: &mut CommandRegistry) {
             "!doc.read_only",
             h,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::edit::tests::changes;
+    use proptest::prelude::*;
+
+    /// Range ごとに写す前の実装。
+    fn old_map_range(r: &Range, at_line_start: bool, cs: &ChangeSet) -> Range {
+        if r.is_empty() {
+            let bias = if at_line_start {
+                Bias::Before
+            } else {
+                Bias::After
+            };
+            return Range::point(cs.map_pos(r.head, bias));
+        }
+        let (start, end) = (
+            cs.map_pos(r.start(), Bias::Before),
+            cs.map_pos(r.end(), Bias::After),
+        );
+        if r.anchor <= r.head {
+            Range::new(start, end)
+        } else {
+            Range::new(end, start)
+        }
+    }
+
+    proptest! {
+        // spec: 03 §15.4: まとめて写した Range は、Range ごとに写した結果と同じ
+        #[test]
+        fn 行の編集の後の_range_は_range_ごとの写像と同じ(
+            edits in proptest::collection::vec((0usize..40, 0usize..5, 0usize..4), 0..6),
+            rs in proptest::collection::vec((0usize..45, 0usize..45, any::<bool>(), any::<bool>()), 1..12),
+        ) {
+            let cs = changes(40, edits);
+            let ranges: Vec<Range> = rs
+                .iter()
+                .map(|&(a, h, empty, _)| Range::new(ByteOff(if empty { h } else { a }), ByteOff(h)))
+                .collect();
+            let at_line_start: Vec<bool> = rs.iter().map(|x| x.3).collect();
+            let sel = Selection::new(ranges, 0).expect("1 つ以上");
+            let want: Vec<Range> = sel
+                .iter()
+                .zip(&at_line_start)
+                .map(|(r, &s)| old_map_range(r, s, &cs))
+                .collect();
+            prop_assert_eq!(map_ranges(&sel, &at_line_start, &cs), want);
+        }
     }
 }

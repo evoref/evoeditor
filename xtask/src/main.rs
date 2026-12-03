@@ -2,6 +2,8 @@
 //!
 //! 現在のサブコマンド:
 //! - `area-check`: PR の変更ファイルとラベルの整合 (`--base <ref> --head <ref> --labels a,b`。docs/09 §6.2、§7 R9)
+//! - `api-semver`: `cargo semver-checks` のゲート (`--base <rev> [--release]`。docs/09 §7.1)
+//! - `api-diff`: `cargo public-api` の差分の報告 (`--base <rev> --toolchain <nightly-日付>`。docs/09 §7 R8)
 //! - `check`: 速い車線 (fmt・clippy・nextest・check-deps・AC のチェックリスト)。docs/11 §8.1
 //! - `check-deps`: 依存規則 R1〜R12 の検査。`--docs` で docs/02 §4.1 の表との突合。docs/09 §7
 //! - `check-docs`: 仕様書の ID 参照・節の参照・内部リンク・docs/ownership.toml の検査 (docs/09 §11、11 §2.3)
@@ -51,6 +53,7 @@ mod nightly;
 mod no_network;
 mod perf_diff;
 mod proptest_budget;
+mod public_api;
 mod review_wording;
 mod scenario;
 mod spec_index;
@@ -65,6 +68,8 @@ const USAGE: &str = "\
 使い方: cargo xtask <サブコマンド>
 
   area-check          PR の変更ファイルとラベルの整合 (--base <ref> [--head <ref>] [--labels a,b]。09 §7 R9)
+  api-semver          公開 API の互換のゲート (cargo semver-checks。--base <rev> [--release] [--out FILE]。09 §7.1)
+  api-diff            公開 API の差分の報告 (cargo public-api。--base <rev> --toolchain <nightly-日付> [--out FILE]。09 §7 R8)
   check               速い車線 (fmt・clippy・nextest・check-deps・AC のチェックリスト)
   check-deps          依存規則 R1〜R12 の検査 (--docs: docs/02 §4.1 の表との突合も行う)
   check-docs          仕様書の参照の検査 (ID・節・内部リンク・docs/ownership.toml)
@@ -115,6 +120,8 @@ fn main() -> ExitCode {
         Some("no-network") => no_network::run(),
         Some("perf-diff") => perf_diff::run(&args.collect::<Vec<_>>()),
         Some("area-check") => area_check::run(&args.collect::<Vec<_>>()),
+        Some("api-semver") => public_api::run_semver(&args.collect::<Vec<_>>()),
+        Some("api-diff") => public_api::run_diff(&args.collect::<Vec<_>>()),
         Some("trace") => trace::run(&args.collect::<Vec<_>>()),
         Some("spec-index") => spec_index::run(&args.collect::<Vec<_>>()),
         Some("--help" | "-h" | "help") | None => {

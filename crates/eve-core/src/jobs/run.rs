@@ -16,7 +16,7 @@ use super::{
 /// 03 §12.7.7)。結果は `emit` に渡す (終端は最後の 1 つ)。
 ///
 /// 依頼は値で受け取り、ジョブの入力 (区切って譲るジョブの状態・解放する一覧) はこの呼出しの中 (= ワーカーのスレッド) で
-/// 手放す。区切って譲るジョブ (`WorkspaceScan` / `WorkspaceSearch` / `ReadEditorConfig`) は、1 区切りを終えると終端の結果を送らずに `JobStep::Continue` で続きを
+/// 手放す。区切って譲るジョブ (`WorkspaceScan` / `WorkspaceSearch` / `ReadEditorConfig` / `LeftoverScan`) は、1 区切りを終えると終端の結果を送らずに `JobStep::Continue` で続きを
 /// 返す (02 §9.3。積み直すのは呼び出し側)。ほかは `JobStep::Done`。
 pub fn run_job(
     req: JobRequest,
@@ -117,6 +117,10 @@ pub fn run_job(
                 req.id, path, safe_dirs, walk, ports, emit,
             );
         }
+        // 置換途中の痕跡の走査は T 1 つごとに区切って譲る (応答しない共有で `io` を長く占めない、05 §4.6)
+        JobKind::LeftoverScan { walk } => {
+            return crate::io::leftover::run_leftover_step(req.id, walk, ports, emit);
+        }
         kind => JobRequest { kind, ..req },
     };
     let body = match &req.kind {
@@ -126,7 +130,6 @@ pub fn run_job(
         JobKind::RecoveryScan => JobResult::RecoveryFound {
             dirs: ports.fs.list_recovery_dirs().unwrap_or_default(),
             swaps: ports.fs.list_swaps().unwrap_or_default(),
-            leftovers: crate::io::leftover::scan(&*ports.fs),
         },
         JobKind::WorkspaceRoot {
             explicit,
@@ -576,7 +579,8 @@ pub fn run_job(
         | JobKind::FinderMatch { .. }
         | JobKind::WorkspaceSearch { .. }
         | JobKind::ReleaseCandidates { .. }
-        | JobKind::ReadEditorConfig { .. } => {
+        | JobKind::ReadEditorConfig { .. }
+        | JobKind::LeftoverScan { .. } => {
             unreachable!("区切って譲るジョブと解放のジョブは上で処理した")
         }
     };
@@ -766,6 +770,7 @@ mod tests {
     struct CancelledMidSave {
         cancel: CancelToken,
         kind: FsErrorKind,
+        detail: Option<crate::FsErrorDetail>,
     }
     impl FileSystem for CancelledMidSave {
         fn metadata(&self, _: &FsPath) -> Result<FileMeta, FsError> {
@@ -784,17 +789,28 @@ mod tests {
             _: &SaveOptions,
         ) -> Result<SaveReport, FsError> {
             self.cancel.cancel();
-            Err(FsError::new(self.kind.clone()))
+            Err(FsError {
+                detail: self.detail.clone(),
+                ..FsError::new(self.kind.clone())
+            })
         }
     }
 
     fn save_cancelled_mid(kind: FsErrorKind) -> JobResult {
+        save_cancelled_mid_with(kind, None)
+    }
+
+    fn save_cancelled_mid_with(
+        kind: FsErrorKind,
+        detail: Option<crate::FsErrorDetail>,
+    ) -> JobResult {
         let cancel = CancelToken::new();
         let p = JobPorts {
             stdin: None,
             fs: Arc::new(CancelledMidSave {
                 cancel: cancel.clone(),
                 kind,
+                detail,
             }),
             clock: Arc::new(StubClock),
             paths: Arc::new(StubPaths),
@@ -826,9 +842,10 @@ mod tests {
     #[test]
     fn 置換を始めた後の失敗は_取消しが届いていても失敗のまま返す() {
         let backup = FsPath::from("/.a.eve-bak-1");
-        let r = save_cancelled_mid(FsErrorKind::ReplacedMovedToBackup {
+        let moved = FsErrorKind::ReplacedMovedToBackup {
             backup: backup.clone(),
-        });
+        };
+        let r = save_cancelled_mid(moved);
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if e.kind == FsErrorKind::ReplacedMovedToBackup { backup: backup.clone() }),
@@ -838,6 +855,26 @@ mod tests {
         assert!(
             matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. }
                 if matches!(e.kind, FsErrorKind::InPlaceFailed { .. })),
+            "{r:?}"
+        );
+        // 置換に失敗し、元のファイルが無傷と確かめられない (03 §9.7.1 の (a) の表)
+        let r = save_cancelled_mid_with(
+            FsErrorKind::Other,
+            Some(crate::FsErrorDetail::TargetUncertain),
+        );
+        assert!(
+            matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.target_suspect()),
+            "{r:?}"
+        );
+    }
+
+    // 05 §4.1 の「空の T の上への置き換え」の 4: 作りかけの空のファイルが残ったことは、取消しの後でも知らせる (Issue #635)
+    #[test]
+    fn 空のファイルが残った失敗は_取消しが届いていても失敗のまま返す() {
+        let left = crate::FsErrorDetail::EmptyFileLeft { in_use: true };
+        let r = save_cancelled_mid_with(FsErrorKind::Other, Some(left.clone()));
+        assert!(
+            matches!(&r, JobResult::Failed { err: JobError::Fs(e), .. } if e.detail == Some(left)),
             "{r:?}"
         );
     }

@@ -46,7 +46,7 @@ fn opened(bytes: &[u8]) -> Harness {
     h.run_jobs();
     // 開くときの確認 (不正バイト・バイナリ) が出ていれば、読み取り専用で開く
     if h.overlay() == "dialog" {
-        h.keys("r");
+        h.answer_key("r");
         h.run_jobs();
     }
     h
@@ -78,7 +78,7 @@ fn opened_as(bytes: &[u8], enc: Encoding) -> Harness {
     );
     h.run_jobs();
     if h.overlay() == "dialog" {
-        h.keys("r");
+        h.answer_key("r");
         h.run_jobs();
     }
     h
@@ -264,7 +264,7 @@ fn チャンク境界をまたぐ不正バイトも元のバイト値として�
         h.open("/w/a.txt");
         h.run_jobs();
         if h.overlay() == "dialog" {
-            h.keys("r");
+            h.answer_key("r");
             h.run_jobs();
         }
         let r = row0(&mut h);

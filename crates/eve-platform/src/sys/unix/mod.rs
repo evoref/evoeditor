@@ -18,8 +18,8 @@ use eve_core::FileTime;
 use crate::save_check::IdAcrossReplace;
 
 pub(crate) use fs::{
-    can_write, clear_nonblocking, fallocate_keep_size, fsync, get_xattr, list_xattrs,
-    rename_noreplace, set_xattr,
+    can_read_write, can_write, clear_nonblocking, fallocate_keep_size, fsync, get_xattr,
+    get_xattr_at, list_xattrs, rename_noreplace, set_xattr,
 };
 
 pub(crate) fn euid() -> u32 {
@@ -74,6 +74,10 @@ impl FsClass {
     };
 }
 
+/// 9p の `f_type` (`linux/magic.h` の `V9FS_MAGIC`)。WSL2 の `DrvFs` (`/mnt/c` など) はこれを返す。
+#[cfg(any(target_os = "linux", test))]
+const P9_FS: u32 = 0x0102_1997;
+
 /// ネットワーク・共有の FS の `f_type` (05 §5.5)。値はカーネルの公開されたヘッダで確かめたものだけ (`linux/magic.h` の
 /// NFS・SMB・CIFS・SMB2・9p (WSL の `DrvFs` を含む)・FUSE・AFS・kAFS・Coda・Ceph・NCP・OCFS2 と、`linux/gfs2_ondisk.h` の
 /// GFS2)。Lustre・GPFS は公開されたヘッダに値が無いので入れない (`Local` になる)。vboxsf はカーネルのソースの値で、
@@ -84,7 +88,7 @@ const NETWORK_FS: [(u32, &str); 13] = [
     (0x517B, "smb"),
     (0xFF53_4D42, "cifs"),
     (0xFE53_4D42, "smb2"),
-    (0x0102_1997, "9p"),
+    (P9_FS, "9p"),
     (0x6573_5546, "fuse"),
     (0x5346_414F, "afs"),
     (0x6B41_4653, "kafs"),
@@ -211,6 +215,24 @@ pub(crate) fn fs_class(_path: &Path) -> FsClass {
     FsClass::UNKNOWN
 }
 
+/// `path` が 9p (WSL2 の `DrvFs` を含む) の上にあるか。`path` を調べられなければ (無いなど) 親のフォルダで見る。
+#[cfg(target_os = "linux")]
+pub(crate) fn on_9p(path: &Path) -> bool {
+    statfs_type_or_parent(path).is_ok_and(|t| t == P9_FS)
+}
+
+/// `path` の FS の `f_type`。`path` を調べられなければ親のフォルダのもの。
+#[cfg(target_os = "linux")]
+fn statfs_type_or_parent(path: &Path) -> io::Result<u32> {
+    statfs_type(path).or_else(|e| path.parent().map_or(Err(e), statfs_type))
+}
+
+/// Linux 以外の Unix に WSL は無い。
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn on_9p(_path: &Path) -> bool {
+    false
+}
+
 /// 1 段だけ 0700 で作る (05 §5.6。在れば何もしない)。
 pub(crate) fn create_dir_private(dir: &Path) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
@@ -327,6 +349,26 @@ mod tests {
         assert_eq!(classify(0x6573_5546), net, "fuse");
         assert_eq!(classify(0x0102_1997), net, "9p");
         assert_eq!(FsClass::UNKNOWN.across_replace, IdAcrossReplace::MayChange);
+    }
+
+    // 無い T (置換の途中で消えたなど) は、親のフォルダの FS で見る
+    // spec: 05 §4.3 の「使用中と権限の不足の見分け」の (2)
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn 無いパスの_fs_の種類は親のフォルダで見る() {
+        let dir = std::env::temp_dir();
+        let missing = dir.join(format!("eve-no-such-file-{}", std::process::id()));
+        assert!(statfs_type(&missing).is_err());
+        assert_eq!(
+            statfs_type_or_parent(&missing).unwrap(),
+            statfs_type(&dir).unwrap()
+        );
+        // /proc は一時ディレクトリと違う FS: 在るパスは自分の FS で見る
+        assert_eq!(
+            statfs_type_or_parent(Path::new("/proc/self/stat")).unwrap(),
+            0x9fa0
+        );
+        assert!(statfs_type_or_parent(Path::new("/no/such/dir/file")).is_err());
     }
 
     #[test]

@@ -236,3 +236,27 @@ fn 複数の提案は新しい順に_1_件ずつ() {
     let t = dialog_text(&mut h);
     assert!(t.contains("/w/old.txt"), "{t}");
 }
+
+// spec: 05 §4.6 (T が空で、一時ファイルに中身がある。Issue #635)
+#[test]
+fn t_が空なら一時ファイルが唯一の写しかもしれないと示す() {
+    let detail = |target: &[u8], tmp: &[u8]| {
+        let mut h = started(|h| {
+            let mut r = record("/w/n.txt", 1, 10);
+            r.method = SaveMethod::NewFile;
+            r.backup = None;
+            h.fs.add_inflight(r);
+            h.fs.add_file("/w/n.txt", target);
+            h.fs.add_file("/w/n.txt.eve-tmp-1", tmp);
+        });
+        assert_eq!(h.overlay(), "dialog");
+        let f = h.frame();
+        let OverlayModel::Confirm { details, .. } = &f.overlays[0] else {
+            panic!("確認ダイアログではない");
+        };
+        details.iter().flatten().map(ct).collect::<String>()
+    };
+    assert!(detail(b"", b"new").contains("唯一の写し"));
+    assert_eq!(detail(b"old", b"new"), "");
+    assert_eq!(detail(b"", b""), "");
+}

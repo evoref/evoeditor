@@ -119,4 +119,18 @@ pub trait RescueWriter: Send + Sync {
         received: Instant,
         budget: Duration,
     ) -> RescueOutcome;
+
+    /// 状態ディレクトリが応答しないかもしれないときの `write` (「保存を中止して終了」で、退避先への書込がまだ終わっていない)。
+    /// 状態ディレクトリに触れずに書ける場所があれば、そこに先に書く。既定は `write` と同じ。
+    ///
+    /// spec: 02 §11.2.1
+    fn write_avoiding_state_dir(
+        &self,
+        docs: &[std::sync::Arc<DocSnapshot>],
+        reason: RescueReason,
+        received: Instant,
+        budget: Duration,
+    ) -> RescueOutcome {
+        self.write(docs, reason, received, budget)
+    }
 }

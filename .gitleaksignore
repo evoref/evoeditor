@@ -1,3 +1,7 @@
 # gitleaks の誤検知の除外 (指紋 = <コミット>:<ファイル>:<規則>:<行>)。履歴の書き換え (force push) はしないので、検出済みのコミットの指紋で除外する。
 # 5ad8eed: eve-platform の inflight.rs のテストにあった 16 桁の 16 進の固定文字列 (保存中フラグのキーの例。秘密ではない)。次のコミットで固定文字列をやめた。
 5ad8eed0680b31aa043f31397e89b5d7b05e696a:crates/eve-platform/src/inflight.rs:generic-api-key:476
+# f490560: eve-platform の tests/inflight_scan.rs にあった 16 桁の 16 進の固定文字列 (保存中フラグのキーの例。秘密ではない)。fdb2eac で固定文字列をやめた。
+f4905608f726c215e834611a8d52303fd14f2ca8:crates/eve-platform/tests/inflight_scan.rs:generic-api-key:204
+# 6f88225: ci.yml に書いた cargo-public-api の公開バイナリの SHA-256 (秘密ではない。CI が照合に使う)。後のコミットで変数の名前を変えた。
+6f88225509d5ad48471cd3c900790f214aa5a160:.github/workflows/ci.yml:generic-api-key:386

@@ -47,12 +47,17 @@ pub(crate) const INFO_PANE_COLLAPSED: &str = "info.pane.collapsed";
 pub(crate) const INFO_PANE_NO_ROOM: &str = "info.pane.no_room";
 pub(crate) const INFO_PANE_SINGLE_PANE: &str = "info.pane.single_pane";
 pub(crate) const INFO_PASTE_AS_BYTES: &str = "info.paste.as_bytes";
+pub(crate) const INFO_PASTE_DISCARDED: &str = "info.paste.discarded";
 pub(crate) const INFO_PASTE_ESCAPE_AS_TEXT: &str = "info.paste.escape_as_text";
+pub(crate) const INFO_PASTE_FIRST_LINE_ONLY: &str = "info.paste.first_line_only";
 pub(crate) const INFO_PASTE_MULTI_TOO_LARGE: &str = "info.paste.multi_too_large";
 pub(crate) const INFO_PASTE_NOTATION_AS_TEXT: &str = "info.paste.notation_as_text";
 pub(crate) const INFO_PASTE_PUA_AS_TEXT: &str = "info.paste.pua_as_text";
 pub(crate) const INFO_PASTE_SEARCH_NOTATION: &str = "info.paste.search_notation";
 pub(crate) const INFO_PROMPT_TARGET_CLOSED: &str = "info.prompt.target_closed";
+pub(crate) const INFO_QUIT_ANSWER_FIRST: &str = "info.quit.answer_first";
+pub(crate) const INFO_QUIT_STOPPED: &str = "info.quit.stopped";
+pub(crate) const INFO_QUIT_WAITING_RECOVERY: &str = "info.quit.waiting_recovery";
 pub(crate) const INFO_READ_ONLY_RELEASED: &str = "info.read_only.released";
 pub(crate) const INFO_READ_ONLY_RELEASED_INVALID_BYTES: &str =
     "info.read_only.released_invalid_bytes";
@@ -120,6 +125,7 @@ pub(crate) const MSG_OPEN_BUSY: &str = "msg.open.busy";
 pub(crate) const MSG_OPEN_CHANGED_DURING_LOAD: &str = "msg.open.changed_during_load";
 pub(crate) const MSG_OPEN_FAILED: &str = "msg.open.failed";
 pub(crate) const MSG_OPEN_INTERRUPTED_NEW: &str = "msg.open.interrupted_new";
+pub(crate) const MSG_OPEN_INTERRUPTED_NEW_EMPTY: &str = "msg.open.interrupted_new_empty";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE: &str = "msg.open.interrupted_save";
 pub(crate) const MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE: &str =
     "msg.open.interrupted_save_incomplete";
@@ -133,6 +139,8 @@ pub(crate) const MSG_OPEN_RESERVED_NAME: &str = "msg.open.reserved_name";
 pub(crate) const MSG_RECOVERY_FOUND: &str = "msg.recovery.found";
 pub(crate) const MSG_RECOVERY_FOUND_RESCUE: &str = "msg.recovery.found_rescue";
 pub(crate) const MSG_RELOAD_MISSING: &str = "msg.reload.missing";
+pub(crate) const MSG_SAVE_ABORTED_SUSPECT: &str = "msg.save.aborted_suspect";
+pub(crate) const MSG_SAVE_ABORTED_SUSPECT_BACKUP: &str = "msg.save.aborted_suspect_backup";
 pub(crate) const MSG_SAVE_ATTRIBUTES_NOT_COPIED: &str = "msg.save.attributes_not_copied";
 pub(crate) const MSG_SAVE_BACKUP_NOT_REMOVED: &str = "msg.save.backup_not_removed";
 pub(crate) const MSG_SAVE_BUSY: &str = "msg.save.busy";
@@ -140,6 +148,9 @@ pub(crate) const MSG_SAVE_CHANGED_AFTER_SAVE: &str = "msg.save.changed_after_sav
 pub(crate) const MSG_SAVE_CHECK_FAILED: &str = "msg.save.check_failed";
 pub(crate) const MSG_SAVE_DANGLING_LINK: &str = "msg.save.dangling_link";
 pub(crate) const MSG_SAVE_DISK_FULL: &str = "msg.save.disk_full";
+pub(crate) const MSG_SAVE_DISK_FULL_SUSPECT: &str = "msg.save.disk_full_suspect";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT: &str = "msg.save.empty_file_left";
+pub(crate) const MSG_SAVE_EMPTY_FILE_LEFT_IN_USE: &str = "msg.save.empty_file_left_in_use";
 pub(crate) const MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022: &str =
     "msg.save.encoding_unsupported_iso2022";
 pub(crate) const MSG_SAVE_FAILED: &str = "msg.save.failed";
@@ -155,8 +166,10 @@ pub(crate) const MSG_SAVE_PERMISSION_DENIED: &str = "msg.save.permission_denied"
 pub(crate) const MSG_SAVE_PERMISSION_NARROWED: &str = "msg.save.permission_narrowed";
 pub(crate) const MSG_SAVE_READ_ONLY_FS: &str = "msg.save.read_only_fs";
 pub(crate) const MSG_SAVE_RECOVERY_FAILED: &str = "msg.save.recovery_failed";
+pub(crate) const MSG_SAVE_RECOVERY_FAILED_REOPENED: &str = "msg.save.recovery_failed_reopened";
 pub(crate) const MSG_SAVE_TMP_NOT_REMOVED: &str = "msg.save.tmp_not_removed";
 pub(crate) const MSG_SAVE_VERIFY_FAILED: &str = "msg.save.verify_failed";
+pub(crate) const MSG_SAVE_VERIFY_FAILED_SUSPECT: &str = "msg.save.verify_failed_suspect";
 pub(crate) const MSG_SAVE_AS_NOT_A_FILE: &str = "msg.save_as.not_a_file";
 pub(crate) const MSG_SAVE_AS_NOW_OPEN_IN_OTHER: &str = "msg.save_as.now_open_in_other";
 pub(crate) const MSG_SAVE_AS_OPEN_IN_OTHER: &str = "msg.save_as.open_in_other";
@@ -250,6 +263,7 @@ pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_merge";
 pub(crate) const UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE: &str =
     "ui.confirm.read_only.invalid_bytes.detail_restore";
+pub(crate) const UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY: &str = "ui.confirm.leftover_tmp.only_copy";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM: &str = "ui.confirm.save.escape_merge.item";
 pub(crate) const UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE: &str = "ui.confirm.save.escape_merge.more";
 pub(crate) const UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM: &str =
@@ -399,6 +413,11 @@ pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_SKIPPED_LARGE: &str =
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_KEPT: &str = "info.save.suffix.transform_kept";
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REMAINS: &str = "info.save.suffix.transform_remains";
 pub(crate) const INFO_SAVE_SUFFIX_TRANSFORM_REVERTED: &str = "info.save.suffix.transform_reverted";
+// 元のファイルが無傷と言えない失敗の付記 (03 §9.7、Issue #732)
+pub(crate) const INFO_SAVE_SUFFIX_TARGET_SUSPECT: &str = "info.save.suffix.target_suspect";
+pub(crate) const INFO_SAVE_SUFFIX_TARGET_SUSPECT_BACKUP: &str =
+    "info.save.suffix.target_suspect_backup";
+pub(crate) const INFO_SAVE_SUFFIX_TMP_MAY_REMAIN: &str = "info.save.suffix.tmp_may_remain";
 pub(crate) const INFO_SAVE_TRANSFORMED_SEPARATOR: &str = "info.save.transformed.separator";
 pub(crate) const INFO_SAVE_ALL_SUFFIX_TRANSFORMED: &str = "info.save_all.suffix.transformed";
 
@@ -452,7 +471,9 @@ const ALL: &[&str] = &[
     INFO_PANE_NO_ROOM,
     INFO_PANE_SINGLE_PANE,
     INFO_PASTE_AS_BYTES,
+    INFO_PASTE_DISCARDED,
     INFO_PASTE_ESCAPE_AS_TEXT,
+    INFO_PASTE_FIRST_LINE_ONLY,
     INFO_PASTE_MULTI_TOO_LARGE,
     INFO_PASTE_NOTATION_AS_TEXT,
     INFO_PASTE_PUA_AS_TEXT,
@@ -521,6 +542,7 @@ const ALL: &[&str] = &[
     MSG_OPEN_CHANGED_DURING_LOAD,
     MSG_OPEN_FAILED,
     MSG_OPEN_INTERRUPTED_NEW,
+    MSG_OPEN_INTERRUPTED_NEW_EMPTY,
     MSG_OPEN_INTERRUPTED_SAVE,
     MSG_OPEN_INTERRUPTED_SAVE_INCOMPLETE,
     MSG_OPEN_INTERRUPTED_SAVE_NO_BACKUP,
@@ -533,6 +555,8 @@ const ALL: &[&str] = &[
     MSG_RECOVERY_FOUND,
     MSG_RECOVERY_FOUND_RESCUE,
     MSG_RELOAD_MISSING,
+    MSG_SAVE_ABORTED_SUSPECT,
+    MSG_SAVE_ABORTED_SUSPECT_BACKUP,
     MSG_SAVE_ATTRIBUTES_NOT_COPIED,
     MSG_SAVE_BACKUP_NOT_REMOVED,
     MSG_SAVE_BUSY,
@@ -540,6 +564,9 @@ const ALL: &[&str] = &[
     MSG_SAVE_CHECK_FAILED,
     MSG_SAVE_DANGLING_LINK,
     MSG_SAVE_DISK_FULL,
+    MSG_SAVE_DISK_FULL_SUSPECT,
+    MSG_SAVE_EMPTY_FILE_LEFT,
+    MSG_SAVE_EMPTY_FILE_LEFT_IN_USE,
     MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022,
     MSG_SAVE_FAILED,
     MSG_SAVE_FSYNC_FAILED,
@@ -556,6 +583,7 @@ const ALL: &[&str] = &[
     MSG_SAVE_RECOVERY_FAILED,
     MSG_SAVE_TMP_NOT_REMOVED,
     MSG_SAVE_VERIFY_FAILED,
+    MSG_SAVE_VERIFY_FAILED_SUSPECT,
     MSG_SAVE_AS_NOT_A_FILE,
     MSG_SAVE_AS_NOW_OPEN_IN_OTHER,
     MSG_SAVE_AS_OPEN_IN_OTHER,
@@ -641,6 +669,7 @@ const ALL: &[&str] = &[
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_DELETE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_MERGE,
     UI_CONFIRM_READ_ONLY_INVALID_BYTES_DETAIL_RESTORE,
+    UI_CONFIRM_LEFTOVER_TMP_ONLY_COPY,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_ITEM,
     UI_CONFIRM_SAVE_ESCAPE_MERGE_MORE,
     UI_CONFIRM_SAVE_UNMAPPABLE_REPLACE_ITEM,
@@ -777,6 +806,9 @@ const ALL: &[&str] = &[
     INFO_SAVE_SUFFIX_TRANSFORM_KEPT,
     INFO_SAVE_SUFFIX_TRANSFORM_REMAINS,
     INFO_SAVE_SUFFIX_TRANSFORM_REVERTED,
+    INFO_SAVE_SUFFIX_TARGET_SUSPECT,
+    INFO_SAVE_SUFFIX_TARGET_SUSPECT_BACKUP,
+    INFO_SAVE_SUFFIX_TMP_MAY_REMAIN,
     INFO_SAVE_TRANSFORMED_SEPARATOR,
     INFO_SAVE_ALL_SUFFIX_TRANSFORMED,
 ];

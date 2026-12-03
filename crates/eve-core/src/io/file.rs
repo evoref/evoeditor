@@ -131,8 +131,8 @@ impl EditorState {
         CommandResult::Done
     }
 
-    /// 文書を閉じる。保存ジョブが実行中なら、その保存の結果が届くまで内容を緊急退避の対象に残す
-    /// (結果が失敗なら退避先に書く。03 §9.2 の閉じる手順 (a))。
+    /// 文書を閉じる。保存ジョブ・退避先への書込が実行中なら、その結果が届くまで内容を緊急退避の対象に残す
+    /// (保存の結果が失敗なら退避先に書く。03 §9.2 の閉じる手順 (a))。
     ///
     /// 表示しているペインは、先に次の文書へ替える (03 §9.9 の PANE-9。ペインに優先して出す文書があるときは、呼び側が
     /// `close_shown_document` で替える)。ペインが消えた View を指したままにならない。
@@ -148,7 +148,16 @@ impl EditorState {
         self.io.ws_jumps.remove(&doc);
         // 名前を付けて保存の識別の覚えと保留した照合の結果も捨てる (03 §12.7.6 の細目 (10))
         self.io.save_as_targets.remove(&doc);
+        let held_quit = self
+            .io
+            .held_save_as
+            .iter()
+            .any(|(a, _)| a.doc == doc && a.cont == Some(Continuation::Quit));
         self.io.held_save_as.retain(|(a, _)| a.doc != doc);
+        if held_quit {
+            // 終了を運んでいた照合が文書ごと消えた (03 §9.7 の「終了が止まるとき」)
+            self.stop_quit();
+        }
         // 先行表示の先頭は文書ごと捨てる (03 §9.2.1 の「失敗・取消し・閉じる」)
         self.forget_partial_state(doc);
         self.docs.views.retain(|_, v| v.doc != doc);
@@ -156,17 +165,33 @@ impl EditorState {
         self.forget_document_in_panes(doc);
         // 全ペインのジャンプ履歴からも消す (閉じた文書を開き直さない、03 §5.9 の JMP-5)
         self.forget_jumps_of(doc);
-        let saving = self
-            .io
-            .pending
-            .values()
-            .any(|p| matches!(p, Pending::Save { doc: d, .. } if *d == doc));
-        let retained = saving
-            .then(|| self.rescue_snapshot(doc, crate::io::snapshot::SnapshotScope::Rescue))
-            .flatten();
-        if self.docs.documents.remove(&doc).is_some() {
-            if let Some(snap) = retained {
-                self.io.closing_snapshots.insert(doc, snap);
+        // 「退避先に保存」の書込中 (`WritingRecovery`) に閉じるときも、書き終えるまで残す (書けないまま「中止して終了」を選ぶと、
+        // 内容の写しはこの公開物だけになる。03 §9.2 の閉じる手順 (a))
+        let mut saving = false;
+        for p in self.io.pending.values_mut() {
+            match p {
+                Pending::Save { doc: d, .. } if *d == doc => saving = true,
+                Pending::WriteRecovery {
+                    doc: d, release, ..
+                } if *d == doc => {
+                    saving = true;
+                    *release = Some(doc);
+                }
+                _ => {}
+            }
+        }
+        if let Some(mut closed) = self.docs.documents.remove(&doc) {
+            // 変更なしの文書も控える (保存の失敗で元のファイルを信じられなくなることがある。03 §9.7.1)
+            if saving {
+                // 保存を始めた文書は読み終えている。再読込・開き直しの途中なら、読込は下でやめるので旧本文が内容 (読込中のまま
+                // だと公開物を作れない)
+                closed.load_state = crate::document::LoadState::Ready;
+                let unsaved = closed.is_dirty() || closed.stdin_unsaved();
+                let closing = crate::io::closing::ClosingDoc {
+                    doc: closed,
+                    unsaved,
+                };
+                self.io.closing.insert(doc, closing);
             }
             self.forget_save_transform(doc);
             // 保存中に積んだ保存要求も捨てる (閉じた文書は再実行しない、03 §9.3 手順 4)
@@ -279,6 +304,8 @@ impl EditorState {
     ///
     /// spec: 03 §9.3, 03 §9.7
     pub(crate) fn request_save_for(&mut self, doc_id: DocumentId) -> CommandResult {
+        // 保存の要求は、拒否されるものでも「破棄」の答えを取り消す (03 §9.8)
+        self.forget_discard_mark(doc_id);
         // 名前の入力 (無題の文書)・未編集の照合 (手順 0) より先に拒否する (03 §9.7 の「連鎖の開始時の拒否」)
         if self.reject_stateful_invalid(doc_id, None) {
             return CommandResult::Rejected(RejectReason::NotAvailable);
@@ -366,6 +393,7 @@ impl EditorState {
             encoding: enc,
             bom: has_bom,
         };
+        self.forget_discard_mark(doc_id);
         // 書式が決まった直後、名前の入力 (無題・読み取り専用の文書) より先に拒否する (03 §9.7 の「連鎖の開始時の拒否」)
         if self.reject_stateful_invalid(doc_id, Some(fmt)) {
             return CommandResult::Rejected(RejectReason::NotAvailable);

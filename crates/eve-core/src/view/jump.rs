@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use eve_text::{ByteOff, ChangeSet, Op, Selection, TextRead};
+use eve_text::{Bias, ByteOff, ChangeSet, Selection, TextRead};
 use eve_view::{DocumentId, MessageLevel, ViewId};
 
 use crate::command::{
@@ -152,58 +152,21 @@ fn settle(t: &dyn TextRead, pos: ByteOff) -> ByteOff {
     eve_text::snap_to_nearest_grapheme(t, ByteOff(pos.0.min(t.len_bytes())))
 }
 
-/// 昇順の位置 `ps` を `cs` で写す (`ChangeSet::map_pos` の `Bias::Before` と同じ結果。`MapPolicy::Other`)。演算を 1 回だけ
-/// たどる (費用は演算の数 + 位置の数)。各位置について、写した位置と、それが変更の範囲かその隣 (変更の範囲から
-/// `GRAPHEME_CONTEXT` バイト以内。書記素の境界が変わり得る所) にあるかを返す。
-fn map_sorted(cs: &ChangeSet, ps: &[ByteOff]) -> Vec<(ByteOff, bool)> {
+/// 昇順の位置 `ps` (変更の前の本文) の各位置が、`cs` の変更の範囲かその隣 (変更の範囲から `GRAPHEME_CONTEXT` バイト以内。書記素の
+/// 境界が変わり得る所) にあるか。変更のまとまりと位置を 1 回だけたどる。文書の末尾より後ろの位置は末尾として扱う。
+///
+/// spec: 03 §5.9
+fn near_changes(cs: &ChangeSet, ps: &[ByteOff]) -> Vec<bool> {
     const NEAR: usize = eve_text::GRAPHEME_CONTEXT;
-    let mut out = Vec::with_capacity(ps.len());
-    let mut i = 0;
-    let (mut old, mut new) = (0usize, 0usize);
-    // 直前の変更の終わり (新しい本文の座標)
-    let mut last_change: Option<usize> = None;
-    let ops = cs.ops();
-    for (k, op) in ops.iter().enumerate() {
-        match op {
-            Op::Retain(n) => {
-                let end = old.saturating_add(*n);
-                // 次に変更の演算が続くなら、残す範囲の終わりの近くも変更の隣
-                let change_after = ops.get(k + 1).is_some();
-                while let Some(&p) = ps.get(i).filter(|p| p.0 < end) {
-                    let q = new + (p.0 - old);
-                    let near = last_change.is_some_and(|c| q - c <= NEAR)
-                        || (change_after && end - p.0 <= NEAR);
-                    out.push((ByteOff(q), near));
-                    i += 1;
-                }
-                old = end;
-                new = new.saturating_add(*n);
-            }
-            Op::Delete(n) => {
-                let end = old.saturating_add(*n);
-                while ps.get(i).is_some_and(|p| p.0 <= end) {
-                    out.push((ByteOff(new), true));
-                    i += 1;
-                }
-                old = end;
-                last_change = Some(new);
-            }
-            Op::Insert(t) => {
-                while ps.get(i).is_some_and(|p| p.0 == old) {
-                    out.push((ByteOff(new), true));
-                    i += 1;
-                }
-                new = new.saturating_add(t.len());
-                last_change = Some(new);
-            }
-        }
-    }
-    // 文書の末尾 (と範囲の外)
-    while i < ps.len() {
-        out.push((ByteOff(new), last_change.is_some_and(|c| new - c <= NEAR)));
-        i += 1;
-    }
-    out
+    let len = cs.len_before();
+    let mut changes = cs.changed_ranges().map(|(before, _)| before).peekable();
+    ps.iter()
+        .map(|p| {
+            let p = p.0.min(len);
+            while changes.next_if(|c| c.end.0 + NEAR < p).is_some() {}
+            changes.peek().is_some_and(|c| c.start.0 <= p + NEAR)
+        })
+        .collect()
 }
 
 /// ペイン `at` のジャンプ履歴。
@@ -314,6 +277,8 @@ impl EditorState {
     /// 文書 `doc` の変更 `cs` で、全ペインの項目の位置を写す (03 §5.9 の JMP-4。`MapPolicy::Other` と同じ `Bias::Before`)。
     /// 文書の全ペインの項目をまとめて並べ、演算を 1 回だけたどる (費用は演算の数 + 項目の数 × log。JMP-7)。書記素の
     /// 境界に収めるのは、写した位置が変更の範囲かその隣のときだけ。
+    ///
+    /// spec: 03 §5.9
     pub(crate) fn map_jumps(&mut self, doc: DocumentId, cs: &ChangeSet) {
         let from = self.jump_positions(doc);
         if from.is_empty() {
@@ -323,8 +288,11 @@ impl EditorState {
             return;
         };
         let t = d.text();
-        let to: Vec<ByteOff> = map_sorted(cs, &from)
+        let biased: Vec<(ByteOff, Bias)> = from.iter().map(|&p| (p, Bias::Before)).collect();
+        let to: Vec<ByteOff> = cs
+            .map_sorted(&biased)
             .into_iter()
+            .zip(near_changes(cs, &from))
             .map(|(q, near)| if near { settle(t, q) } else { q })
             .collect();
         self.replace_jump_positions(doc, &from, &to);
@@ -620,17 +588,70 @@ mod tests {
         assert_eq!(h.back(e(C, 5), line), Some(e(A, 10)));
     }
 
-    use eve_text::{Bias, Edit, Text};
+    use eve_text::{Edit, Op, Text};
     use proptest::prelude::*;
+
+    /// 前の実装: 写した位置と、変更の範囲かその隣にあるかを 1 回の走査で求める (`Bias::Before`)。
+    fn old_map_sorted(cs: &ChangeSet, ps: &[ByteOff]) -> Vec<(ByteOff, bool)> {
+        const NEAR: usize = eve_text::GRAPHEME_CONTEXT;
+        let mut out = Vec::with_capacity(ps.len());
+        let mut i = 0;
+        let (mut old, mut new) = (0usize, 0usize);
+        // 直前の変更の終わり (新しい本文の座標)
+        let mut last_change: Option<usize> = None;
+        let ops = cs.ops();
+        for (k, op) in ops.iter().enumerate() {
+            match op {
+                Op::Retain(n) => {
+                    let end = old.saturating_add(*n);
+                    // 次に変更の演算が続くなら、残す範囲の終わりの近くも変更の隣
+                    let change_after = ops.get(k + 1).is_some();
+                    while let Some(&p) = ps.get(i).filter(|p| p.0 < end) {
+                        let q = new + (p.0 - old);
+                        let near = last_change.is_some_and(|c| q - c <= NEAR)
+                            || (change_after && end - p.0 <= NEAR);
+                        out.push((ByteOff(q), near));
+                        i += 1;
+                    }
+                    old = end;
+                    new = new.saturating_add(*n);
+                }
+                Op::Delete(n) => {
+                    let end = old.saturating_add(*n);
+                    while ps.get(i).is_some_and(|p| p.0 <= end) {
+                        out.push((ByteOff(new), true));
+                        i += 1;
+                    }
+                    old = end;
+                    last_change = Some(new);
+                }
+                Op::Insert(t) => {
+                    while ps.get(i).is_some_and(|p| p.0 == old) {
+                        out.push((ByteOff(new), true));
+                        i += 1;
+                    }
+                    new = new.saturating_add(t.len());
+                    last_change = Some(new);
+                }
+            }
+        }
+        // 文書の末尾 (と範囲の外)
+        while i < ps.len() {
+            out.push((ByteOff(new), last_change.is_some_and(|c| new - c <= NEAR)));
+            i += 1;
+        }
+        out
+    }
 
     proptest! {
         /// 1 回の走査の写像は、位置ごとの `map_pos` (`Bias::Before`) と同じ。変更の範囲の外 (隣より遠く) の位置は
         /// 変更の隣と見なさない
         #[test]
         fn まとめた写像は位置ごとの写像と同じ(
-            len in 0usize..200,
-            edits in proptest::collection::vec((0usize..200, 0usize..20, 0usize..6), 0..6),
-            ps in proptest::collection::vec(0usize..210, 0..20),
+            // 変更から `GRAPHEME_CONTEXT` (256 バイト) より遠い位置と、その境の位置が出る長さ
+            len in 0usize..1_500,
+            edits in proptest::collection::vec((0usize..1_500, 0usize..20, 0usize..6), 0..6),
+            ps in proptest::collection::vec(0usize..1_520, 0..40),
         ) {
             let text = Text::from("a".repeat(len).as_str());
             let mut sorted: Vec<(usize, usize, usize)> =
@@ -653,7 +674,10 @@ mod tests {
             let mut ps: Vec<ByteOff> = ps.into_iter().map(ByteOff).collect();
             ps.sort_unstable();
             ps.dedup();
-            let got = map_sorted(&cs, &ps);
+            let biased: Vec<(ByteOff, Bias)> = ps.iter().map(|&p| (p, Bias::Before)).collect();
+            let got: Vec<(ByteOff, bool)> =
+                cs.map_sorted(&biased).into_iter().zip(near_changes(&cs, &ps)).collect();
+            prop_assert_eq!(&got, &old_map_sorted(&cs, &ps));
             for (p, (q, near)) in ps.iter().zip(&got) {
                 prop_assert_eq!(*q, cs.map_pos(*p, Bias::Before), "{:?}", p);
                 if !*near {

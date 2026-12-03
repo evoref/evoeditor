@@ -6,13 +6,17 @@
 
 mod app_cmds;
 mod input_field;
+mod key_wait;
 mod prompt;
 mod quit_chain;
+mod replaced;
 
 pub(crate) use app_cmds::register;
 #[cfg(feature = "test-hooks")]
 pub(crate) use app_cmds::test_hook_panic_command;
 pub(crate) use input_field::field_selection;
+pub use key_wait::CONFIRM_KEY_WAIT_MS;
+pub(crate) use key_wait::KeyWait;
 pub(crate) use prompt::{PromptKind, PromptState};
 pub(crate) use quit_chain::{ChoiceDef, ConfirmAction, ConfirmState, Continuation, QuitChain};
 
@@ -22,6 +26,7 @@ use eve_view::{EditorEvent, OverlayKind};
 use crate::command::{CommandResult, RejectReason};
 
 use crate::editor::state::EditorState;
+use crate::editor::text_target::InputFocus;
 
 #[derive(Clone, Debug)]
 pub(crate) enum Overlay {
@@ -39,6 +44,8 @@ pub(crate) enum Overlay {
 
 impl EditorState {
     /// オーバーレイを置き換える。種類が変わる (開く・閉じる・種類が替わる) ときは `OverlayChanged` を積む。
+    ///
+    /// spec: 03 §9.7
     pub(crate) fn set_overlay(&mut self, new: Option<Overlay>) {
         let kind = |o: &Option<Overlay>| {
             o.as_ref().map(|o| match o {
@@ -51,7 +58,21 @@ impl EditorState {
         };
         let (before, after) = (kind(&self.ui.overlay), kind(&new));
         let mut old = std::mem::replace(&mut self.ui.overlay, new);
+        self.start_confirm_key_wait();
         self.overlay_closed(&mut old);
+        let carried_quit = old.as_ref().is_some_and(Overlay::carries_quit);
+        // ほかのものに置き換わった: 答えずに消える確認・入力の内容を残し、答えを待つ読込中の文書は開くのを中止する (閉じただけ
+        // (`None`) のときは、閉じた側が続き・中止を決める。03 §9.7 の「置き換えると宙に浮く確認・入力」)
+        if self.ui.overlay.is_some()
+            && let Some(old) = old
+        {
+            self.overlay_replaced(old);
+        }
+        // 終了を運ぶ確認・入力が、終了を運ばないもの (パレット・ほかの保存の失敗の確認など) に置き換わった: 終了は止まる
+        // (03 §9.7 の「終了が止まるとき」)。閉じただけ (`None`) のときは、閉じた側が続き・中止を決める
+        if carried_quit && self.ui.overlay.as_ref().is_some_and(|o| !o.carries_quit()) {
+            self.stop_quit();
+        }
         if before != after
             && let Some(window) = self.focused_window()
         {
@@ -64,6 +85,7 @@ impl EditorState {
 
     pub(crate) fn take_overlay(&mut self) -> Option<Overlay> {
         let mut old = self.ui.overlay.take();
+        self.ui.key_wait = None;
         self.overlay_closed(&mut old);
         if old.is_some()
             && let Some(window) = self.focused_window()
@@ -120,9 +142,10 @@ impl EditorState {
 
     /// キー入力のコンテキスト名: オーバーレイ、無ければ検索バー (`search`)、無ければ空 (編集面)。
     pub(crate) fn input_context(&self) -> &'static str {
-        match self.overlay_name() {
-            "" if self.find.search_bar.is_some() => "search",
-            n => n,
+        match self.input_focus() {
+            InputFocus::Overlay => self.overlay_name(),
+            InputFocus::SearchBar => "search",
+            InputFocus::Pane => "",
         }
     }
 
@@ -159,6 +182,11 @@ impl EditorState {
             self.search_close();
             return CommandResult::Done;
         }
+        // 進めるのを保留した終了は、ほかの確認・入力などを `Esc` で閉じたらやめる (閉じた直後に終了へ進まない。03 §9.7 の
+        // 「終了を進める前に待つもの」)
+        if self.ui.overlay.is_some() {
+            self.stop_held_quit();
+        }
         // パレットで引数を尋ねている途中は、`Esc` で 1 段戻る
         if self.palette_back() {
             return CommandResult::Done;
@@ -175,6 +203,7 @@ impl EditorState {
         }
         // 照合を待つ間は、結果を捨てて名前の入力に戻る (03 §9.7 の `CheckTarget` の行)
         if self.ui.overlay.is_none() && self.cancel_save_as_check() {
+            self.stop_held_quit();
             self.mark_dirty_render();
             return CommandResult::Done;
         }
@@ -183,11 +212,17 @@ impl EditorState {
         }
         // 表現不能の置換の一覧を作っている (`BuildingReplacement`) なら、E3 のキャンセルと同じく保存を中止する (03 §9.7)
         if self.ui.overlay.is_none() && self.cancel_building_replacement() {
+            self.stop_held_quit();
             return CommandResult::Done;
         }
         // 後続 (終了・閉じる・開き直し) を持つ保存を待っている (`Saving`、`cont` が Some) なら、保存の取消しを送って後続を
         // 取り消す (`cancel_origin = User`、03 §9.7)。後続の無い保存・取り消し済みの保存は素通りして次の段へ
         if self.ui.overlay.is_none() && self.cancel_save_continuation() {
+            return CommandResult::Done;
+        }
+        // 退避先への書込の終わりを待って終了しようとしているなら、終了だけをやめる (書込は続ける。03 §9.7 の
+        // 「退避先に書く間の終了」)
+        if self.ui.overlay.is_none() && self.cancel_quit_wait() {
             return CommandResult::Done;
         }
         // 確認の `Esc` はキャンセルの選択 (保存の失敗の確認では中止を示す)
@@ -216,7 +251,8 @@ impl EditorState {
             })) => Some(*doc),
             _ => None,
         };
-        if self.take_overlay().is_some() {
+        if let Some(closed) = self.take_overlay() {
+            self.abandon(closed.cont());
             if let Some(doc) = save_as_doc {
                 self.notify_save_aborted(doc, None);
             }
@@ -281,6 +317,7 @@ impl EditorState {
         } else {
             (c.focused + n - 1) % n
         };
+        self.note_confirm_focus_moved();
         self.mark_dirty_render();
         CommandResult::Done
     }
@@ -297,8 +334,14 @@ impl EditorState {
         self.choose(choice)
     }
 
-    /// 確認ダイアログのアクセラレータ (`Text` / 修飾なしのキー。大小は区別しない)。一致しなければ捨てる。
+    /// 確認ダイアログのアクセラレータ (`Text` / 修飾なしのキー。大小は区別しない)。一致しなければ捨てる。非同期に開いた確認の
+    /// 待ちの間も捨てる (`key_wait`)。
+    ///
+    /// spec: 04 §8.3, 04 §8.3.1
     pub fn dialog_accelerator(&mut self, c: char) {
+        if self.confirm_key_waiting() {
+            return;
+        }
         // 全角英字は半角に畳み、大小は区別しない (02 §7.2 K1)
         let c = match c {
             '\u{FF21}'..='\u{FF3A}' => char::from_u32(c as u32 - 0xFF21 + 'A' as u32).unwrap_or(c),

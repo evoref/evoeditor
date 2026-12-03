@@ -285,7 +285,7 @@ fn open_inner(
             send_identity(None, false, canonical, Vec::new());
             return JobResult::NewFile {
                 parent_missing,
-                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, false),
+                interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, None),
             };
         }
         Err(e) => return fail(JobError::Fs(e)),
@@ -607,7 +607,7 @@ fn open_inner(
             redetected,
             guess_unsupported,
         },
-        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, true),
+        interrupted_save: map_interrupted(ports.fs.as_ref(), &inflight, Some(read_total)),
     }
 }
 
@@ -1228,7 +1228,9 @@ impl<'a> SaveStream<'a> {
 struct SnapshotSource<'a> {
     stream: SaveStream<'a>,
     buf: Vec<u8>,
-    cancel: &'a CancelToken,
+    /// チャンクごとに見る取消し。**元のファイルに直接書く保存では必ず `None`** (途中で止めると、元のファイルが書きかけになる。
+    /// 02 §4.5 の「取消し」、05 §4.4 手順 6)。`Some` は、止めても一時ファイルを捨てるだけの原子的保存。
+    cancel: Option<&'a CancelToken>,
     /// 書いた内容のハッシュ (16 MiB 以下だけ。超えたら `None` にして計算をやめる、05 §5.5)
     hasher: Option<crate::io::content_hash::ContentHasher>,
     written: u64,
@@ -1295,7 +1297,7 @@ impl ReadChunks for SnapshotSource<'_> {
 
 impl SnapshotSource<'_> {
     fn next_chunk_inner(&mut self) -> Result<Option<&[u8]>, ChunkError> {
-        if self.cancel.is_cancelled() {
+        if self.cancel.is_some_and(CancelToken::is_cancelled) {
             return Err(ChunkError::Aborted);
         }
         while self.stream.step(&mut self.buf) {
@@ -1327,14 +1329,6 @@ impl SnapshotSource<'_> {
         }
         Ok(None)
     }
-}
-
-/// 保存先 T に手を付けた後の失敗か (元のファイルが退避名に移った・直接上書きの途中で失敗した)。
-fn wrote_target(e: &crate::FsError) -> bool {
-    matches!(
-        e.kind,
-        crate::FsErrorKind::ReplacedMovedToBackup { .. } | crate::FsErrorKind::InPlaceFailed { .. }
-    )
 }
 
 /// 保存ジョブの引数。
@@ -1477,7 +1471,8 @@ pub(crate) fn run_save(p: SaveParams<'_>, ports: &JobPorts, cancel: &CancelToken
         preserved,
         escape_merge_ok: _,
     } = p;
-    let mut src = SnapshotSource {
+    // 本番の書き込みの供給。取消しを見るかは書き方で決まるので、Port を呼ぶ腕ごとに作る (下の `match`)
+    let source = |cancel| SnapshotSource {
         stream: SaveStream::new(snapshot, encoding, bom, escape, preserved, false),
         buf: Vec::new(),
         cancel,
@@ -1503,16 +1498,21 @@ pub(crate) fn run_save(p: SaveParams<'_>, ports: &JobPorts, cancel: &CancelToken
     let mut opts = SaveOptions::user_file(expected);
     opts.clear_readonly = clear_readonly;
     opts.create_link_target = create_link_target;
-    let result = match strategy {
+    // spec: 02 §4.5 の「取消し」、05 §4.4 手順 6 (直接上書きの本書込は取消しを見ない。書き始める前は Port が `cancel` を見る)
+    let (src, result) = match strategy {
         SaveStrategy::Atomic { hardlink } => {
             opts.hardlink = hardlink;
-            ports.fs.write_atomic(path, &mut src, &opts)
+            let mut src = source(Some(cancel));
+            let r = ports.fs.write_atomic(path, &mut src, &opts);
+            (src, r)
         }
         SaveStrategy::InPlace { backup } => {
             opts.in_place_backup = backup;
-            ports
+            let mut src = source(None);
+            let r = ports
                 .fs
-                .write_in_place(path, &mut src, out_len, &opts, cancel)
+                .write_in_place(path, &mut src, out_len, &opts, cancel);
+            (src, r)
         }
     };
     match result {
@@ -1524,14 +1524,14 @@ pub(crate) fn run_save(p: SaveParams<'_>, ports: &JobPorts, cancel: &CancelToken
             JobResult::Saved { report }
         }
         // 取消しを優先するのは、何も書いていない失敗だけ。置換を始めた後の失敗 (元のファイルが退避名に移った・
-        // 直接上書きの途中で壊れた) は、取消しを送った後でも必ずそのまま返し、退避先を利用者に示す
-        // (05 §4.1 手順 5、NFR-301 AC-2。docs/review/v0.3-findings.md の SAF-04)
-        Err(e) if cancel.is_cancelled() && !wrote_target(&e) => JobResult::Failed {
+        // 直接上書きの途中で壊れた・置換に失敗して元のファイルが無傷と確かめられない) は、取消しを送った後でも必ずそのまま返し、
+        // 退避先を利用者に示す (05 §4.1 手順 5、NFR-301 AC-2。docs/review/v0.3-findings.md の SAF-04)
+        Err(e) if cancel.is_cancelled() && !e.target_suspect() => JobResult::Failed {
             err: JobError::Cancelled,
         },
         // 本番の書き込みで確認 (i)・(ii) に合わなかった、またはつながりが乾式走査と違った (乾式走査で確かめているので
         // 起きないはず): 置換の前に止めた
-        Err(e) if (src.stream.verify_failed() || src.merge_mismatch) && !wrote_target(&e) => {
+        Err(e) if (src.stream.verify_failed() || src.merge_mismatch) && !e.target_suspect() => {
             JobResult::Failed {
                 err: JobError::VerifyFailed,
             }
@@ -1616,7 +1616,7 @@ pub(crate) fn save_for_test_bom(
     let mut src = SnapshotSource {
         stream: SaveStream::new(snapshot, encoding, bom, escape, preserved, false),
         buf: Vec::new(),
-        cancel: &cancel,
+        cancel: Some(&cancel),
         hasher: None,
         written: 0,
         expected_merges: d.merges.clone(),
@@ -1682,7 +1682,7 @@ mod tests {
         let mut src = SnapshotSource {
             stream: SaveStream::new(&snap, encoding, bom, EscapePolicy::Restore, &empty, false),
             buf: Vec::new(),
-            cancel: &cancel,
+            cancel: Some(&cancel),
             hasher: None,
             written: 0,
             expected_merges: None,

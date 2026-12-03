@@ -217,6 +217,11 @@ impl EditorState {
             self.push_message(level, key, text, hint);
             return;
         }
+        self.log_message(level, text, hint);
+    }
+
+    /// 解決したメッセージを履歴に積む (表示は変えない。上限を超えたら古いものから捨てる)。
+    fn log_message(&mut self, level: MessageLevel, text: String, hint: Option<String>) {
         if self.ui.message_log.len() >= HISTORY_MAX {
             self.ui.message_log.pop_front();
         }
@@ -226,6 +231,37 @@ impl EditorState {
             hint,
             at: self.now,
         });
+    }
+
+    /// 答えずに置き換わった確認の内容 `text` (解決済み) を、エラーの非同期の知らせとして残す。表示中の警告・エラーを置き換えずに
+    /// 履歴にだけ積んだときは、読まれていないものがあると分かるように未読に数える。`key` は確認の本文のキー。
+    ///
+    /// spec: 03 §9.7, 04 §8.9
+    pub(crate) fn show_replaced_alert(&mut self, key: &str, text: String) {
+        let hidden = self.message_is_alert();
+        self.push_background_message(MessageLevel::Error, key, text, None);
+        if hidden {
+            self.count_hidden_message();
+        }
+    }
+
+    /// 貼り付けを捨てた知らせ (情報)。表示中の警告・エラーは置き換えず、履歴にだけ積んで未読に数える。
+    ///
+    /// spec: 04 §6.6, 04 §8.9
+    pub(crate) fn show_info_keeping_alert(&mut self, key: &str) {
+        let hidden = self.message_is_alert();
+        self.show_background_message(MessageLevel::Info, key, &[]);
+        if hidden {
+            self.count_hidden_message();
+        }
+    }
+
+    /// 表示せずに履歴にだけ積んだ知らせを、未読に数える。
+    ///
+    /// spec: 04 §8.9
+    fn count_hidden_message(&mut self) {
+        self.ui.unread = self.ui.unread.saturating_add(1);
+        self.mark_dirty_render();
     }
 
     /// `show_background_message` に付記 `suffix` (無ければ付けない) を足したもの。表示中のメッセージが警告・エラーなら
@@ -243,6 +279,22 @@ impl EditorState {
             None => text,
         };
         self.push_background_message(level, key, text, hint);
+    }
+
+    /// メッセージ `key` に付記 `suffix` (無ければ付けない) を足して、表示せずに履歴にだけ積む。
+    pub(crate) fn log_message_with_suffix(
+        &mut self,
+        level: MessageLevel,
+        key: &str,
+        args: &[(&str, &str)],
+        suffix: Option<&str>,
+    ) {
+        let (text, hint) = self.resolve_message(self.catalog(), key, args);
+        let text = match suffix {
+            Some(s) => format!("{text} {s}"),
+            None => text,
+        };
+        self.log_message(level, text, hint);
     }
 
     /// `show_message` の本文の後ろに `suffix` を空白をはさんで足したもの (保存時の変換の付記、04 §8.16)。対処 (`.hint`) は
@@ -297,15 +349,7 @@ impl EditorState {
         if self.ui.message.is_some() {
             self.ui.unread = self.ui.unread.saturating_add(1);
         }
-        if self.ui.message_log.len() >= HISTORY_MAX {
-            self.ui.message_log.pop_front();
-        }
-        self.ui.message_log.push_back(LoggedMessage {
-            level,
-            text: text.clone(),
-            hint: hint.clone(),
-            at: self.now,
-        });
+        self.log_message(level, text.clone(), hint.clone());
         self.ui.message = Some(ShownMessage {
             level,
             text,

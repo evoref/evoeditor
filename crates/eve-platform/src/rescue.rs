@@ -469,6 +469,20 @@ impl RescueWriter for StateRescue {
             &sync_file,
         )
     }
+
+    /// 代替の退避先だけに書く (`state_dir` が無いときと同じ経路で、ログにも触れない)。全文書を OS に渡せなければ、失わない側に
+    /// 倒して通常の書き方でも書き (応答しない状態ディレクトリなら止まり得る)、渡せた文書の多いほうの結果を返す。
+    ///
+    /// spec: 02 §11.2.1, 05 §7.5
+    fn write_avoiding_state_dir(
+        &self,
+        docs: &[Arc<DocSnapshot>],
+        reason: RescueReason,
+        received: Instant,
+        budget: Duration,
+    ) -> RescueOutcome {
+        self.avoiding_state_dir(&|w| w.write(docs, reason, received, budget))
+    }
 }
 
 /// 退避の各段の経過時間 (Issue #342、docs/review/v0.3-findings.md の SAF-35)。時刻は受信 (`received`) から数える。
@@ -613,6 +627,26 @@ fn stall_past(received: Instant, budget: Duration, extra: Duration) {
 }
 
 impl StateRescue {
+    /// `write_avoiding_state_dir` の本体。`write` は、渡された書き手で書く (試験で代替の退避先の失敗を差し込むために分けてある)。
+    ///
+    /// spec: 02 §11.2.1, 05 §7.5
+    fn avoiding_state_dir(&self, write: &dyn Fn(&StateRescue) -> RescueOutcome) -> RescueOutcome {
+        let without_state = StateRescue {
+            state_dir: None,
+            ..self.clone()
+        };
+        let fallback = write(&without_state);
+        if fallback.error.is_none() && fallback.stored == fallback.total {
+            return fallback;
+        }
+        let normal = write(self);
+        if normal.stored >= fallback.stored {
+            normal
+        } else {
+            fallback
+        }
+    }
+
     /// `write` の本体。2 段で書く (02 §11.2.1 の「書く順」)。時間切れだけが中断で、1 文書の書込・fsync の失敗 (権限・ロック) は
     /// その文書を `stored = false` (段 1) / `written = false` (段 2) のまま次の文書へ進む (複数文書で、1 件の失敗が他の文書を
     /// 落とさないため。03 §9.8 の不変条件 5、§10.1)。
@@ -1129,7 +1163,8 @@ mod tests {
         let left: Vec<_> = fs::read_dir(st.join("recovery")).unwrap().collect();
         assert!(left.is_empty());
         let _ = fs::remove_dir_all(&st);
-        let _ = fs::remove_dir_all(d.parent().unwrap());
+        // 作った退避ディレクトリだけを消す (代替の退避先の根には、並行に走る試験や本物の退避があり得る)
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -1263,6 +1298,97 @@ mod body_writer_tests {
 
     fn manifest(dir: &Path) -> String {
         fs::read_to_string(dir.join("manifest.toml")).unwrap()
+    }
+
+    // spec: 02 §11.2.1 の「応答しない退避先」、05 §7.5
+    // verifies: AC-NFR-302-1
+    #[test]
+    fn 応答しないかもしれない状態ディレクトリには触れずに_代替の退避先に書く() {
+        let st = std::env::temp_dir().join(format!("eve-rescue-avoid-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&st);
+        let docs = [doc(1, "大事な内容\n", Some("/w/a.txt"), |_| {})];
+        let writer = StateRescue::new(Some(st.clone())).with_slow_stage(Duration::ZERO);
+        let out = writer.write_avoiding_state_dir(
+            &docs,
+            RescueReason::QuitAbortedSave,
+            Instant::now(),
+            Duration::from_secs(60),
+        );
+        assert!(out.fallback && out.complete, "{out:?}");
+        assert!(!st.exists(), "状態ディレクトリに (ログも) 何も作らない");
+        let dir = out.dir.expect("退避先");
+        let body = fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().ends_with(".txt"))
+            .expect("本文");
+        assert_eq!(fs::read_to_string(body.path()).unwrap(), "大事な内容\n");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    // spec: 02 §11.2.1 の「応答しない退避先」(代替の退避先が使えない・一部しか書けないとき)
+    // verifies: AC-NFR-302-1
+    #[test]
+    fn 代替の退避先に全部は書けなければ_通常の場所にも書き_多く書けたほうを返す() {
+        let docs = [
+            doc(1, "a", Some(&abs("a")), |_| {}),
+            doc(2, "bbb", Some(&abs("b")), |_| {}),
+        ];
+        // `failing` 件目までの書込が失敗する書き手で書く
+        let write_failing = |w: &StateRescue, failing: u64| {
+            w.write_with(
+                &docs,
+                RescueReason::QuitAbortedSave,
+                Instant::now(),
+                Duration::from_secs(60),
+                &|path, d, expired| {
+                    if d.doc.0 <= failing {
+                        return Err(std::io::Error::from(std::io::ErrorKind::StorageFull));
+                    }
+                    write_body_unsynced(path, d, expired)
+                },
+                &sync_file,
+            )
+        };
+        let unusable = || eve_core::RescueOutcome {
+            total: 2,
+            error: Some(eve_core::RescueError::Io("使えない".to_owned())),
+            ..eve_core::RescueOutcome::default()
+        };
+        // (代替で失敗する件数。`None` は代替の退避先そのものが使えない、通常の場所で失敗する件数、代替を返すか、書けた件数)
+        for (alt, normal, want_fallback, stored) in [
+            (None, 0, false, 2),
+            (Some(1), 0, false, 2),
+            (Some(1), 1, false, 1),
+            (Some(1), 2, true, 1),
+            (Some(0), 2, true, 2),
+        ] {
+            let state = tmp("avoid-partly");
+            let w = StateRescue::new(Some(state.join("s")));
+            let dirs = std::cell::RefCell::new(Vec::new());
+            let out = w.avoiding_state_dir(&|w| {
+                let out = match (w.state_dir.is_none(), alt) {
+                    (true, None) => unusable(),
+                    (true, Some(n)) => write_failing(w, n),
+                    (false, _) => write_failing(w, normal),
+                };
+                dirs.borrow_mut().extend(out.dir.clone());
+                out
+            });
+            assert_eq!(
+                (out.fallback, out.stored),
+                (want_fallback, stored),
+                "{alt:?} {normal}: {out:?}"
+            );
+            assert_eq!(out.error.is_none(), stored == 2, "{out:?}");
+            assert_eq!(out.complete, stored == 2, "{out:?}");
+            let dir = out.dir.expect("書けた場所");
+            assert!(dir.join("2-b.txt").is_file(), "{dir:?}");
+            for d in dirs.into_inner() {
+                let _ = fs::remove_dir_all(d);
+            }
+            let _ = fs::remove_dir_all(state);
+        }
     }
 
     // 03 §9.8 の不変条件 5: 1 文書の書込の失敗 (権限・ロック) は、その文書だけ `written = false` にして次の文書へ進む。

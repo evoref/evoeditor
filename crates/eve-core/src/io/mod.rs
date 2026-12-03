@@ -2,6 +2,7 @@
 //! 起動時の走査 (docs/02 §4.6 の `io/`)。
 //!
 //! spec: 03 §9, 03 §10, 02 §4.5, 05 §4, 05 §7
+pub(crate) mod closing;
 pub(crate) mod config_reload;
 pub(crate) mod content_hash;
 pub(crate) mod editorconfig;
@@ -22,11 +23,13 @@ pub(crate) mod open;
 pub(crate) mod partial_view;
 pub(crate) mod paths;
 pub(crate) mod pending;
+pub(crate) mod presence;
 pub(crate) mod reload;
 pub(crate) mod replacing;
 pub(crate) mod rescue;
 pub(crate) mod same_file;
 pub(crate) mod save;
+pub(crate) mod save_abort;
 pub(crate) mod save_all;
 pub(crate) mod save_as;
 pub(crate) mod save_plan;

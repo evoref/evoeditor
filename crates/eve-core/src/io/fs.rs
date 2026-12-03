@@ -820,7 +820,8 @@ pub enum SaveMethod {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SaveWarning {
-    /// 保存中フラグを書けなかった (警告して保存は続けた)。
+    /// 保存中フラグを書けなかった、または書いたことをディスクに確定できなかった (置き場所のディレクトリの fsync の失敗。Unix)。
+    /// 警告して保存は続けた。
     InflightFlagNotWritten,
     /// 求めた属性の一部を保てなかった。
     AttrsNotPreserved {
@@ -995,9 +996,90 @@ pub enum FsErrorDetail {
     /// 保存中フラグを書けなかった。`kind` は `BackupFailed` (`write_in_place` のみ。`write_atomic` は警告で続ける)。
     InflightFlag,
     /// 新規ファイルを上書きしない移動で作れない FS (上書きしない移動もハードリンクも持たない。WSL の `DrvFs` (後ろが FAT /
-    /// exFAT) など)。`kind` は `Other` (`PermissionDenied` にせず、文書に書けない印を付けない)。何も書いていない
-    /// (05 §4.1 の「新規ファイル」、Issue #635)。
+    /// exFAT) など) で、第 3 の退路 (空の保存先の上への置き換え) も使えなかった。`kind` は `Other` (`PermissionDenied` に
+    /// せず、文書に書けない印を付けない)。何も残っていない (05 §4.1 の「新規ファイル」、Issue #635)。
     NewFileUnsupported,
+    /// `write_atomic` の置換が失敗し、保存先が手順 0b の状態と同じと確かめられない。既存の保存先の置換なら、`kind` は OS のエラーの
+    /// まま (他のプログラムが使用中の見込みなら `Busy`) で、一時ファイル (新しい内容) と保存中フラグを残している (05 §4.1 手順 8)。新規ファイルの第 3 の退路なら `Busy` で、
+    /// 何も残していない見込み (05 §4.1 の「空の T の上への置き換え」)。
+    TargetUncertain,
+    /// 新規ファイルの第 3 の退路 (空の保存先を作り、その上に置き換える) で、置き換えに失敗し、作った空のファイルが残った (調べ
+    /// られなかったときは、残ったかもしれない)。`kind` は `Other`。編集した内容は失われていないが、必ず示す (05 §4.1 の
+    /// 「空の T の上への置き換え」の 4、Issue #635)。
+    EmptyFileLeft {
+        /// 他のプログラムが保存先を開いている見込み (再試行しても置き換えられなかった)。
+        in_use: bool,
+    },
+}
+
+/// 失敗した保存が保存先に触れたか (03 §9.7.1 の (a) の表)。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TargetTouch<'a> {
+    /// 触れていない (何も書いていない)。
+    Untouched,
+    /// 触れた。書き込む前の内容があるバックアップ・退避のパス (あれば)。
+    Touched {
+        /// バックアップ・退避のパス。
+        backup: Option<&'a FsPath>,
+    },
+    /// 触れたか分からない。
+    Unknown,
+}
+
+impl FsError {
+    /// 保存が、保存先に手を付けた後で失敗したか: 保存先が元の内容のまま (または新しい内容) と言えない (03 §9.7.1 の (a) の表)。
+    ///
+    /// spec: 03 §9.7.1
+    #[must_use]
+    pub fn target_suspect(&self) -> bool {
+        self.target_touch() != TargetTouch::Untouched
+    }
+
+    /// 失敗した保存が保存先に触れたか。種類を足したら、ここで扱いを決める (ワイルドカードを使わない)。
+    ///
+    /// spec: 03 §9.7.1, 03 §9.7
+    pub(crate) fn target_touch(&self) -> TargetTouch<'_> {
+        match &self.kind {
+            FsErrorKind::InPlaceFailed { backup } => {
+                return TargetTouch::Touched {
+                    backup: backup.as_ref(),
+                };
+            }
+            FsErrorKind::ReplacedMovedToBackup { backup } => {
+                return TargetTouch::Touched {
+                    backup: Some(backup),
+                };
+            }
+            // 種類だけなら何も書いていない (Port の契約、02 §4.5)。`detail` で決める
+            FsErrorKind::NotFound
+            | FsErrorKind::PermissionDenied
+            | FsErrorKind::Busy
+            | FsErrorKind::InvalidPath
+            | FsErrorKind::DiskFull
+            | FsErrorKind::ReadOnlyFs
+            | FsErrorKind::Other
+            | FsErrorKind::Unsupported
+            | FsErrorKind::Conflict { .. }
+            | FsErrorKind::AtomicUnsupported
+            | FsErrorKind::SourceFailed
+            | FsErrorKind::BackupFailed => {}
+        }
+        match &self.detail {
+            Some(FsErrorDetail::TargetUncertain) => TargetTouch::Unknown,
+            Some(FsErrorDetail::EmptyFileLeft { .. }) => TargetTouch::Touched { backup: None },
+            None
+            | Some(
+                FsErrorDetail::ReservedName
+                | FsErrorDetail::DanglingLink { .. }
+                | FsErrorDetail::ParentMissing { .. }
+                | FsErrorDetail::Hardlink { .. }
+                | FsErrorDetail::NotAFile
+                | FsErrorDetail::Network
+                | FsErrorDetail::InflightFlag
+                | FsErrorDetail::NewFileUnsupported,
+            ) => TargetTouch::Untouched,
+        }
+    }
 }
 
 impl fmt::Display for FsError {

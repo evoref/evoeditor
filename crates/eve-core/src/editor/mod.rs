@@ -23,6 +23,7 @@ pub use host_api::{HostReport, StartupConfig};
 pub(crate) mod query;
 pub use crate::io::startup::{InitialFile, InitialTarget, StdinKind};
 pub(crate) mod state;
+pub(crate) mod text_target;
 pub(crate) mod window;
 
 use eve_view::{
@@ -46,6 +47,7 @@ pub use crate::layout::{Affinity, WrapMode, WrapSettings};
 pub use crate::search::search_state::{SearchCount, SearchStep};
 pub use state::{EditorState, ScrollPos, View, Window};
 
+use self::text_target::{TextSource, TextTarget};
 use crate::command::ids;
 use crate::document::Document;
 use crate::jobs::Ports;
@@ -253,6 +255,8 @@ impl Editor {
     pub fn execute(&mut self, inv: CommandInvocation) -> CommandResult {
         // コマンド (ペインのフォーカスの移動・オーバーレイや検索バーの開閉を含む) は多重クリックを数え直す (03 §5.8.2 の CLK-1)
         self.state.reset_click_count();
+        // この中で開く確認は、利用者の操作に直接応えたもの (04 §8.3.1 の CFW-1)
+        let outer = std::mem::replace(&mut self.state.ui.in_user_action, true);
         let mut res = self.registry.execute(&mut self.state, &inv);
         // パレットで選ばれたコマンドは、パレットを閉じた後に実行する
         while let Some((id, args)) = self.state.take_deferred_command() {
@@ -263,8 +267,11 @@ impl Editor {
         }
         // カーソルが対の間を離れた、自動で足した閉じ字を忘れる (03 §15.7 の APR-3)
         self.state.prune_auto_pairs();
+        // ここから先 (保留していた終了・照合・保存の続き) で開く確認は、この操作に直接応えたものではない (CFW-1)
+        self.state.ui.in_user_action = false;
         // オーバーレイを閉じたら、保留した表示の切り替えを行う (03 §9.2.1 の「表示の切り替え」)
         self.state.flush_open_switches();
+        self.state.ui.in_user_action = outer;
         // 文書を開く・閉じるとタブラインの出し入れが変わる (03 §9.9 の PANE-12 (b))
         self.state.sync_tab_line();
         res
@@ -378,15 +385,24 @@ impl Editor {
 
     /// 入力を処理する (02 §5.4)。キーはキーマップを通してコマンドを実行し、`Text` は文字として挿入する。
     /// `Paste` の本文は改行を正規化して挿入し、制御文字もコマンドとして解釈しない。
+    ///
+    /// spec: 02 §5.4, 04 §8.3.1
     pub fn handle_input(&mut self, window: WindowId, ev: InputEvent) {
         if self.state.window(window).is_none() {
             return;
         }
+        let keystroke = matches!(&ev, InputEvent::Key(k) if k.kind != KeyKind::Release)
+            || matches!(ev, InputEvent::Text(_) | InputEvent::Paste(_));
+        // 確認を開く前に打った分は数えない (開いた時刻からの待ちが覆う。04 §8.3.1 の CFW-2)
+        if keystroke {
+            self.state.note_confirm_keystroke();
+        }
+        // この中で開く確認は、利用者の操作に直接応えたもの (CFW-1)。`Focus`・`Resize`・クリップボードの応答などは操作に数えない
+        self.state.ui.in_user_action =
+            keystroke || matches!(ev, InputEvent::Mouse(_) | InputEvent::ChromeMouse(_));
         // 表示中の文書を監視で読み直している最中の打鍵: 読込を取り消して印にし、打った文字を読込で捨てない (03 §9.5.1 の
         // WATCH-6)
-        if matches!(&ev, InputEvent::Key(k) if k.kind != KeyKind::Release)
-            || matches!(ev, InputEvent::Text(_) | InputEvent::Paste(_))
-        {
+        if keystroke {
             self.state.watch_cancel_reload_on_input();
         }
         // 待っている貼り付けの応答も同じ (貼り付けの内容を読込で捨てない)
@@ -417,6 +433,7 @@ impl Editor {
                         // 1 回の `Esc` は 1 つだけを行う (04 §7.5): オーバーレイ・検索バーが無いときに警告・エラーを
                         // 消した `Esc` は、読込の取消しなど後ろの層 (`ui.cancel`) を行わない
                         if esc_dismissed && self.state.find.search_bar.is_none() {
+                            self.state.ui.in_user_action = false;
                             self.state.flush_open_switches();
                             return;
                         }
@@ -433,16 +450,18 @@ impl Editor {
             }
             InputEvent::Paste(s) => {
                 self.state.dismiss_message_on_key(false);
-                self.state.dismiss_error_on_command();
                 // チョードの保留中の貼り付けは、保留を破棄して本文を入れる
                 self.keymap.clear_pending();
-                if self.state.is_dialog() {
+                match self.state.text_target(TextSource::Paste) {
+                    TextTarget::Editor => {
+                        self.state.dismiss_error_on_command();
+                        self.state.paste_into_editor(Some(&s));
+                    }
+                    TextTarget::Field => self.state.paste_into_field(&s),
                     // 確認ダイアログでは貼り付けを捨てる (選択肢が実行されないように)
-                } else if self.state.prompt_paste(&s) {
-                    // 入力欄には届いた文字列のまま入れる (03 §8.3.1 の「入力欄」)
-                    self.state.notify_field_paste(&s);
-                } else {
-                    crate::command::edit::paste_text(&mut self.state, Some(&s));
+                    TextTarget::Dialog | TextTarget::Discard => {
+                        self.state.notify_paste_discarded(Some(&s));
+                    }
                 }
             }
             InputEvent::Mouse(m) => {
@@ -468,6 +487,7 @@ impl Editor {
         }
         // カーソルが対の間を離れた (クリック・ドラッグなど)、自動で足した閉じ字を忘れる (03 §15.7 の APR-3)
         self.state.prune_auto_pairs();
+        self.state.ui.in_user_action = false;
         // オーバーレイを閉じたら、保留した表示の切り替えを行う (03 §9.2.1 の「表示の切り替え」)
         self.state.flush_open_switches();
         self.state.sync_tab_line();
@@ -504,20 +524,26 @@ impl Editor {
             .keymap
             .resolve(contexts, stroke, &|n| state.context_value(n));
         match res {
+            // 非同期に開いた確認の待ちの間の、確定・選択肢の実行のキー (04 §8.3.1 の CFW-4)
+            Resolution::Run(inv) if self.state.confirm_key_held(&inv.id) => {}
             Resolution::Run(inv) => {
                 self.execute(inv);
             }
             Resolution::Unbound => {
                 // 修飾のない印字可能文字は Text と同じ扱い。それ以外は無視する (「未割当」の通知はメッセージ基盤と同時)
-                if let KeyCode::Char(c) = stroke.key
-                    && (stroke.mods.is_empty()
-                        || (self.state.is_dialog() && stroke.mods == Modifiers::SHIFT))
-                {
-                    if self.state.is_dialog() {
-                        // 確認ダイアログはアクセラレータとして照合する (一致しなければ捨てる、K1)
-                        self.state.dialog_accelerator(c);
-                    } else {
-                        self.insert_text(&c.to_string());
+                if let KeyCode::Char(c) = stroke.key {
+                    let target = self.state.text_target(TextSource::Typed);
+                    let printable = match target {
+                        // アクセラレータは大小を区別しない (K1)
+                        TextTarget::Dialog => {
+                            stroke.mods.is_empty() || stroke.mods == Modifiers::SHIFT
+                        }
+                        TextTarget::Editor | TextTarget::Field | TextTarget::Discard => {
+                            stroke.mods.is_empty()
+                        }
+                    };
+                    if printable {
+                        self.type_text(target, c.encode_utf8(&mut [0; 4]));
                     }
                 }
             }
@@ -542,24 +568,32 @@ impl Editor {
             }
             return;
         }
-        if self.state.is_dialog() {
-            // 確認ダイアログ: 複数書記素の Text はすべて捨て、1 書記素ならアクセラレータとして照合する (K1)
-            let mut it = s.chars();
-            if let (Some(c), None) = (it.next(), it.next()) {
-                self.state.dialog_accelerator(c);
-            }
-            return;
-        }
-        self.insert_text(s);
+        let target = self.state.text_target(TextSource::Typed);
+        self.type_text(target, s);
     }
 
-    /// 打鍵の経路の文字の入力 (`InputEvent::Text` と、割当の無い文字のキー)。主体は `Typing` (自動閉じはこの経路だけに当てる。
-    /// 03 §15.7 の APR-2 (a))。
-    fn insert_text(&mut self, s: &str) {
-        let args = Args::new().with_str("text", s);
-        self.execute(
-            CommandInvocation::new(ids::EDIT_INSERT_TEXT, InvocationSource::Typing).with_args(args),
-        );
+    /// 打鍵の経路の文字 (`InputEvent::Text` と、割当の無い文字のキー) を、行き先 `target` に渡す。
+    ///
+    /// spec: 02 §7.2, 03 §15.7
+    fn type_text(&mut self, target: TextTarget, s: &str) {
+        match target {
+            // 主体は `Typing` (自動閉じはこの経路だけに当てる。03 §15.7 の APR-2 (a))。入力欄へは `overlay_intercept` が入れる
+            TextTarget::Editor | TextTarget::Field => {
+                let args = Args::new().with_str("text", s);
+                self.execute(
+                    CommandInvocation::new(ids::EDIT_INSERT_TEXT, InvocationSource::Typing)
+                        .with_args(args),
+                );
+            }
+            // 確認ダイアログ: 複数書記素の Text はすべて捨て、1 書記素ならアクセラレータとして照合する (一致しなければ捨てる、K1)
+            TextTarget::Dialog => {
+                let mut it = s.chars();
+                if let (Some(c), None) = (it.next(), it.next()) {
+                    self.state.dialog_accelerator(c);
+                }
+            }
+            TextTarget::Discard => {}
+        }
     }
 
     /// 積んだ Effect を積んだ順に取り出す (02 §5.4)。Host が `Frontend::apply_effect` に渡す。
@@ -598,6 +632,15 @@ impl Editor {
     /// 復旧で適用した古いスワップのうち、まだ消していないもの。Host が正常終了のときに消す。
     pub fn swap_recovered_leftovers(&self) -> Vec<crate::SwapEntry> {
         self.state.swap_recovered_leftovers()
+    }
+
+    /// 状態ディレクトリに触れるジョブ (03 §9.7.1 の (b) の表) が終わっていないか。終わっていなければ、状態ディレクトリが
+    /// 応答しないかもしれないので、Host は「保存を中止して終了」の緊急退避を代替の退避先に書く (02 §11.2.1 の「応答しない
+    /// 退避先」)。
+    ///
+    /// spec: 02 §11.2.1, 03 §9.7.1
+    pub fn state_dir_busy(&self) -> bool {
+        self.state.state_dir_busy()
     }
 
     /// 前回の呼び出しの後に、退避用の公開物 (`DocSnapshot`) が変わった文書を取り出す (03 §6.5 手順 12)。

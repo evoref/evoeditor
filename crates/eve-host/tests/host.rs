@@ -387,6 +387,36 @@ fn 正常終了ではスワップを消し_異常終了では残す() {
     assert_eq!(e.fs.swap_count(), 1, "異常終了ではスワップを残す");
 }
 
+// spec: 03 §9.7.1 の (c) の「通常の終了」、01 §4.6
+// verifies: FR-107
+#[test]
+fn スワップの片付けが応答しなくても_通常の終了で抜けられる() {
+    let mut e = env();
+    e.start();
+    e.input(InputEvent::Text("abc".into()));
+    advance_and_run(&mut e, 2000);
+    assert_eq!(e.fs.swap_count(), 1);
+    let (respond, until) = std::sync::mpsc::channel();
+    e.fs.stall_discard_swap(until);
+    // 見張り: 片付けを待ち続ける退行では、20 秒で応答を戻して (スワップが消えるので) 試験を失敗にする
+    let (finished, watching) = std::sync::mpsc::channel::<()>();
+    let watchdog = std::thread::spawn(move || {
+        let _ = watching.recv_timeout(Duration::from_secs(20));
+        drop(respond);
+    });
+    let key = |c: char, m: Modifiers| InputEvent::Key(KeyEvent::press(KeyCode::Char(c), m));
+    e.input(key('q', Modifiers::CTRL));
+    assert_eq!(
+        e.input(key('d', Modifiers::NONE)),
+        StepOutcome::Exit(ExitCode::OK),
+        "片付けを待ち続けない"
+    );
+    assert_eq!(e.probe.restore_count(), 1);
+    assert_eq!(e.fs.swap_count(), 1, "残ったスワップは次の起動で扱う");
+    drop(finished);
+    watchdog.join().expect("見張りはパニックしない");
+}
+
 #[test]
 fn 保存を中止して終了すると_dirty_な文書を退避してから_restore_する() {
     let (mut e, spy) = with_spy();
@@ -415,7 +445,8 @@ fn 保存を中止して終了すると_dirty_な文書を退避してから_res
         screen.contains("Enter 決定"),
         "確認ダイアログが出る: {screen}"
     );
-    // 「保存を中止して終了」: 取消しの結果を受けたら、退避してから終了する
+    // 「保存を中止して終了」: 取消しの結果を受けたら、退避してから終了する (期限で開いた確認なので、待ちが明けてから打つ)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
     e.input(key('q', Modifiers::NONE));
     e.jobs.run_jobs();
     let mut out = StepOutcome::Continue;
@@ -437,6 +468,134 @@ fn 保存を中止して終了すると_dirty_な文書を退避してから_res
         "「保存を中止して終了」の退避は時間予算なし (02 §11.2.1)"
     );
     assert_eq!(e.probe.restore_count(), 1);
+}
+
+/// 状態ディレクトリが応答しない書き手の偽物: `write` は、呼ばれたら終わらない代わりに panic する。
+#[derive(Default)]
+struct StuckState {
+    avoided: Mutex<Vec<(RescueReason, usize)>>,
+}
+
+impl RescueWriter for StuckState {
+    fn write(
+        &self,
+        _docs: &[Arc<DocSnapshot>],
+        _reason: RescueReason,
+        _received: std::time::Instant,
+        _budget: Duration,
+    ) -> RescueOutcome {
+        panic!("応答しない状態ディレクトリに書こうとした (本番ならここで止まる)");
+    }
+
+    fn write_avoiding_state_dir(
+        &self,
+        docs: &[Arc<DocSnapshot>],
+        reason: RescueReason,
+        _received: std::time::Instant,
+        _budget: Duration,
+    ) -> RescueOutcome {
+        self.avoided.lock().unwrap().push((reason, docs.len()));
+        RescueOutcome {
+            total: docs.len(),
+            written: docs.len(),
+            stored: docs.len(),
+            complete: true,
+            fallback: true,
+            ..RescueOutcome::default()
+        }
+    }
+}
+
+// spec: 02 §11.2.1 の「応答しない退避先」、03 §9.7 の「退避先に書く間の終了」
+// verifies: FR-107
+#[test]
+fn 退避先への書込が終わらないまま中止して終了すると_代替の退避先に書いて終わる() {
+    let writer = Arc::new(StuckState::default());
+    let mut e = env_with(HostInit {
+        rescue_writer: Some(writer.clone()),
+        ..HostInit::default()
+    });
+    e.fs.set_file(&eve_core::FsPath::from("/w/a.txt"), b"hello");
+    e.start();
+    e.host.editor_mut().open_initial(Some("/w/a.txt"), false);
+    let run = |e: &mut Env| {
+        e.jobs.run_jobs();
+        for r in e.jobs.take_results() {
+            e.host.step(&mut e.fe, HostMsg::Job(Box::new(r)));
+        }
+    };
+    run(&mut e);
+    e.input(InputEvent::Text("x".into()));
+    let key = |c: char, m: Modifiers| InputEvent::Key(KeyEvent::press(KeyCode::Char(c), m));
+    // 保存が失敗し、「退避先に保存」を選ぶ。その書込は終わらない (ジョブを走らせない)
+    e.fs.fail_next(
+        eve_testkit::FsOp::WriteAtomic,
+        eve_core::FsErrorKind::DiskFull,
+    );
+    e.input(key('s', Modifiers::CTRL));
+    run(&mut e);
+    // 保存の結果で開いた確認なので、待ちが明けてから打つ (04 §8.3.1)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
+    e.input(key('r', Modifiers::NONE));
+    assert!(e.host.editor_mut().state_dir_busy());
+    e.input(key('q', Modifiers::CTRL));
+    e.input(key('q', Modifiers::CTRL));
+    assert_eq!(
+        e.input(key('q', Modifiers::NONE)),
+        StepOutcome::Continue,
+        "書込の終わりを 2 秒まで待つ (03 §9.7.1 の (c))"
+    );
+    e.clock.advance(eve_core::Millis(2_000));
+    assert_eq!(
+        e.host.step(&mut e.fe, HostMsg::Tick),
+        StepOutcome::Exit(ExitCode::OK)
+    );
+    assert_eq!(
+        *writer.avoided.lock().unwrap(),
+        vec![(RescueReason::QuitAbortedSave, 1)]
+    );
+    let o = e.host.emergency().outcome().expect("結果を bin が読む");
+    assert!(o.complete && o.fallback, "{o:?}");
+    assert_eq!(e.probe.restore_count(), 1);
+}
+
+// spec: 02 §11.2.1 の「応答しない退避先」、03 §9.7.1 の (b)・(c)
+// verifies: FR-107
+#[test]
+fn スワップの書込が終わらないまま中止して終了しても_代替の退避先に書いて終わる() {
+    let writer = Arc::new(StuckState::default());
+    let mut e = env_with(HostInit {
+        rescue_writer: Some(writer.clone()),
+        ..HostInit::default()
+    });
+    e.fs.set_file(&eve_core::FsPath::from("/w/a.txt"), b"hello");
+    e.start();
+    e.host.editor_mut().open_initial(Some("/w/a.txt"), false);
+    e.run_jobs();
+    e.input(InputEvent::Text("x".into()));
+    // スワップの書込が `io` を止め、保存はその後ろに並ぶ
+    e.jobs.stall_io(true);
+    e.clock.advance(eve_core::Millis(2_000));
+    e.host.step(&mut e.fe, HostMsg::Tick);
+    assert!(e.host.editor_mut().state_dir_busy());
+    let key = |c: char, m: Modifiers| InputEvent::Key(KeyEvent::press(KeyCode::Char(c), m));
+    e.input(key('s', Modifiers::CTRL));
+    e.input(key('q', Modifiers::CTRL));
+    e.input(key('q', Modifiers::CTRL));
+    assert_eq!(
+        e.input(key('q', Modifiers::NONE)),
+        StepOutcome::Continue,
+        "取消しの結果は届かない"
+    );
+    e.clock.advance(eve_core::Millis(2_000));
+    assert_eq!(
+        e.host.step(&mut e.fe, HostMsg::Tick),
+        StepOutcome::Exit(ExitCode::OK)
+    );
+    assert_eq!(
+        *writer.avoided.lock().unwrap(),
+        vec![(RescueReason::QuitAbortedSave, 1)]
+    );
 }
 
 // ---- `--readonly` で開いた標準入力の文書の退避 (03 §9.2.2 の「スワップと緊急退避」・§10.1 の「対象」、v0.5 の M29) ----
@@ -524,6 +683,8 @@ fn 保存を中止して終了の退避は_readonly_の標準入力の文書も�
     assert_eq!(e.input(key('q', Modifiers::CTRL)), StepOutcome::Continue);
     e.clock.advance(eve_core::Millis(5000));
     e.host.step(&mut e.fe, HostMsg::Tick);
+    // 期限で開いた確認なので、待ちが明けてから打つ (04 §8.3.1)
+    e.clock.advance(eve_core::CONFIRM_KEY_WAIT_MS);
     e.input(key('q', Modifiers::NONE));
     assert_eq!(e.run_jobs(), StepOutcome::Exit(ExitCode::OK));
     assert_eq!(
@@ -531,4 +692,27 @@ fn 保存を中止して終了の退避は_readonly_の標準入力の文書も�
         vec![(RescueReason::QuitAbortedSave, 2)],
         "取り消した保存の a.txt と、--readonly の標準入力の文書"
     );
+}
+
+// spec: 03 §9.7.1 の (c)、05 §4.1 の「置換中の計数」(スレッドを作るので eve-core に置けない。R11)
+// verifies: NFR-301
+#[test]
+fn 置換を始めるのと門を閉じるのが競っても_どちらか一方だけが勝つ() {
+    for _ in 0..200 {
+        let c = eve_core::ReplacingCount::default();
+        // 同時に始める (スレッドを起こす時間の差で、いつも同じ側が先に着かないように)
+        let start = std::sync::Arc::new(std::sync::Barrier::new(2));
+        let worker = {
+            let (c, start) = (c.clone(), std::sync::Arc::clone(&start));
+            std::thread::spawn(move || {
+                start.wait();
+                c.guard("a.txt")
+            })
+        };
+        start.wait();
+        let closed = c.close_if_idle();
+        let guard = worker.join().expect("パニックしない");
+        // ガードを取って返したスレッドは持ったまま終わるので、門が閉じたのは取れなかったときだけ
+        assert_ne!(closed, guard.is_some());
+    }
 }

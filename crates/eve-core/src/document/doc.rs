@@ -133,6 +133,9 @@ pub struct Document {
     pub path: Option<FsPath>,
     /// 最後に読んだ・保存したときのファイルの Stamp (外部変更の照合に使う)。無題・未保存の新規は `None`。
     pub disk_stamp: Option<FileStamp>,
+    /// 保存先に触れた・触れたか分からない失敗の覚え (保存先ごと)。中止で「書き換えていません」と言わないために使う
+    /// (03 §9.7 の「元のファイルに触れた後の中止」)。保存の成功・再読込で忘れる。
+    pub(crate) suspect_saves: Vec<crate::io::save_abort::SuspectSave>,
     /// 文書の形式 (文字コード・BOM・改行など)。
     pub format: TextFormat,
     revision: Revision,
@@ -198,6 +201,8 @@ pub struct Document {
     /// 読込の完了の前 (`disk_stamp` が無い間) の識別。`Identity` で受け取る。`disk_stamp` があればそちらを使う
     /// (保存・再読込で識別が変わる、05 §5.4)。
     pub(crate) loading_file_id: Option<crate::io::fs::FileId>,
+    /// 元のパスを外した文書 (`detach_from_file`) で、外す前のパスが秘密ファイルのパターンに一致していた。
+    pub(crate) secret_origin: bool,
 }
 
 /// ファイル監視で分かった外部の状態 (03 §9.5.1 の WATCH-6 の `Document.external_pending`)。
@@ -308,6 +313,7 @@ impl Document {
             text,
             path: None,
             disk_stamp: None,
+            suspect_saves: Vec::new(),
             format,
             revision: Revision::INITIAL,
             history: UndoHistory::default(),
@@ -334,6 +340,7 @@ impl Document {
             canonical: None,
             file_id_unique: false,
             loading_file_id: None,
+            secret_origin: false,
         }
     }
 
@@ -354,6 +361,28 @@ impl Document {
             self.file_id_unique = old.file_id_unique;
             self.loading_file_id = old.loading_file_id;
         }
+    }
+
+    /// 元のファイルとのつながりを外して無題の文書にする (閉じた文書を開き直すとき、同じファイルの文書が既にある。
+    /// 03 §9.7.1)。秘密ファイルだったことは覚える。
+    pub(crate) fn detach_from_file(&mut self) {
+        self.secret_origin = self.is_secret();
+        self.path = None;
+        self.disk_stamp = None;
+        self.canonical = None;
+        self.file_id_unique = false;
+        self.loading_file_id = None;
+        self.external_seen = None;
+        self.external_pending = None;
+        self.attribute_released = false;
+        self.read_only.remove(ReadOnlyReason::FileAttribute);
+        self.read_only.remove(ReadOnlyReason::NoWritePermission);
+    }
+
+    /// 秘密ファイルのパターン (07 §5.12.2) に一致するパスの文書か、そのパスを外した文書 (スワップの除外と、退避の
+    /// `sensitive`)。
+    pub(crate) fn is_secret(&self) -> bool {
+        self.secret_origin || self.path.as_ref().is_some_and(crate::is_secret_path)
     }
 
     /// 標準入力から読み込んだだけの印を外す (本文を変えたとき。戻さない)。
@@ -819,6 +848,7 @@ impl Document {
         self.history.seal();
         self.history.mark_saved();
         self.disk_stamp = Some(stamp);
+        self.suspect_saves.clear();
         self.external_pending = None;
         self.load_state = LoadState::Ready;
         // ディスクの本文に替えた: もう新しいファイルの文書ではない (後で「新規として保持」しても、読んだ本文の形を設定で
@@ -835,6 +865,7 @@ impl Document {
     /// 保存の完了: 保存に使った位置を保存点にする (その位置が履歴に無ければ保存点なし、INV-H3)。
     pub fn finish_save(&mut self, at: NodeId, stamp: Option<FileStamp>) {
         self.history.mark_saved_at(at);
+        self.suspect_saves.clear();
         if stamp.is_some() {
             self.disk_stamp = stamp;
             self.external_seen = None;

@@ -37,6 +37,8 @@ impl EditorState {
         if self.io.save_all.is_some() {
             return CommandResult::Rejected(RejectReason::NotAvailable);
         }
+        // 全部の保存の要求なので、終了の連鎖の「破棄」の印は (保存できずに飛ばす文書のものも) 全部外す (03 §9.8)
+        self.forget_discard_marks();
         let mut batch = SaveAll::default();
         let ids: Vec<DocumentId> = self.docs.documents.keys().copied().collect();
         for id in ids {
@@ -46,7 +48,12 @@ impl EditorState {
             if !doc.is_dirty() || self.save_in_progress(id) {
                 continue;
             }
-            let Some(path) = doc.path.clone().filter(|_| doc.is_editable()) else {
+            // 置換の一覧の作成・退避先への書込を待つ文書は、2 つ目の保存を始めずに飛ばす (03 §9.7 の遷移表)
+            let Some(path) = doc
+                .path
+                .clone()
+                .filter(|_| doc.is_editable() && !self.save_chain_busy(id))
+            else {
                 batch.skipped += 1;
                 continue;
             };
@@ -55,6 +62,10 @@ impl EditorState {
             // 失敗の一覧に載せる (全保存は文書ごとのメッセージを出さない)
             if crate::io::save::stateful_invalid(doc, None) {
                 let reason = self.message_text(keys::MSG_SAVE_ENCODING_UNSUPPORTED_ISO2022, &[]);
+                let reason = match self.save_suspect_note(id, Some(&path), None) {
+                    Some(note) => format!("{reason} {note}"),
+                    None => reason,
+                };
                 batch.failed.push((path.display(), reason));
                 continue;
             }
@@ -115,6 +126,10 @@ impl EditorState {
                 crate::FsErrorKind::InPlaceFailed { backup: None } => {
                     self.message_text(save_error_key(e), &[("path", &shown)])
                 }
+                // 作りかけの空のファイルが残った: 一覧でも示す (05 §4.1 の「空の T の上への置き換え」)
+                _ if matches!(e.detail, Some(crate::FsErrorDetail::EmptyFileLeft { .. })) => {
+                    self.message_text(save_error_key(e), &[("path", &shown)])
+                }
                 _ => fs_reason(e),
             },
             JobResult::Failed { err, .. } => reason_label(err),
@@ -139,8 +154,13 @@ impl EditorState {
         if denied {
             self.revert_save_transform_before_read_only(doc);
         }
-        // 保存時の変換が本文に残ったまま書けなかったら、理由の後ろに付ける (03 §9.3.1 の SVT-8)
-        let reason = match self.save_transform_kept_suffix(doc) {
+        // 元のファイルが無傷と言えないこと (03 §9.7) と、保存時の変換が本文に残ったこと (03 §9.3.1 の SVT-8) を、理由の後ろに付ける
+        let err = match r {
+            JobResult::Failed { err } => Some(err),
+            _ => None,
+        };
+        let note = self.save_suspect_note(doc, Some(path), err);
+        let reason = match self.save_failure_suffix(doc, note) {
             Some(suffix) => format!("{reason} {suffix}"),
             None => reason,
         };

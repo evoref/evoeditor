@@ -137,7 +137,8 @@ impl EditorState {
         if let Some(doc) = p.kind.target()
             && self.document(doc).is_none()
         {
-            self.set_overlay(None);
+            let closed = self.take_overlay();
+            self.abandon(closed.as_ref().and_then(Overlay::cont));
             self.mark_dirty_render();
             self.show_message(MessageLevel::Info, keys::INFO_PROMPT_TARGET_CLOSED, &[]);
             return CommandResult::Rejected(RejectReason::NoTarget);

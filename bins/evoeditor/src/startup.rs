@@ -188,6 +188,7 @@ pub(crate) fn start(
         // SSH の中か: 条件の値 (起動時に 1 回だけ決めた `env.ssh`、07 §3.4 の COND-2) と同じ判定を使う
         ssh_session: Some(ssh_session),
         workspace,
+        replacing: Some(replacing.clone()),
     };
     let host = Host::with_channel(ports, (tx.clone(), rx), host_init);
     // 非対話の終了の手順 (退避 → メインへの通知と終了待ち → 置換中の計数の待ち → 端末の緊急復元 → 退避の結果の行、

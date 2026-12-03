@@ -113,6 +113,8 @@ impl EditorState {
     /// 文書 `doc_id` の中身を同じ文書・View のまま差し替える読込ジョブの投入。`keep` は今の文書から引き継ぐ
     /// 読み取り専用の理由。`enc` が無ければ今の文書の文字コードを明示指定する。対象はアクティブな文書とは
     /// 限らない (保存の後続・外部変更の確認の結果は、その文書に属する、03 §9.7)。
+    ///
+    /// spec: 03 §9.5, 03 §9.7.1
     pub(crate) fn start_in_place(
         &mut self,
         doc_id: DocumentId,
@@ -120,6 +122,17 @@ impl EditorState {
         keep: &[crate::document::ReadOnlyReason],
         enc: Option<Encoding>,
     ) -> CommandResult {
+        // 退避先に書いている間は、中身を差し替えない (書けないまま「中止して終了」を選ぶと、退避するつもりだった内容の写しが
+        // 無くなる。03 §9.7 の「退避先に書く間の終了」)
+        if self.ignore_while_writing_recovery(doc_id) {
+            return CommandResult::Rejected(RejectReason::NotAvailable);
+        }
+        // 保存の連鎖のジョブの間も始めない (保存が失敗したときに、その内容の写しが無くなる。保存の側は読込中なら始めない)
+        if self.save_in_progress(doc_id) {
+            let shown = self.save_abort_path(doc_id).unwrap_or_default();
+            self.message(MessageLevel::Info, keys::INFO_SAVE_IN_PROGRESS, &shown);
+            return CommandResult::Rejected(RejectReason::NotAvailable);
+        }
         // その文書を表示している View (Window が表示していれば、その View)
         let shown = self
             .focused_window()
