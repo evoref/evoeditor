@@ -11,6 +11,10 @@ The Japanese version ([CHANGELOG.md](CHANGELOG.md)) is authoritative. Both are u
 
 ## [Unreleased]
 
+### Fixed
+
+- **Chords right after startup**: pressing `Ctrl+K` right after startup or while settings were being reloaded could lose the pending chord when the workspace settings finished loading, so the next key (such as `S`) was typed into the text or did nothing. The pending chord is now kept. (#744)
+
 ## [0.5.2] - 2026-12-03
 
 A patch release that fixes bugs in v0.5.1. There are no new features. When you update from v0.5.1, your settings files keep working.
