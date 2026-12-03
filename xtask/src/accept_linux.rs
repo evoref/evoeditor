@@ -1498,7 +1498,9 @@ fn f6_overwrite(ctx: &Ctx) -> CheckResult {
     ctx.file("f6a.txt", b"a\n")?;
     let other = ctx.file("f6b.txt", b"b\n")?;
     let p = Pane::start(ctx, Profile::Recommended, "f6", (80, 24), &["f6a.txt"], &[])?;
-    p.ready()?;
+    p.wait("本文", 10_000, |s| {
+        line(s, 0).contains("│a") && s.contains(HINT)
+    })?;
     p.keys(&["C-k", "s"])?;
     p.wait("名前の入力", 3_000, |s| s.contains("Enter 決定"))?;
     p.keys(&["End"])?;
@@ -1515,6 +1517,9 @@ fn f6_overwrite(ctx: &Ctx) -> CheckResult {
     if fs::read(&other).map_err(|e| e.to_string())? != b"b\n" {
         return Err("取り消したのに上書きした".into());
     }
+    // 確認を取り消すと名前の入力に戻る。入力の表示中の `Ctrl+Q` は無視される (03 §9.7) ので、先に入力を閉じる
+    p.esc()?;
+    pause(300);
     p.quit_discard()?;
     pass("既存の名前に上書きの確認が出る")
 }
@@ -1570,6 +1575,12 @@ fn g1_big_cancel(ctx: &Ctx) -> CheckResult {
     let ms = t1.elapsed().as_millis();
     p.quit()?;
     pass(format!("[読込中 n%] が出て、Esc から {ms} ms で取り消す"))
+}
+
+/// 100 MB の読込が終わった画面か。先行表示 (`Partial`、「[先頭のみ n%]」) の間は本文の先頭が見えるが、読み取り専用で
+/// 文字が入らない (03 §9.2.1) ので、まだ終わっていないとみなす (Issue #741)。
+fn g3_loaded(s: &str) -> bool {
+    s.contains("00000000 The") && !s.contains("読込中") && !s.contains("先頭のみ")
 }
 
 /// G1 の `Esc` の後の画面で、読込を取り消して無題の文書に戻ったか。
@@ -1630,7 +1641,7 @@ fn g3_big_save(ctx: &Ctx) -> CheckResult {
         &[],
     )?;
     p.wait("読込の完了", 60_000, |s| {
-        s.contains("00000000 The") && !s.contains("読込中") && s.contains(HINT)
+        g3_loaded(s) && s.contains(HINT)
     })?;
     p.text("Q")?;
     p.wait("入力", 3_000, |s| line(s, 0).contains("Q00000000"))?;
@@ -1644,7 +1655,12 @@ fn g3_big_save(ctx: &Ctx) -> CheckResult {
     let saving = !fs::read(&path)
         .map(|b| b.starts_with(b"Q"))
         .unwrap_or(false);
-    wait_file(&path, 60_000, |b| {
+    // 保存の完了は大きさだけで待つ (中身を読み続けると保存が遅くなる)。DrvFs の上では 100 MB の保存に 1 分ほどかかる
+    let end = Instant::now() + Duration::from_secs(180);
+    while fs::metadata(&path).map_or(0, |m| m.len()) != len as u64 + 1 && Instant::now() < end {
+        pause(100);
+    }
+    wait_file(&path, 5_000, |b| {
         b.len() == len + 1 && b.starts_with(b"Q00000000")
     })?;
     let total = t0.elapsed().as_secs_f32();
@@ -1813,6 +1829,20 @@ mod tests {
  無題-1  行 1, 桁 1  UTF-8  LF
 ^Q 終了";
         assert!(g1_cancelled(cancelled));
+    }
+
+    #[test]
+    fn g3_は先行表示の画面を読込の完了とみなさない() {
+        let screen = |status: &str| {
+            format!(
+                "00000000 The quick brown fox
+ g-100mb.txt {status} 行 1, 桁 1
+^Q 終了"
+            )
+        };
+        assert!(!g3_loaded(&screen("[読込中 12%]")));
+        assert!(!g3_loaded(&screen("[先頭のみ 3%]")));
+        assert!(g3_loaded(&screen("")));
     }
 
     #[test]
