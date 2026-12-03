@@ -94,13 +94,10 @@ impl EditorState {
     /// 文書に写す表示の設定と字下げの設定 (文書ごとの値と、文書に依らない表示の設定から)。
     fn doc_settings(&self, doc: &Document) -> (DisplaySettings, IndentSettings) {
         let v = self.doc_values_of(doc);
-        let c = &self.settings.config;
         (
             DisplaySettings {
                 tab_width: v.tab_width.value,
-                ambiguous_wide: c.ambiguous_width == 2,
-                show_whitespace: c.show_whitespace == eve_config::ShowWhitespace::Minimal,
-                line_numbers: c.line_numbers,
+                ..self.display_settings()
             },
             IndentSettings {
                 unit: v.indent_unit.value,

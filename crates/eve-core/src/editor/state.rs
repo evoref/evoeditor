@@ -647,12 +647,13 @@ impl EditorState {
         self.settings.locale
     }
 
+    /// 設定から決まる表示の設定 (文書ごとの値は `doc_settings` が重ねる)。空白の可視化の値は、ここからだけ写す (03 §13.2.1)。
+    // spec: 03 §13.2.1
     pub(crate) fn display_settings(&self) -> crate::document::DisplaySettings {
         crate::document::DisplaySettings {
             tab_width: self.settings.config.tab_width,
             ambiguous_wide: self.settings.config.ambiguous_width == 2,
-            show_whitespace: self.settings.config.show_whitespace
-                == eve_config::ShowWhitespace::Minimal,
+            show_whitespace: self.settings.config.show_whitespace,
             line_numbers: self.settings.config.line_numbers,
         }
     }

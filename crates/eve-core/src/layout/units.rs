@@ -7,6 +7,7 @@ use eve_text::{
     grapheme_display, is_width_risky,
 };
 
+use eve_config::ShowWhitespace;
 use eve_encoding::{PuaEscapeMode, unescape_char};
 
 use crate::document::Document;
@@ -15,9 +16,50 @@ use super::CharWidth;
 use super::ColIndex;
 use super::cache::{LongEntry, LongRule, UnitsKey};
 
-/// 空白の可視化の記号 (タブの `>` と続きの空白、全角スペースの `[]`) か。それ以外の記号は制御文字・不可視文字。
-pub(super) fn is_whitespace_mark(text: &str) -> bool {
-    text == ">" || text == "[]" || (!text.is_empty() && text.bytes().all(|b| b == b' '))
+/// 表示の単位が描く Span の種類 (記号なら、何の記号か)。文字列では見分けない (03 §13.2.1)。
+///
+/// 種類で振る舞いを決める所は、この型のメソッドと `RowStyles::base` のように、ワイルドカード無しの `match` で書く
+/// (種類を足したときに、決めるべき場所がコンパイルの誤りで分かる)。
+// spec: 03 §13.2, 03 §13.2.1
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MarkKind {
+    /// 記号でない (本文の文字と、記号で示さない設定のタブ・全角スペース)。
+    Text,
+    /// タブの記号 (先頭のセルの `>` と、残りのセルの空白)。
+    Tab,
+    /// 全角スペースの記号 (`[]`)。
+    IdeographicSpace,
+    /// 制御文字・不可視文字・不正バイトの記号 (`^A`・`<ZWSP>`・`<0xHH>` など)。
+    ControlChar,
+}
+
+impl MarkKind {
+    /// 記号か (折り返しで「幅 2 の書記素」に数えない、03 §14.3.1)。
+    // spec: 03 §14.3.1
+    fn is_symbol(self) -> bool {
+        match self {
+            MarkKind::Text => false,
+            MarkKind::Tab | MarkKind::IdeographicSpace | MarkKind::ControlChar => true,
+        }
+    }
+}
+
+/// `show` の値で、タブを記号で示すか。
+// spec: 03 §13.2
+fn shows_tab(show: ShowWhitespace) -> bool {
+    match show {
+        ShowWhitespace::Off => false,
+        ShowWhitespace::Minimal => true,
+    }
+}
+
+/// `show` の値で、全角スペースを記号で示すか。
+// spec: 03 §13.2
+fn shows_ideographic_space(show: ShowWhitespace) -> bool {
+    match show {
+        ShowWhitespace::Off => false,
+        ShowWhitespace::Minimal => true,
+    }
 }
 
 pub(super) fn width_config() -> WidthConfig {
@@ -57,35 +99,35 @@ pub(super) struct Unit {
 pub(super) enum Parts {
     /// その 1 文字を記号でない文字として描く。幅は `Unit::width`。
     Char(char),
-    /// 一般の経路で組み立てた (文字列, 幅, 記号か) の列。
-    List(Vec<(String, u16, bool)>),
+    /// 一般の経路で組み立てた (文字列, 幅, 種類) の列。
+    List(Vec<(String, u16, MarkKind)>),
 }
 
-/// `Unit::parts` の (文字列, 幅, 記号か) の列。
+/// `Unit::parts` の (文字列, 幅, 種類) の列。
 pub(super) enum PartsIter<'a> {
-    One(Option<(&'a str, u16, bool)>),
-    Many(std::slice::Iter<'a, (String, u16, bool)>),
+    One(Option<(&'a str, u16, MarkKind)>),
+    Many(std::slice::Iter<'a, (String, u16, MarkKind)>),
 }
 
 impl<'a> Iterator for PartsIter<'a> {
-    type Item = (&'a str, u16, bool);
+    type Item = (&'a str, u16, MarkKind);
 
     fn next(&mut self) -> Option<Self::Item> {
         match self {
             PartsIter::One(p) => p.take(),
-            PartsIter::Many(it) => it.next().map(|(t, w, s)| (t.as_str(), *w, *s)),
+            PartsIter::Many(it) => it.next().map(|(t, w, k)| (t.as_str(), *w, *k)),
         }
     }
 }
 
 impl Unit {
-    /// 描く (文字列, 幅, 記号か) の列。`buf` は 1 文字の単位の文字列を置く場所。
+    /// 描く (文字列, 幅, 種類) の列。`buf` は 1 文字の単位の文字列を置く場所。
     pub(super) fn parts<'a>(&'a self, buf: &'a mut [u8; 4]) -> PartsIter<'a> {
         match &self.parts {
             Parts::Char(c) => PartsIter::One(Some((
                 c.encode_utf8(buf),
                 super::cells_u16(self.width),
-                false,
+                MarkKind::Text,
             ))),
             Parts::List(v) => PartsIter::Many(v.iter()),
         }
@@ -95,16 +137,16 @@ impl Unit {
     pub(super) fn starts_with_symbol(&self) -> bool {
         match &self.parts {
             Parts::Char(_) => false,
-            Parts::List(v) => v.first().is_some_and(|p| p.2),
+            Parts::List(v) => v.first().is_some_and(|p| p.2.is_symbol()),
         }
     }
 
     /// 試験で経路の違う展開を比べるための、確保した形の列。
     #[cfg(test)]
-    pub(super) fn parts_vec(&self) -> Vec<(String, u16, bool)> {
+    pub(super) fn parts_vec(&self) -> Vec<(String, u16, MarkKind)> {
         let mut buf = [0u8; 4];
         self.parts(&mut buf)
-            .map(|(t, w, s)| (t.to_owned(), w, s))
+            .map(|(t, w, k)| (t.to_owned(), w, k))
             .collect()
     }
 }
@@ -122,16 +164,16 @@ pub(super) fn is_plain_wide(c: char) -> bool {
 }
 
 /// 溜めた文字列を通常の書記素として表示に変換して `parts` に足す。
-fn flush_run(run: &mut String, parts: &mut Vec<(String, u16, bool)>, cfg: &WidthConfig) {
+fn flush_run(run: &mut String, parts: &mut Vec<(String, u16, MarkKind)>, cfg: &WidthConfig) {
     if run.is_empty() {
         return;
     }
     let d = grapheme_display(run, cfg);
     if !d.base.is_empty() {
-        parts.push((d.base, d.base_width, false));
+        parts.push((d.base, d.base_width, MarkKind::Text));
     }
     if !d.marks.is_empty() {
-        parts.push((d.marks, d.marks_width, true));
+        parts.push((d.marks, d.marks_width, MarkKind::ControlChar));
     }
     run.clear();
 }
@@ -177,16 +219,16 @@ pub(super) fn cache_put<K, V>(entries: &mut Vec<(K, V)>, key: K, value: V) {
 pub(super) fn units_for(doc: &Document, line: usize, content: &str) -> std::rc::Rc<Vec<Unit>> {
     use std::rc::Rc;
     let esc = esc_enabled(doc);
-    let ws = doc.display.show_whitespace;
+    let show = doc.display.show_whitespace;
     let cfg = doc_width_config(doc);
     if content.len() < UNITS_CACHE_MIN {
-        return Rc::new(units_with(content, esc, ws, &cfg));
+        return Rc::new(units_with(content, esc, show, &cfg));
     }
     let key = units_key(doc, line);
     if let Some(u) = cache_get(&mut doc.layout_cache.borrow_mut().units, &key) {
         return u;
     }
-    let u = Rc::new(units_with(content, esc, ws, &cfg));
+    let u = Rc::new(units_with(content, esc, show, &cfg));
     doc.layout_cache.borrow_mut().put_units(key, u.clone());
     u
 }
@@ -210,31 +252,37 @@ fn line_units(doc: &Document, line: usize) -> (usize, std::rc::Rc<Vec<Unit>>) {
 }
 
 /// 1 書記素 `g` (行内のバイト位置 `off`、表示列 `col`) を表示の単位に展開する (一般の経路)。
-/// `ws` は全角スペースとタブを記号で示す (`view.show_whitespace = "minimal"`)。偽なら空白のセルにする (幅は同じ)。
+/// `show` の値で示さないタブと全角スペースは、空白のセル (`MarkKind::Text`) にする (幅は同じ)。
+// spec: 03 §13.2
 pub(super) fn unit_slow(
     g: &str,
     off: usize,
     col: usize,
     tab: usize,
     esc: bool,
-    ws: bool,
+    show: ShowWhitespace,
     cfg: &WidthConfig,
 ) -> Unit {
-    let mut parts: Vec<(String, u16, bool)> = Vec::new();
+    let mut parts: Vec<(String, u16, MarkKind)> = Vec::new();
     let mut risky = false;
     if g == "\t" {
         let w = tab - col % tab;
-        if ws {
-            parts.push((">".to_owned(), 1, true));
+        if shows_tab(show) {
+            parts.push((">".to_owned(), 1, MarkKind::Tab));
             if w > 1 {
-                parts.push((" ".repeat(w - 1), super::cells_u16(w - 1), true));
+                parts.push((" ".repeat(w - 1), super::cells_u16(w - 1), MarkKind::Tab));
             }
         } else {
-            parts.push((" ".repeat(w), super::cells_u16(w), false));
+            parts.push((" ".repeat(w), super::cells_u16(w), MarkKind::Text));
         }
     } else if g == "\u{3000}" {
         // 可視化しないときも、端末の全角の空白の描き方に頼らず ASCII の空白 2 つで描く
-        parts.push((if ws { "[]" } else { "  " }.to_owned(), 2, ws));
+        let (text, kind) = if shows_ideographic_space(show) {
+            ("[]", MarkKind::IdeographicSpace)
+        } else {
+            ("  ", MarkKind::Text)
+        };
+        parts.push((text.to_owned(), 2, kind));
     } else if esc && g.chars().any(|c| unescape_char(c).is_some()) {
         // 不正バイトのエスケープ文字は 1 文字ずつ `<0xHH>` にする。書記素の境界はエスケープ文字の前後に必ずある
         // (03 §13.1、`first_grapheme`) ので、ここに来る書記素はエスケープ文字 1 つで、表示の単位とカーソル・削除の
@@ -243,7 +291,7 @@ pub(super) fn unit_slow(
         for c in g.chars() {
             if let Some(b) = unescape_char(c) {
                 flush_run(&mut run, &mut parts, cfg);
-                parts.push((format!("<0x{b:02X}>"), 6, true));
+                parts.push((format!("<0x{b:02X}>"), 6, MarkKind::ControlChar));
             } else {
                 run.push(c);
             }
@@ -256,10 +304,15 @@ pub(super) fn unit_slow(
             || (0x7F..=0x9F).contains(&(first as u32))
             || d.base.starts_with("<U+");
         if !d.base.is_empty() {
-            parts.push((d.base, d.base_width, symbolic));
+            let kind = if symbolic {
+                MarkKind::ControlChar
+            } else {
+                MarkKind::Text
+            };
+            parts.push((d.base, d.base_width, kind));
         }
         if !d.marks.is_empty() {
-            parts.push((d.marks, d.marks_width, true));
+            parts.push((d.marks, d.marks_width, MarkKind::ControlChar));
         }
         risky = is_width_risky(g);
     }
@@ -276,11 +329,16 @@ pub(super) fn unit_slow(
 /// 行の内容を表示の単位に展開する (空白は可視化する。試験が使う)。
 #[cfg(test)]
 pub(super) fn units(content: &str, esc: bool, cfg: &WidthConfig) -> Vec<Unit> {
-    units_with(content, esc, true, cfg)
+    units_with(content, esc, ShowWhitespace::Minimal, cfg)
 }
 
-/// `units` の本体。`ws` は空白の可視化 (`unit_slow`)。
-pub(super) fn units_with(content: &str, esc: bool, ws: bool, cfg: &WidthConfig) -> Vec<Unit> {
+/// `units` の本体。`show` は空白の可視化 (`unit_slow`)。
+pub(super) fn units_with(
+    content: &str,
+    esc: bool,
+    show: ShowWhitespace,
+    cfg: &WidthConfig,
+) -> Vec<Unit> {
     let tab = cfg.tab_width.max(1) as usize;
     // 印字できる ASCII だけの行 (本文の大半): 書記素の分割も表示の組み立ても要らない (1 文字 = 1 書記素 = 幅 1)
     if content.bytes().all(|b| (0x20..=0x7E).contains(&b)) {
@@ -321,7 +379,7 @@ pub(super) fn units_with(content: &str, esc: bool, ws: bool, cfg: &WidthConfig) 
         let g = first_grapheme(rest);
         let off = at;
         at += g.len();
-        let u = unit_slow(g, off, col, tab, esc, ws, cfg);
+        let u = unit_slow(g, off, col, tab, esc, show, cfg);
         col += u.width;
         out.push(u);
     }
@@ -396,7 +454,7 @@ pub(super) fn long_units(
     cols: usize,
 ) -> (Vec<Unit>, Option<usize>) {
     let cfg = doc_width_config(doc);
-    let (esc, ws) = (esc_enabled(doc), doc.display.show_whitespace);
+    let (esc, show) = (esc_enabled(doc), doc.display.show_whitespace);
     let tab = cfg.tab_width.max(1) as usize;
     let t = doc.text();
     let mut out = Vec::new();
@@ -413,7 +471,7 @@ pub(super) fn long_units(
                 byte: at.byte,
                 risky: false,
             },
-            _ => unit_slow(g, at.byte, at.col, tab, esc, ws, &cfg),
+            _ => unit_slow(g, at.byte, at.col, tab, esc, show, &cfg),
         });
         true
     });
@@ -677,7 +735,10 @@ mod tests {
                 (14, 19, 1)
             ]
         );
-        assert_eq!(us[1].parts_vec(), [("<0x9A>".to_owned(), 6, true)]);
+        assert_eq!(
+            us[1].parts_vec(),
+            [("<0x9A>".to_owned(), 6, MarkKind::ControlChar)]
+        );
         let text = eve_text::Text::from(line);
         for u in us.iter() {
             assert!(
@@ -688,6 +749,40 @@ mod tests {
         }
     }
 
+    /// 種類は、何を示す記号かで決まる (文字列では決めない)。示さない設定のタブ・全角スペースは記号でない。
+    // spec: 03 §13.2, 03 §13.2.1
+    #[test]
+    fn 表示の単位の種類は元の文字と設定で決まる() {
+        let cfg = width_config();
+        let kinds = |show| -> Vec<(String, u16, MarkKind)> {
+            units_with("> \t\u{3000}\u{7}a\u{200B}", true, show, &cfg)
+                .iter()
+                .flat_map(Unit::parts_vec)
+                .collect()
+        };
+        let p = |t: &str, w, k| (t.to_owned(), w, k);
+        let body = [p(">", 1, MarkKind::Text), p(" ", 1, MarkKind::Text)];
+        let rest = [
+            p("^G", 2, MarkKind::ControlChar),
+            p("a", 1, MarkKind::Text),
+            p("<ZWSP>", 6, MarkKind::ControlChar),
+        ];
+        let minimal = [
+            p(">", 1, MarkKind::Tab),
+            p(" ", 1, MarkKind::Tab),
+            p("[]", 2, MarkKind::IdeographicSpace),
+        ];
+        let off = [p("  ", 2, MarkKind::Text), p("  ", 2, MarkKind::Text)];
+        assert_eq!(
+            kinds(ShowWhitespace::Minimal),
+            [&body[..], &minimal[..], &rest[..]].concat()
+        );
+        assert_eq!(
+            kinds(ShowWhitespace::Off),
+            [&body[..], &off[..], &rest[..]].concat()
+        );
+    }
+
     /// 基準: 全ての書記素を一般の経路で展開する。
     fn units_reference(content: &str, esc: bool, cfg: &WidthConfig) -> Vec<Unit> {
         let tab = cfg.tab_width.max(1) as usize;
@@ -695,7 +790,7 @@ mod tests {
         grapheme_indices(content)
             .into_iter()
             .map(|(off, g)| {
-                let u = unit_slow(g, off, col, tab, esc, true, cfg);
+                let u = unit_slow(g, off, col, tab, esc, ShowWhitespace::Minimal, cfg);
                 col += u.width;
                 u
             })

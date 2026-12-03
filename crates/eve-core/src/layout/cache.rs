@@ -15,7 +15,14 @@ use super::units::Unit;
 use super::wrap::WrapSettings;
 
 /// `units_for` の覚えの鍵 (Revision・行・エスケープ・タブ幅・曖昧幅・空白の可視化)。
-pub(super) type UnitsKey = (eve_view::Revision, usize, bool, u8, bool, bool);
+pub(super) type UnitsKey = (
+    eve_view::Revision,
+    usize,
+    bool,
+    u8,
+    bool,
+    eve_config::ShowWhitespace,
+);
 /// `line_rows` の覚えの鍵 (表示単位の鍵・折り返しの設定・折り返し幅)。
 pub(super) type RowsKey = (UnitsKey, WrapSettings, usize);
 /// 長大行の列の索引の表示の設定の鍵 (エスケープ・タブ幅・曖昧幅)。

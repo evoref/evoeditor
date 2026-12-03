@@ -80,8 +80,8 @@ pub struct DisplaySettings {
     pub tab_width: u8,
     /// East Asian Width が曖昧な文字を幅 2 で数える (`view.ambiguous_width = 2`)。
     pub ambiguous_wide: bool,
-    /// 全角スペースとタブを記号で示す (`view.show_whitespace = "minimal"`、03 §13.2)。
-    pub show_whitespace: bool,
+    /// 空白の可視化 (`view.show_whitespace`、03 §13.2)。
+    pub show_whitespace: eve_config::ShowWhitespace,
     /// ガターの行番号 (`view.line_numbers`、03 §14.7)。`Off` ならガターの幅は 0。
     pub line_numbers: eve_config::LineNumberMode,
 }
@@ -91,7 +91,7 @@ impl Default for DisplaySettings {
         DisplaySettings {
             tab_width: 4,
             ambiguous_wide: false,
-            show_whitespace: true,
+            show_whitespace: eve_config::ShowWhitespace::Minimal,
             line_numbers: eve_config::LineNumberMode::Absolute,
         }
     }
