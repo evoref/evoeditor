@@ -27,6 +27,8 @@ struct Setup<'a> {
     no_workspace_config: bool,
     /// 起動の前にファインダを開く (ルートとワークスペース層が届く前)。
     finder: bool,
+    /// 起動の前 (ワークスペース層が届く前) に `ctrl+k` を打つ。
+    chord: bool,
     /// ホームディレクトリ (bin が環境変数から決める値)。
     home: Option<&'a str>,
     /// 起動の前に偽 FS に手を加える。
@@ -112,8 +114,31 @@ fn start(s: &Setup<'_>) -> Harness {
     if s.finder {
         h.cmd("workspace.open_file");
     }
+    if s.chord {
+        h.keys("ctrl+k");
+    }
     h.run_jobs();
     h
+}
+
+/// 起動の直後に打ったチョードの 1 打目は、ワークスペース層の読込の結果が届いても保留のまま (02 §7.2 の K2。#744)。
+/// `.eve/keymap.toml` が無いとき・読めたとき・壊れているときのどれでも、続く文字が本文に入らない。
+#[test]
+fn 起動の直後のチョードの保留はワークスペース層が届いても消えない() {
+    for keymap in [
+        None,
+        Some("[keys.editor]\n\"ctrl+alt+j\" = \"edit.duplicate_line\"\n"),
+        Some("[keys.editor\n"),
+    ] {
+        let mut h = start(&Setup {
+            keymap,
+            chord: true,
+            ..Setup::default()
+        });
+        h.text("s");
+        assert_eq!(h.overlay(), "prompt", "{keymap:?}: 名前を付けて保存");
+        assert_eq!(h.doc_text(), "text\n", "{keymap:?}: 本文に入らない");
+    }
 }
 
 /// 一覧 (`config.show` か `config.show_diagnostics`) を `query` で絞り込んだ (本文, 右の列)。

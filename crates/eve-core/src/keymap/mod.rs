@@ -780,14 +780,16 @@ impl Keymap {
         self.place_layer(layer);
     }
 
-    /// 名前が `name` の層を外す (無ければ何もしない)。プレフィックスの衝突を求め直す。
+    /// 名前が `name` の層を外す (無ければ何もしない)。プレフィックスの衝突を求め直す。保留は残す (`place_layer` と同じ)。
     pub(crate) fn remove_layer(&mut self, name: &str) {
         self.layers.retain(|l| l.name != name);
-        self.pending.clear();
         self.conflicts = find_conflicts(&self.layers);
     }
 
     /// 同じ名前の層を取り除いてから、層の優先 (02 §7.2 K5: ワークスペース > ユーザー > 既定) の位置に `layer` を入れる。
+    ///
+    /// 保留中の打鍵は残す (spec: 02 §7.2 の K2)。設定の読込の結果は利用者の操作と関係なく届くので、ここで消すと、続けて
+    /// 打った文字が本文に入る。次の打鍵は新しい層に照合し、続きが無ければ「未割当」として捨てる。
     fn place_layer(&mut self, layer: Layer) {
         self.layers.retain(|l| l.name != layer.name);
         let rank = layer_rank(layer.name);
@@ -797,7 +799,6 @@ impl Keymap {
             .position(|l| layer_rank(l.name) >= rank)
             .unwrap_or(self.layers.len());
         self.layers.insert(at, layer);
-        self.pending.clear();
         self.conflicts = find_conflicts(&self.layers);
     }
 
@@ -1194,6 +1195,32 @@ mod tests {
         m.remove_layer(WORKSPACE_LAYER);
         let names: Vec<&str> = m.layers().iter().map(|l| l.name).collect();
         assert_eq!(names, ["user", "default"]);
+    }
+
+    // spec: 02 §7.2 の K2
+    #[test]
+    fn 層を差し替えても保留は残り_次の打鍵は新しい層に照合する() {
+        let mut user = Layer::new("user");
+        user.bind("editor", "ctrl+j x", "u.old", "").unwrap();
+        let mut m = with_user(user);
+        assert_eq!(run(&mut m, &["editor"], "ctrl+j"), Resolution::Pending);
+        // 続きが無くなったら、2 打目は「未割当」で捨てる (`Unbound` だと文字として本文に入る)
+        m.set_user_layer(Layer::new("user"));
+        assert_eq!(m.pending(), [ks("ctrl+j")]);
+        assert_eq!(
+            run(&mut m, &["editor"], "x"),
+            Resolution::UnassignedInSequence
+        );
+        // 続きが変わったら、新しい割当を実行する
+        let mut user = Layer::new("user");
+        user.bind("editor", "ctrl+j x", "u.old", "").unwrap();
+        m.set_user_layer(user);
+        assert_eq!(run(&mut m, &["editor"], "ctrl+j"), Resolution::Pending);
+        let mut user = Layer::new("user");
+        user.bind("editor", "ctrl+j x", "u.new", "").unwrap();
+        m.set_user_layer(user);
+        m.remove_layer(WORKSPACE_LAYER);
+        assert_eq!(id(&run(&mut m, &["editor"], "x")), "u.new");
     }
 
     #[test]
