@@ -279,6 +279,9 @@ impl Machine {
 
     fn step(&mut self, i: Input) {
         self.trace.push(format!("{i:?}"));
+        // 本番の Host は、入力を渡す前に `tick` する。そこで開く確認 (5 秒の `quit_saving`) は入力より先なので、下の「入力の前」の
+        // 状態もその後に見る (前に見ると、確認に断られた `file.save` を「保存を求めた」と数える)
+        self.h.advance_ms(0);
         let st = self.h.editor.state();
         let asking = st.asking_before_quit();
         let before = (st.confirm_name(), st.overlay_kind());
@@ -1019,6 +1022,37 @@ fn 破棄と答えた標準入力の結果が終了の確定の後に届いて�
     assert_eq!(m.quit(), None);
     assert_eq!(m.h.editor.state().confirm_name(), Some("unsaved"));
     assert_eq!(m.asked_doc(), Some(stdin));
+    m.assert_can_quit(Io::Responds);
+}
+
+// spec: 03 §9.7 の (f), 03 §9.8 (乱数の列で見つかった: 5 秒の期限の確認が、次の入力の前の `tick` で開く)
+// verifies: FR-107
+#[test]
+fn 待ちの期限の確認が入力の前に開けば_その入力の保存は受け付けず_破棄の答えは残る() {
+    let mut m = after_discard(&[Input::KeyS, Input::Quit]);
+    let a = m.discarded[0].0;
+    for i in [Input::Close, Input::Wait5s, Input::KeyD] {
+        m.step(i);
+    }
+    assert_eq!(m.h.editor.state().confirm_name(), None);
+    let jobs = m.h.pending_jobs();
+    m.step(Input::Save);
+    assert_eq!(m.h.editor.state().confirm_name(), Some("quit_saving"));
+    assert_eq!(m.h.pending_jobs(), jobs, "保存を始めていない");
+    m.step(Input::JobsReversed);
+    assert_eq!(m.quit(), Some(QuitRescue::None));
+    assert!(m.discarded.iter().any(|(d, _)| *d == a));
+    // 確認を `Esc` (待つ) で閉じてからの保存は受け付け、破棄の答えを外す (a も保存してから終わる)
+    let mut m = after_discard(&[Input::KeyS, Input::Quit]);
+    for i in [Input::Close, Input::Wait5s, Input::KeyD] {
+        m.step(i);
+    }
+    m.h.advance_ms(0);
+    for i in [Input::Esc, Input::Save] {
+        m.step(i);
+    }
+    assert_eq!(m.h.pending_jobs(), jobs + 1, "保存を始めた");
+    assert_eq!(m.discarded, []);
     m.assert_can_quit(Io::Responds);
 }
 
