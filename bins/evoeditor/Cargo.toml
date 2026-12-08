@@ -42,7 +42,7 @@ serde_json = "1.0.154"
 
 [target.'cfg(windows)'.dev-dependencies]
 # bm_pty: 子のプロセスが消える (後始末が終わる) まで待つ (WaitForSingleObject)
-windows-sys = { version = "0.61", features = ["Win32_System_Threading"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Threading"] }
 
 # 実バイナリを ConPTY で駆動する計測 (BM-101b / 102b / 103b / 107)。cargo bench -p evoeditor --bench bm_pty
 [[bench]]
